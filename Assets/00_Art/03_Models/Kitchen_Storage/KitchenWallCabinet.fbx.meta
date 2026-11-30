@@ -9,6 +9,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: M_KitchenCabinetSet
     second: {fileID: 2100000, guid: 4247d9bf5ac406d4aaceb2324c151226, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_KitchenWallCabinet
+    second: {fileID: 2100000, guid: a499ca8a83e44e749b80d3a96bb7d9a9, type: 2}
   materials:
     materialImportMode: 1
     materialName: 0
