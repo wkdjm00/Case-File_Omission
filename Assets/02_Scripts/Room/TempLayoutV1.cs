@@ -19,11 +19,26 @@ namespace CaseFileOmission.Rooms
             x >= MinX + margin && x <= MaxX - margin && z >= MinZ + margin && z <= MaxZ - margin;
     }
 
-    /// <summary>두 방 사이 문(벽 개구부). 이번 임시 구현에서는 열림/잠김 상태가 없다.</summary>
+    /// <summary>
+    /// 두 방 사이 문(벽 개구부). 이번 임시 구현에서는 열림/잠김 상태가 없다.
+    /// 고정 배치(V1)는 두 방이 벽을 공유해 문 하나(Center)로 이어진다. 무작위 배치는 두 방 사이를 통로(복도)로 잇고,
+    /// A/B는 통로가 각 방 벽과 만나는 개구부 가운데, Width는 개구부 폭이다(V1은 A=B=Center, Width=DoorWidth).
+    /// </summary>
     public sealed class DoorLayout
     {
         public string DoorId, RoomA, RoomB;
         public float CenterX, CenterZ;
+        public float AX, AZ, BX, BZ;
+        public float Width = TempLayoutV1.DoorWidth;
+    }
+
+    /// <summary>방 배치 한 벌: 방 사각형 + 문(연결) + 방 사이 통로 사각형(어느 방에도 속하지 않는 이동 공간).</summary>
+    public sealed class HouseLayout
+    {
+        public string Name;
+        public List<RoomRect> Rooms = new List<RoomRect>();
+        public List<DoorLayout> Doors = new List<DoorLayout>();
+        public List<RoomRect> Passages = new List<RoomRect>();
     }
 
     /// <summary>
@@ -51,7 +66,30 @@ namespace CaseFileOmission.Rooms
         public const float NpcObservationRange = 8.0f;
         public const float NpcOverhearRange = 4.0f;
 
-        public static readonly IReadOnlyList<RoomRect> Rooms = new[]
+        /// <summary>
+        /// 지금 쓰는 배치. 기본은 원문 고정 배치(V1). 현장 화면은 의뢰마다 <see cref="RandomHouseLayout"/>로 만든 배치로 바꾼다
+        /// (사용자 지정 2026-12-01: 계단 제거, 방 무작위 배치, 방 사이는 복도로 연결). 방 연결 그래프(게임 규칙)는 배치와 관계없이 같다.
+        /// </summary>
+        // 정적 필드 초기화 순서(아래 V1Rooms·V1Doors)에 기대지 않게 처음 쓸 때 만든다.
+        private static HouseLayout _current;
+        public static HouseLayout Current => _current ??= CreateV1();
+
+        public static IReadOnlyList<RoomRect> Rooms => Current.Rooms;
+        public static IReadOnlyList<DoorLayout> Doors => Current.Doors;
+        public static IReadOnlyList<RoomRect> Passages => Current.Passages;
+
+        public static void Use(HouseLayout layout) => _current = layout ?? CreateV1();
+        public static void ResetToV1() => _current = CreateV1();
+
+        public static HouseLayout CreateV1()
+        {
+            var layout = new HouseLayout { Name = LayoutName };
+            layout.Rooms.AddRange(V1Rooms.Select(r => Room(r.RoomId, r.CenterX, r.CenterZ, r.Width, r.Depth)));
+            layout.Doors.AddRange(V1Doors.Select(d => Door(d.DoorId, d.RoomA, d.RoomB, d.CenterX, d.CenterZ)));
+            return layout;
+        }
+
+        private static readonly RoomRect[] V1Rooms =
         {
             Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 10f, 10f),
             Room(HouseLayoutFactory.Reception, -9.7f, 0f, 9f, 6f),
@@ -63,7 +101,7 @@ namespace CaseFileOmission.Rooms
             Room(HouseLayoutFactory.Study, 4.3f, 11.2f, 6f, 5f),
         };
 
-        public static readonly IReadOnlyList<DoorLayout> Doors = new[]
+        private static readonly DoorLayout[] V1Doors =
         {
             Door("DOOR_01", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception, -5.1f, 0f),
             Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 5.1f),
@@ -72,12 +110,6 @@ namespace CaseFileOmission.Rooms
             Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 1.6f, -7.45f), // 원문 Z -5.95
             Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -1.2f, 11.2f),
             Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 1.2f, 11.2f),
-        };
-
-        /// <summary>현관 홀 안의 임시 계단 오브젝트(가로·세로 m). 문 앞을 막지 않게 홀 북동쪽 구석에 둔다.</summary>
-        public static readonly RoomRect StairsInHall = new RoomRect
-        {
-            RoomId = HouseLayoutFactory.EntranceHall, CenterX = 3.2f, CenterZ = 2.8f, Width = 2.4f, Depth = 3.6f
         };
 
         public static RoomRect GetRoom(string roomId) => Rooms.FirstOrDefault(r => r.RoomId == roomId);
@@ -89,8 +121,8 @@ namespace CaseFileOmission.Rooms
         /// 09 「생성 및 Unity 자동 검증」 중 좌표만으로 확인할 수 있는 항목. 문제가 없으면 빈 목록.
         /// - 모든 공간 ID가 정확히 한 번 정의되고 그래프에 포함되며, 그래프가 하나로 이어져 있다.
         /// - 방끼리 겹치지 않는다(공유 벽 두께만큼 떨어져 있다).
-        /// - 각 문이 두 방 사이 벽 안에 있고, 문 폭만큼 양쪽 방과 맞닿아 있다.
-        /// - 계단 오브젝트가 현관 홀 안에 있고 문 앞(접근 거리 안)을 막지 않는다.
+        /// - 각 문이 두 방 사이 벽 안에 있고, 문 폭만큼 양쪽 방과 맞닿아 있다(고정 배치). 통로 배치는 <see cref="RandomHouseLayout.Validate"/>가 따로 본다.
+        /// (계단 오브젝트는 사용자 지정 2026-12-01로 없앴다.)
         /// </summary>
         public static List<string> Validate()
         {
@@ -128,18 +160,6 @@ namespace CaseFileOmission.Rooms
                 if (!graph.AreConnected(d.RoomA, d.RoomB)) issues.Add($"{d.DoorId}: 그래프에 연결이 없습니다.");
                 if (!DoorFitsWall(d, a, b)) issues.Add($"{d.DoorId}: 두 방 사이 벽 위에 있지 않거나 문 폭만큼 맞닿지 않습니다.");
             }
-
-            var hall = GetRoom(HouseLayoutFactory.EntranceHall);
-            var s = StairsInHall;
-            if (!hall.Contains(s.MinX, s.MinZ) || !hall.Contains(s.MaxX, s.MaxZ))
-                issues.Add("계단 오브젝트가 현관 홀 밖으로 나갑니다.");
-            foreach (var d in Doors.Where(d => d.RoomA == hall.RoomId || d.RoomB == hall.RoomId))
-            {
-                float dx = Math.Max(0f, Math.Max(s.MinX - d.CenterX, d.CenterX - s.MaxX));
-                float dz = Math.Max(0f, Math.Max(s.MinZ - d.CenterZ, d.CenterZ - s.MaxZ));
-                if (Math.Sqrt(dx * dx + dz * dz) < InteractionRange)
-                    issues.Add($"계단 오브젝트가 {d.DoorId} 앞을 막습니다.");
-            }
             return issues;
         }
 
@@ -169,6 +189,6 @@ namespace CaseFileOmission.Rooms
             new RoomRect { RoomId = id, CenterX = x, CenterZ = z, Width = w, Depth = d };
 
         private static DoorLayout Door(string id, string a, string b, float x, float z) =>
-            new DoorLayout { DoorId = id, RoomA = a, RoomB = b, CenterX = x, CenterZ = z };
+            new DoorLayout { DoorId = id, RoomA = a, RoomB = b, CenterX = x, CenterZ = z, AX = x, AZ = z, BX = x, BZ = z, Width = DoorWidth };
     }
 }

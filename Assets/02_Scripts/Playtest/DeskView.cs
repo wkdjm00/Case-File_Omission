@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CaseFileOmission.Playtest
@@ -35,7 +36,11 @@ namespace CaseFileOmission.Playtest
         public GameObject Telephone;
         public GameObject TelephonePrefab;
         public GameObject CandlePrefab;
+        [Tooltip("메인화면 배치 프리팹(Room_MainMenu). 있으면 임시 책상 대신 이 배치를 쓰고, 카메라는 프리팹의 MainMenuCamera 자리·화각을 쓴다.")]
+        public GameObject RoomPrefab;
         public Transform CameraPose { get; private set; }
+        /// <summary>책상 화면 카메라 세로 화각(프리팹 카메라 값). 프리팹이 없으면 null(기본 화각 유지).</summary>
+        public float? CameraFov { get; private set; }
         private GameObject _ringIndicator;
         private readonly System.Collections.Generic.List<GameObject> _labels = new System.Collections.Generic.List<GameObject>();
 
@@ -49,6 +54,7 @@ namespace CaseFileOmission.Playtest
         public void Build(BoardView labels)
         {
             transform.position = DeskOrigin;
+            if (RoomPrefab != null && BuildFromPrefab(labels)) return;
 
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "OfficeFloor";
@@ -106,9 +112,7 @@ namespace CaseFileOmission.Playtest
             Label(labels, "사건보드", new Vector3(0, 2.75f, 1.55f));
             Label(labels, "현장으로", new Vector3(3.1f, 2.2f, 0.8f));
 
-            _ringIndicator = Box("RingIndicator", new Vector3(-1.05f, 1.6f, 0.05f), new Vector3(0.12f, 0.12f, 0.12f), new Color(1f, 0.25f, 0.2f));
-            Destroy(_ringIndicator.GetComponent<Collider>());
-            _ringIndicator.SetActive(false);
+            MakeRingIndicator(transform.TransformPoint(new Vector3(-1.05f, 1.6f, 0.05f)), 0.14f);
 
             var light = new GameObject("DeskLight").AddComponent<Light>();
             light.transform.SetParent(transform, false);
@@ -124,11 +128,234 @@ namespace CaseFileOmission.Playtest
             CameraPose.localRotation = Quaternion.Euler(24f, 0, 0);
         }
 
+        /// <summary>
+        /// 메인화면 배치 프리팹(Blender 카메라 구도대로 만든 Room_MainMenu)으로 책상을 꾸민다. 클릭 대상은 프리팹 안 물건에 표식을 붙인다:
+        /// 컴퓨터(MainScreen_Computer)·타자기(Typewriter)·보고서 뭉치(DocumentStack)·사건보드(CaseBoard).
+        /// 전화기는 씬에 놓인 전화기(테스트 키를 끈 인스턴스)를 프리팹 전화기 자리로 옮기고 프리팹 쪽은 숨긴다.
+        /// 「현장으로」 문은 프리팹에 없어 화면 왼쪽 버튼(현장으로 이동)을 쓴다. 필요한 물건이 없으면 false(임시 책상으로 되돌림).
+        /// </summary>
+        private bool BuildFromPrefab(BoardView labels)
+        {
+            // 씬에 미리 놓아 둔 배치(편집 화면에서 조명·배치를 보고 고칠 수 있게)가 있으면 그것을 쓰고, 없으면 만든다.
+            var placed = transform.Find("MainMenu_" + RoomPrefab.name);
+            var room = placed != null ? placed.gameObject : Instantiate(RoomPrefab, transform);
+            room.name = "MainMenu_" + RoomPrefab.name;
+            room.transform.localPosition = Vector3.zero;
+            room.transform.localRotation = Quaternion.identity;
+            _roomRoot = room.transform;
+
+            Transform Find(string n) => room.transform.Find(n);
+            var cam = Find("MainMenuCamera");
+            if (cam == null) { Destroy(room); return false; }
+
+            CameraPose = new GameObject("DeskCameraPose").transform;
+            CameraPose.SetParent(transform, false);
+            CameraPose.SetPositionAndRotation(cam.position, cam.rotation);
+            var camComp = cam.GetComponent<Camera>();
+            if (camComp != null) { CameraFov = camComp.fieldOfView; camComp.enabled = false; }
+            var listener = cam.GetComponent<AudioListener>();
+            if (listener != null) listener.enabled = false;
+
+            // 전화기: 씬 인스턴스를 프리팹 전화기 자리로.
+            var prefabPhone = Find("Telephone");
+            if (prefabPhone != null)
+            {
+                if (Telephone != null)
+                {
+                    Telephone.transform.SetPositionAndRotation(prefabPhone.position, prefabPhone.rotation);
+                    Telephone.transform.localScale = prefabPhone.lossyScale;
+                    prefabPhone.gameObject.SetActive(false);
+                }
+                else Telephone = prefabPhone.gameObject;
+            }
+            if (Telephone != null) { AddMarker(Telephone, DeskObjectKind.Telephone, true); LabelAbove(labels, "전화기", Telephone); }
+
+            void Mark(string child, DeskObjectKind kind, string label)
+            {
+                var t = Find(child);
+                if (t == null) return;
+                AddMarker(t.gameObject, kind, true);
+                _markerObjects[kind] = t.gameObject;
+                LabelAbove(labels, label, t.gameObject);
+            }
+            Mark("MainScreen_Computer", DeskObjectKind.Computer, "컴퓨터");
+            Mark("Typewriter", DeskObjectKind.Typewriter, "타자기(최종 보고서)");
+            Mark("DocumentStack", DeskObjectKind.Report, "의뢰 보고서");
+            Mark("CaseBoard", DeskObjectKind.CaseBoard, "사건보드");
+            // 임시 버튼 목록을 없애며(사용자 지정 2026-12-01) 현장 이동은 게임보드를 눌러서 한다.
+            Mark("GameBoard", DeskObjectKind.ToScene, "현장으로");
+            if (_markerObjects.TryGetValue(DeskObjectKind.ToScene, out var board))
+            {
+                var rs = board.GetComponentsInChildren<Renderer>();
+                if (rs.Length > 0)
+                {
+                    var b = rs[0].bounds;
+                    foreach (var r in rs) b.Encapsulate(r.bounds);
+                    _boardTopLocal = transform.InverseTransformPoint(new Vector3(b.center.x, b.max.y, b.center.z));
+                    _boardSize = Mathf.Min(b.size.x, b.size.z);
+                }
+            }
+
+            if (Telephone != null)
+            {
+                MakeRingIndicator(Top(Telephone) + Vector3.up * 0.3f, 0.22f);
+            }
+            return true;
+        }
+
+        private Transform _roomRoot;
+        private readonly System.Collections.Generic.Dictionary<DeskObjectKind, GameObject> _markerObjects = new System.Collections.Generic.Dictionary<DeskObjectKind, GameObject>();
+
+        /// <summary>
+        /// 물건을 눌렀을 때 화면이 돌아갈 구도(Room_MainMenu 기준 좌표). Blender 확인용 카메라 Check_Computer·Check_Telephone·Check_Typewriter를
+        /// Unity 좌표(-x, z, -y)로 옮긴 값이다(메인 카메라 Camera도 같은 변환으로 MainMenuCamera와 일치함을 확인). 화각은 세로 화각(16:9).
+        /// </summary>
+        private static readonly (DeskObjectKind kind, Vector3 pos, Vector3 fwd, Vector3 up, float fov)[] FocusCameras =
+        {
+            (DeskObjectKind.Computer, new Vector3(10.1166f, 2.8726f, -1.6849f), new Vector3(-0.7505f, -0.2203f, -0.6231f), new Vector3(-0.1695f, 0.9754f, -0.1407f), 45.75f),
+            (DeskObjectKind.Telephone, new Vector3(10.7551f, 2.5587f, -1.0294f), new Vector3(0.2967f, -0.1001f, -0.9497f), new Vector3(0.0298f, 0.9950f, -0.0955f), 37.30f),
+            (DeskObjectKind.Typewriter, new Vector3(10.1502f, 2.6611f, -0.8437f), new Vector3(0.6777f, -0.0683f, -0.7322f), new Vector3(0.0464f, 0.9977f, -0.0502f), 22.90f),
+        };
+
+        /// <summary>
+        /// 그 물건을 보는 구도(월드 좌표). 확인용 카메라가 있는 물건은 그 구도, 사건보드는 판 정면에서 판이 화면을 거의 채우게 계산한다.
+        /// 메인화면 프리팹을 쓰지 않거나 구도가 없는 물건은 false.
+        /// </summary>
+        public bool TryGetFocus(DeskObjectKind kind, out Vector3 position, out Quaternion rotation, out float fov)
+        {
+            position = default; rotation = default; fov = 0;
+            if (_roomRoot == null) return false;
+            foreach (var f in FocusCameras)
+            {
+                if (f.kind != kind) continue;
+                position = _roomRoot.TransformPoint(f.pos);
+                rotation = Quaternion.LookRotation(_roomRoot.TransformDirection(f.fwd), _roomRoot.TransformDirection(f.up));
+                fov = f.fov;
+                return true;
+            }
+            if (kind == DeskObjectKind.CaseBoard && _markerObjects.TryGetValue(kind, out var board) && CameraPose != null)
+            {
+                var rs = board.GetComponentsInChildren<Renderer>();
+                if (rs.Length == 0) return false;
+                var b = rs[0].bounds;
+                foreach (var r in rs) b.Encapsulate(r.bounds);
+                // 코르크 면(판 위쪽)을 메인 카메라 쪽에서 본다. 책상 위 모니터에 가리지 않게 면 가운데보다 조금 높은 곳에서 살짝 내려다본다.
+                var center = new Vector3(b.center.x, b.min.y + b.size.y * 0.72f, b.center.z);
+                var toCam = CameraPose.position - center;
+                toCam.y = 0;
+                var normal = Mathf.Abs(toCam.x) > Mathf.Abs(toCam.z) ? new Vector3(Mathf.Sign(toCam.x), 0, 0) : new Vector3(0, 0, Mathf.Sign(toCam.z));
+                fov = 40f;
+                float width = Mathf.Max(b.size.x, b.size.z), height = b.size.y * 0.45f;
+                float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                float dist = Mathf.Max(height * 0.55f / half, width * 0.55f / (half * 16f / 9f));
+                position = center + normal * dist + Vector3.up * 0.2f;
+                rotation = Quaternion.LookRotation(center - position, Vector3.up);
+                return true;
+            }
+            return false;
+        }
+
+        [Tooltip("전화가 울릴 때 전화기 위에 띄우는 화살표(타이틀 화면 선택 화살표 그림). 비우면 빨간 공.")]
+        public Texture2D RingArrow;
+        private Vector3 _ringBase;
+
+        /// <summary>
+        /// 전화 신호 표시(사용자 지정 2026-12-01): 타이틀 화면의 붉은 선택 화살표를 아래로 돌려 전화기를 가리킨다.
+        /// 늘 카메라를 보고(FaceCamera), 울리는 동안 위아래로 움직인다. 화살표 그림이 없으면 예전처럼 빨간 공.
+        /// </summary>
+        private void MakeRingIndicator(Vector3 worldPos, float size)
+        {
+            _ringBase = worldPos;
+            if (RingArrow != null)
+            {
+                _ringIndicator = new GameObject("RingIndicator");
+                _ringIndicator.transform.SetParent(transform, false);
+                _ringIndicator.transform.position = worldPos;
+                _ringIndicator.AddComponent<FaceCamera>();
+                var arrow = new GameObject("Arrow").AddComponent<SpriteRenderer>();
+                arrow.transform.SetParent(_ringIndicator.transform, false);
+                arrow.transform.localRotation = Quaternion.Euler(0, 0, -90f); // 오른쪽을 가리키는 그림 → 아래(전화기)를 가리키게
+                arrow.sprite = Sprite.Create(RingArrow, new Rect(0, 0, RingArrow.width, RingArrow.height), new Vector2(0.5f, 0.5f), Mathf.Max(RingArrow.width, RingArrow.height) / size);
+            }
+            else
+            {
+                _ringIndicator = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _ringIndicator.name = "RingIndicator";
+                _ringIndicator.transform.SetParent(transform, false);
+                _ringIndicator.transform.position = worldPos;
+                _ringIndicator.transform.localScale = Vector3.one * size * 0.6f;
+                Destroy(_ringIndicator.GetComponent<Collider>());
+                _ringIndicator.GetComponent<Renderer>().material = BoardView.MakeMaterial(new Color(1f, 0.25f, 0.2f));
+            }
+            _ringIndicator.SetActive(false);
+        }
+
+        private static Vector3 Top(GameObject go)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return go.transform.position;
+            var b = rs[0].bounds;
+            foreach (var r in rs) b.Encapsulate(r.bounds);
+            return new Vector3(b.center.x, b.max.y, b.center.z);
+        }
+
+        // ───────── 게임보드 위 현장(사용자 지정 2026-12-01) ─────────
+        // 집(현장)은 실제 좌표(1 = 1 m) 그대로 두고, 현장에 들어갈 때 메인화면 방을 통째로 키워 게임보드 윗면이 집을 덮게 집 둘레에 놓는다.
+        // 그래서 현장에서는 거대한 사무실 책상 위 게임보드에서 노는 것처럼 보이고, 이동·방 판정·카메라 규칙은 바뀌지 않는다.
+
+        private Vector3 _boardTopLocal;
+        private float _boardSize;
+        private readonly Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode> _shadowModes = new Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode>();
+
+        /// <summary>게임보드 윗면 가운데(지금 크기 기준 월드 좌표). 보드가 없으면 false.</summary>
+        public bool TryGetBoardTop(out Vector3 top)
+        {
+            top = transform.TransformPoint(_boardTopLocal);
+            return _boardSize > 0.01f;
+        }
+
+        public bool IsGiant => transform.localScale.x > 1.01f;
+
+        /// <summary>메인화면 배치 프리팹 인스턴스(없으면 null). 분위기 조명 자리 찾기용.</summary>
+        public Transform RoomRoot => _roomRoot;
+
+        /// <summary>
+        /// 게임보드 윗면 가운데가 boardCenter에, 보드 짧은 변이 boardSpan(m)이 되게 방을 키워 놓는다. 반환값은 배율.
+        /// 키운 방이 집에 그림자를 드리워 현장이 어두워지지 않게 그림자는 끈다.
+        /// </summary>
+        public float SetGiant(Vector3 boardCenter, float boardSpan)
+        {
+            if (_boardSize <= 0.01f) return 1f;
+            float k = boardSpan / _boardSize;
+            transform.localScale = Vector3.one * k;
+            transform.position = boardCenter - transform.rotation * (_boardTopLocal * k);
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (!_shadowModes.ContainsKey(r)) _shadowModes[r] = r.shadowCastingMode;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return k;
+        }
+
+        /// <summary>책상 화면으로 돌아올 때 원래 크기·자리로.</summary>
+        public void SetNormal()
+        {
+            transform.localScale = Vector3.one;
+            transform.position = DeskOrigin;
+            foreach (var pair in _shadowModes)
+                if (pair.Key != null) pair.Key.shadowCastingMode = pair.Value;
+            _shadowModes.Clear();
+        }
+
+        /// <summary>책상 물건 위 이름 글씨는 사용자 지정(2026-12-01)으로 띄우지 않는다.</summary>
+        private void LabelAbove(BoardView labels, string text, GameObject target) { }
+
         public void SetRinging(bool ringing)
         {
             if (_ringIndicator == null) return;
-            _ringIndicator.SetActive(ringing);
-            if (ringing) _ringIndicator.transform.localScale = Vector3.one * (0.1f + Mathf.PingPong(Time.time * 0.2f, 0.06f));
+            if (_ringIndicator.activeSelf != ringing) _ringIndicator.SetActive(ringing);
+            // 전화기를 가리키는 화살표가 위아래로 콕콕 움직인다.
+            if (ringing) _ringIndicator.transform.position = _ringBase + Vector3.up * (Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.06f);
         }
 
         private GameObject Box(string name, Vector3 local, Vector3 size, Color color)
@@ -158,12 +385,7 @@ namespace CaseFileOmission.Playtest
             box.size = new Vector3(b.size.x / Mathf.Max(s.x, 1e-4f), b.size.y / Mathf.Max(s.y, 1e-4f), b.size.z / Mathf.Max(s.z, 1e-4f));
         }
 
-        private void Label(BoardView labels, string text, Vector3 local)
-        {
-            var tm = labels.MakeLabel(transform, text, 0.09f, new Color(1f, 0.95f, 0.8f));
-            tm.transform.localPosition = local;
-            tm.gameObject.AddComponent<FaceCamera>();
-            _labels.Add(tm.gameObject);
-        }
+        /// <summary>책상 물건 이름 글씨는 사용자 지정(2026-12-01)으로 띄우지 않는다.</summary>
+        private void Label(BoardView labels, string text, Vector3 local) { }
     }
 }

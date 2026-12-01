@@ -22,8 +22,6 @@ namespace CaseFileOmission.Playtest
         private readonly PlaytestGame _g;
         private readonly HashSet<string> _chosen = new HashSet<string>();
         private string _selectedCard;
-        private CardManipulation _manipulation = CardManipulation.None;
-        private bool _lying;
         private string _accused;
         private string _message = "";
 
@@ -34,6 +32,7 @@ namespace CaseFileOmission.Playtest
         public void Open()
         {
             _chosen.Clear();
+            _flipped.Clear();
             _selectedCard = null;
             _message = "";
             Rebuild();
@@ -42,6 +41,7 @@ namespace CaseFileOmission.Playtest
         private void Rebuild()
         {
             Ui.Clear(_g.WindowLayer);
+            _g.Stage?.Hide();
             if (S.State.CurrentPhase == GamePhase.Meeting && S.MeetingFlow != null) BuildTable();
             else if (S.State.CurrentPhase == GamePhase.Investigation) BuildHandSelection();
         }
@@ -51,28 +51,49 @@ namespace CaseFileOmission.Playtest
         private void BuildHandSelection()
         {
             var s = S;
-            var body = Ui.Window(_g.WindowLayer, "회의 준비 — 손패 고르기", () => { Ui.Clear(_g.WindowLayer); _g.GoBoard(); }, out _, 0.15f, 0.1f, 0.85f, 0.9f);
+            // 보고서 작성 종이를 바탕으로 한 회의 준비(사용자 지정 2026-12-01: 임시 창 대신 보고서 작성처럼).
+            var dim = Ui.Stretch(Ui.Panel(_g.WindowLayer, "Dim", new Color(0, 0, 0, 0.55f)));
+            var art = _g.Art ?? new FieldArt();
+            var paper = ReportScreen.Sheet(Ui.Anchor(Ui.Rect(dim, "Paper"), 0.2f, 0.04f, 0.8f, 0.96f), art.ReportWriting, ReportScreen.WritingUv, ReportScreen.TabPaper);
             var held = s.Clues.GetHeldByPlayerClueIds(s.CurrentContract.ContractId);
             int required = Mathf.Min(CardPresentationLimits.PlayerNormalTurnLimit, held.Count);
 
-            var content = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "List"), 0, 0.12f, 1, 1));
-            Ui.Line(content, $"보고서에 기록된 본인 획득 카드 중 {required}장을 고르세요. 고르지 않은 카드는 대체 카드 묶음이 됩니다(은폐할 때만 보충).", 19, Ui.DimTextColor);
-            if (held.Count == 0) Ui.Line(content, "보유한 카드가 없습니다. 증거 없이도 회의는 열 수 있습니다.", 19);
+            var head = Ui.Label(paper, "회의 준비 — 제시할 자료", 40, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(head.rectTransform, 0.08f, 0.88f, 0.92f, 0.96f);
+            head.fontStyle = TMPro.FontStyles.Bold;
+            var guide = Ui.Label(paper, held.Count == 0
+                    ? "보유한 자료가 없다. 자료 없이도 회의는 열 수 있다."
+                    : $"보고서에 기록한 자료 중 {required}장을 고른다. 고르지 않은 자료는 대체 묶음이 된다(은폐할 때만 보충).",
+                24, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(guide.rectTransform, 0.08f, 0.81f, 0.92f, 0.88f);
+            var close = Ui.Label(paper, "✕", 34, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(close.rectTransform, 0.9f, 0.9f, 0.97f, 0.97f);
+            close.gameObject.AddComponent<Button>().onClick.AddListener(() => { Ui.Clear(_g.WindowLayer); _g.GoBoard(); });
+
+            var content = Ui.Scroll(Ui.Anchor(Ui.Rect(paper, "List"), 0.07f, 0.14f, 0.93f, 0.8f), new Color(0, 0, 0, 0));
+            // 자료 카드를 종이 위에 펼쳐 놓고 눌러서 고른다(고른 카드는 붉은 테두리).
+            var grid = Ui.Rect(content, "Cards");
+            var g = grid.gameObject.AddComponent<GridLayoutGroup>();
+            g.cellSize = new Vector2(190, 303);
+            g.spacing = new Vector2(22, 24);
+            g.padding = new RectOffset(16, 16, 16, 16);
+            g.childAlignment = TextAnchor.UpperCenter;
             foreach (var id in held)
             {
                 string cid = id;
-                Ui.Toggle(content, $"{PlaytestTexts.MaterialTitle(s, cid)} — {PlaytestTexts.MaterialBody(s, cid)}", _chosen.Contains(cid), on =>
+                CardFace(grid, cid, _chosen.Contains(cid), () =>
                 {
-                    if (on) _chosen.Add(cid); else _chosen.Remove(cid);
+                    if (!_chosen.Remove(cid)) _chosen.Add(cid);
                     Rebuild();
-                });
+                }, 190f / 150f);
             }
 
-            var bottom = Ui.Anchor(Ui.Rect(body, "Bottom"), 0, 0, 1, 0.1f);
-            Ui.Horizontal(bottom, 10, 4);
-            Ui.Label(bottom, $"선택 {_chosen.Count}/{required}  {_message}", 20).gameObject.AddComponent<LayoutElement>().flexibleWidth = 2;
-            Ui.Button(bottom, "회의 시작", () =>
+            var bottom = Ui.Anchor(Ui.Rect(paper, "Bottom"), 0.08f, 0.05f, 0.92f, 0.12f);
+            var count = Ui.Label(bottom, $"고른 자료 {_chosen.Count} / {required}   {_message}", 26, _chosen.Count == required ? ReportScreen.Ink : ReportScreen.InkRed, TextAnchor.MiddleLeft);
+            Ui.Anchor(count.rectTransform, 0, 0, 0.7f, 1);
+            ReportScreen.Stamp(bottom, "회의 시작", () =>
             {
+                if (_chosen.Count != required) { _message = $"{required}장을 골라야 한다."; Rebuild(); return; }
                 var result = s.StartMeeting(_chosen.ToList());
                 if (!result.Success) { _message = PlaytestTexts.Failure(result.Failure); Rebuild(); return; }
                 _g.Log($"회의 시작 — 손패 {s.MeetingFlow.PlayerHand.Count}장, 대체 묶음 {s.MeetingFlow.PlayerReserve.Count}장");
@@ -80,7 +101,7 @@ namespace CaseFileOmission.Playtest
                 _message = "";
                 _g.SaveCheckpoint();
                 Rebuild();
-            }, _chosen.Count == required, 52, Ui.AccentColor);
+            });
         }
 
         // ───────── 회의 테이블 ─────────
@@ -89,10 +110,14 @@ namespace CaseFileOmission.Playtest
         {
             var s = S;
             var flow = s.MeetingFlow;
-            var body = Ui.Window(_g.WindowLayer, "회의 — 블러핑 카드게임", null, out _, 0.01f, 0.01f, 0.99f, 0.95f);
+            // 회의 공간(3D 무대)을 뒤에 깔고, UI는 가장자리에만 반투명하게 얹어 가운데 원형 공간이 보이게 한다.
+            if (_tableFlow != flow) { _tableFlow = flow; _tableCards.Clear(); _focusJudge = null; }
+            SyncStage();
+            var body = Ui.Stretch(Ui.Rect(_g.WindowLayer, "MeetingOverlay"), 12, 12, 12, 12);
+            var panel = new Color(0.03f, 0.03f, 0.035f, 0.72f);
 
             // 위: 참가자·차례
-            var top = Ui.Anchor(Ui.Panel(body, "Participants", Ui.SubPanelColor), 0, 0.86f, 1, 1);
+            var top = Ui.Anchor(Ui.Panel(body, "Participants", panel), 0.2f, 0.93f, 0.8f, 1);
             Ui.Horizontal(top, 10, 8);
             foreach (var id in flow.ParticipantIds)
             {
@@ -101,22 +126,49 @@ namespace CaseFileOmission.Playtest
                 bool questioning = s.MeetingResolver.Questions.Any(q => !q.IsClosed && q.JudgeId == id);
                 string name = (id == s.PlayerId ? "나" : PoliceRoster.AllPoliceIds.Contains(id) ? PlaytestTexts.PoliceName(id) + "(담당)" : PlaytestTexts.TempName(s, id))
                               + (questioning ? "  ?" : "");
-                var p = Ui.Panel(top, "P", turn ? Ui.AccentColor : Ui.ButtonColor);
+                var p = Ui.Panel(top, "P", turn ? new Color(0.45f, 0.12f, 0.1f, 0.85f) : new Color(0, 0, 0, 0));
                 var t = Ui.Label(p, (turn ? "▶ " : "") + name, 19, Ui.TextColor, TextAnchor.MiddleCenter);
                 Ui.Stretch(t.rectTransform);
             }
 
-            // 가운데 왼쪽: 지난 제시 결과·의문
-            var log = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Resolution"), 0, 0.30f, 0.5f, 0.85f));
+            // 왼쪽: 지난 제시 결과·의문
+            var log = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Resolution"), 0, 0.31f, 0.24f, 0.91f), panel);
             BuildResolution(log);
 
-            // 가운데 오른쪽: 결론
-            var conclusion = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Conclusion"), 0.505f, 0.30f, 1, 0.85f));
-            BuildConclusion(conclusion);
+            // 결론 제안·회의 마치기는 상시 패널이 아니라 차례가 돌아올 때 대화 선택지로만 나온다(사용자 지정 2026-12-01).
 
             // 아래: 손패와 제시 조작
-            var hand = Ui.Anchor(Ui.Panel(body, "Hand", new Color(0.08f, 0.16f, 0.1f)), 0, 0, 1, 0.29f);
+            var hand = Ui.Anchor(Ui.Rect(body, "Hand"), 0, 0, 1, 0.29f); // 바탕 없이 카드만 무대 위에 뜬다
             BuildHand(hand);
+        }
+
+        private MeetingFlow _tableFlow;
+        private readonly List<(string clueId, bool distorted)> _tableCards = new List<(string, bool)>();
+        private string _focusJudge;
+
+        /// <summary>3D 회의 무대: 참가자 자리, 머리 위 !/? 아이콘, 가운데 제시 카드를 지금 상태로 맞춘다.</summary>
+        private void SyncStage()
+        {
+            var s = S;
+            var stage = _g.Stage;
+            if (stage == null) return;
+            stage.Show(s, _g.Board);
+            var art = _g.Art ?? new FieldArt();
+            var open = s.MeetingResolver.Questions.Where(q => !q.IsClosed).ToList();
+            if (_focusJudge != null && open.All(q => q.JudgeId != _focusJudge)) _focusJudge = null;
+            foreach (var id in s.MeetingFlow.ParticipantIds)
+            {
+                bool questioning = open.Any(q => q.JudgeId == id);
+                var icon = questioning ? art.StatusQuestion
+                    : id == s.MeetingFlow.CurrentTurnId && id != s.PlayerId ? art.StatusExclaim : null;
+                stage.SetStatus(id, icon, art.StatusBubble, questioning && id == _focusJudge);
+            }
+            stage.SetTableCards(_tableCards.Select(c =>
+            {
+                var m = PlaytestTexts.FindMaterial(s, c.clueId);
+                var tex = art.ClueImageFor(m?.Title ?? PlaytestTexts.MaterialTitle(s, c.clueId), s.Clues.Exists(c.clueId) ? s.Clues.GetDefinition(c.clueId).Format : ClueFormat.Document);
+                return (c.clueId, tex, c.distorted);
+            }).ToList());
         }
 
         private void BuildResolution(RectTransform content)
@@ -140,7 +192,10 @@ namespace CaseFileOmission.Playtest
             {
                 string qid = q.QuestionId;
                 bool support = HasSupport(q.ClueId);
-                Ui.Line(content, $"? {JudgeName(q.JudgeId)} ({StateName(q.State)}, 추가 검증 {q.AdditionalVerificationsUsed}/{MeetingCardResolver.MaxAdditionalVerifications})", 18, new Color(1f, 0.85f, 0.5f));
+                // 의문 제기자를 눌러 지금 처리할 대상으로 고른다(무대에서 그 사람의 ?가 커진다).
+                string judge = q.JudgeId;
+                Ui.Button(content, $"? {JudgeName(q.JudgeId)} ({StateName(q.State)}, 추가 검증 {q.AdditionalVerificationsUsed}/{MeetingCardResolver.MaxAdditionalVerifications})",
+                    () => { _focusJudge = judge; Rebuild(); }, true, 34, judge == _focusJudge ? Ui.AccentColor : (Color?)null, 16);
                 Ui.Line(content, QuestionText(q.ClueId), 17);
                 var row = Ui.Row(content, 36);
                 Ui.Button(row, support ? "근거로 대응" : "대응(근거 없음)", () => Do(s.RespondToQuestion(qid, support)), true, 36, null, 15);
@@ -150,73 +205,194 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private void BuildConclusion(RectTransform content)
-        {
-            var s = S;
-            Ui.Line(content, "결론 제안 — 가해자로 지목할 인물", 20);
-            var report = s.Report;
-            Ui.Line(content, s.Campaign.CulpritIdentified ? "의뢰 보고서의 인물 정보 문단 완료" : "보고서로 가해자를 특정하지 않았어도 지목은 여기서 고를 수 있음", 16, Ui.DimTextColor);
-            Ui.Line(content, "각 참가자는 지목 인물에 대한 개인 의견 점수가 50을 넘을 때만 찬성한다. 카드를 받아들인 참가자만 의견이 바뀐다.", 15, Ui.DimTextColor);
-            foreach (var id in PlaytestTexts.AllContractNpcIds(s))
-            {
-                string nid = id;
-                var npc = s.Npcs.Get(nid);
-                Ui.Button(content, $"{PlaytestTexts.TempName(s, nid)} · {PlaytestTexts.PublicRole(s, npc)}{(npc.IsAlive ? "" : " (사망 — 지목하면 '자살' 결론 주장)")}", () => { _accused = nid; Rebuild(); },
-                    true, 40, nid == _accused ? Ui.AccentColor : (Color?)null, 17);
-            }
-            var last = s.MeetingFlow.LastConclusion;
-            if (last != null)
-                Ui.Line(content, $"지난 결론 판정: 찬성 {last.AcceptCount} · 반대 {last.RejectCount} · 추가 검증 {last.VerificationsUsed}/2 → {OutcomeName(last.Outcome)}", 17);
-            Ui.Button(content, "결론 제안 (참가자 과반 찬성 시 확정)", ProposeConclusion, _accused != null, 48, Ui.AccentColor);
-            Ui.Button(content, "결론 없이 회의 마치기 → 다음 조사 시간대", () => Do(s.LeaveMeeting()), true, 44);
-        }
-
         private void BuildHand(RectTransform hand)
         {
             var s = S;
             var flow = s.MeetingFlow;
             bool myTurn = flow.CurrentTurnId == s.PlayerId;
 
-            var cards = Ui.Anchor(Ui.Rect(hand, "Cards"), 0, 0, 0.62f, 1);
-            Ui.Horizontal(cards, 8, 10);
+            // 손패(사용자 시안 2026-12-01): 화면 아래 가운데에 큰 카드를 서로 겹쳐 부채꼴로 펼친다.
+            // 가장자리 카드일수록 더 기울고 조금 내려간다. 고른 카드는 위로 올라오고 커지며 맨 앞에 그린다. 내 차례면 카드에 빛 테두리.
+            var cards = Ui.Anchor(Ui.Rect(hand, "Cards"), 0.22f, 0f, 0.78f, 1.2f);
             if (flow.PlayerHand.Count == 0)
-                Ui.Label(cards, "손패가 비었습니다. 회의는 자동으로 끝나지 않습니다 — 결론을 제안하거나 회의를 마치세요.", 18, Ui.DimTextColor);
-            foreach (var id in flow.PlayerHand)
             {
-                string cid = id;
-                var btn = Ui.Button(cards, $"{PlaytestTexts.MaterialTitle(s, cid)}\n\n{Shorten(PlaytestTexts.MaterialBody(s, cid), 60)}", () => { _selectedCard = cid; Rebuild(); },
-                    true, 220, cid == _selectedCard ? Ui.AccentColor : new Color(0.85f, 0.82f, 0.7f), 15);
-                btn.GetComponentInChildren<TMPro.TMP_Text>().color = cid == _selectedCard ? Ui.TextColor : new Color(0.1f, 0.08f, 0.05f);
+                var empty = Ui.Label(cards, "손패가 비었습니다. 회의는 자동으로 끝나지 않습니다 — 결론을 제안하거나 회의를 마치세요.", 18, Ui.DimTextColor, TextAnchor.MiddleCenter);
+                Ui.Stretch(empty.rectTransform);
             }
-
-            var controls = Ui.Anchor(Ui.Rect(hand, "Controls"), 0.63f, 0, 1, 1);
-            Ui.Vertical(controls, 6, 10);
-            Ui.Line(controls, $"대체 카드 묶음 {flow.PlayerReserve.Count}장 · 이번 차례 제시 {flow.PresentedThisTurn(s.PlayerId)}/{MeetingFlow.GetTurnLimit(MeetingParticipantKind.Player)}", 17, Ui.DimTextColor);
-            var row = Ui.Row(controls, 38);
-            Ui.Button(row, "그대로", () => { _manipulation = CardManipulation.None; Rebuild(); }, true, 38, _manipulation == CardManipulation.None ? Ui.AccentColor : (Color?)null, 16);
-            Ui.Button(row, "뒤집기(왜곡)", () => { _manipulation = CardManipulation.Distort; Rebuild(); }, true, 38, _manipulation == CardManipulation.Distort ? Ui.AccentColor : (Color?)null, 16);
-            Ui.Button(row, "끌어오기(은폐)", () => { _manipulation = CardManipulation.Conceal; Rebuild(); }, true, 38, _manipulation == CardManipulation.Conceal ? Ui.AccentColor : (Color?)null, 16);
-            Ui.Toggle(controls, "거짓으로 바꾸어 말한다", _lying, v => _lying = v);
-            Ui.Button(controls, "카드 제시", Present, myTurn && _selectedCard != null, 46, Ui.AccentColor);
-            Ui.Button(controls, flow.PresentedThisTurn(s.PlayerId) == 0 ? "차례 넘기기 (카드 없이 — 의심 상승)" : "차례 끝내기", () =>
+            int n = flow.PlayerHand.Count;
+            const float cardW = 240f, cardH = 383f; // 카드 시트 앞면 비율(412×657)
+            float step = n <= 1 ? 0 : Mathf.Min(cardW * 0.82f, 1000f / (n - 1)); // 겹쳐서 손패 폭 안에
+            RectTransform selectedSlot = null;
+            for (int i = 0; i < n; i++)
             {
-                var result = s.EndPlayerTurn();
-                Do(result);
-                if (result.Success && S.State.CurrentPhase == GamePhase.Meeting) _g.ShowDialogue(TurnStatements());
-            }, myTurn, 42);
+                string cid = flow.PlayerHand[i];
+                bool selected = cid == _selectedCard;
+                float t = n <= 1 ? 0f : i / (float)(n - 1) * 2f - 1f; // -1~1
+                var slot = Ui.Rect(cards, "Slot_" + cid);
+                slot.anchorMin = slot.anchorMax = new Vector2(0.5f, 0f);
+                slot.pivot = new Vector2(0.5f, 0f);
+                slot.sizeDelta = new Vector2(cardW, cardH);
+                slot.anchoredPosition = new Vector2((i - (n - 1) * 0.5f) * step, 14f - t * t * 22f + (selected ? 46f : 0f));
+                slot.localRotation = Quaternion.Euler(0, 0, selected ? 0f : -t * 7f);
+                slot.localScale = Vector3.one * (selected ? 1.08f : 1f);
+                bool flipped = _flipped.Contains(cid);
+                // 뒤집은(왜곡) 카드는 어두운 붉은 기운을 두른다. 내 차례면 낼 수 있는 카드에 빛 테두리.
+                if (flipped) Glow(slot, new Color(0.45f, 0.02f, 0.08f, 1f));
+                else if (myTurn) Glow(slot, selected ? new Color(1f, 0.35f, 0.2f, 0.85f) : new Color(1f, 0.82f, 0.45f, 0.45f));
+                CardFace(slot, cid, selected, () => { _selectedCard = cid; Rebuild(); }, cardW / 150f);
+                if (flipped)
+                {
+                    var back = CardImage(Ui.Stretch(Ui.Rect(slot, "FlippedBack")), CardBackUv);
+                    back.raycastTarget = false;
+                    var name = Ui.Label(slot, PlaytestTexts.MaterialTitle(s, cid), 18, new Color(1f, 0.85f, 0.7f), TextAnchor.MiddleCenter);
+                    Ui.Anchor(name.rectTransform, 0.1f, 0.04f, 0.9f, 0.14f);
+                    name.raycastTarget = false;
+                }
+                // 기획 §2 카드 조작: 위(가운데)로 끌면 제시, 옆으로 밀면 뒤집기(왜곡), 아래(내 쪽)로 끌면 끌어오기(은폐).
+                var drag = slot.gameObject.AddComponent<CardDrag>();
+                drag.Enabled = myTurn;
+                drag.OnPresent = () => Present(cid, _flipped.Contains(cid) ? CardManipulation.Distort : CardManipulation.None);
+                drag.OnConceal = () => Present(cid, CardManipulation.Conceal);
+                drag.OnFlip = () => { if (!_flipped.Remove(cid)) _flipped.Add(cid); Rebuild(); };
+                drag.OnCancel = Rebuild;
+                if (selected) selectedSlot = slot;
+            }
+            if (selectedSlot != null) selectedSlot.SetAsLastSibling();
+            var hint = Ui.Label(hand, myTurn ? "위로 끌어 제시 · 옆으로 밀어 뒤집기(왜곡) · 아래로 끌어 은폐" : "다른 참가자의 차례", 18, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
+            Ui.Anchor(hint.rectTransform, 0.25f, -0.05f, 0.75f, 0.04f);
+
+            // 대체 카드 묶음: 오른쪽 아래에 뒷면 더미와 남은 장 수.
+            var pile = Ui.Anchor(Ui.Rect(hand, "Reserve"), 0.79f, 0.1f, 0.845f, 0.75f);
+            for (int i = Mathf.Min(3, flow.PlayerReserve.Count) - 1; i >= 0; i--)
+            {
+                var back = CardImage(Ui.Stretch(Ui.Rect(pile, "Back" + i)), CardBackUv);
+                ((RectTransform)back.transform).anchoredPosition = new Vector2(i * 3, i * 3);
+            }
+            var pileText = Ui.Label(pile, $"대체 묶음 {flow.PlayerReserve.Count}장", 16, Ui.TextColor, TextAnchor.UpperCenter);
+            Ui.Anchor(pileText.rectTransform, -0.4f, -0.22f, 1.4f, -0.02f);
+
+            // 오른쪽 아래: 이번 차례 제시 수와 차례 넘기기(시안의 End Turn 자리). 결론 제안·회의 마치기는 차례가 돌아온 뒤 대화 선택지로만 나온다.
+            var controls = Ui.Anchor(Ui.Rect(hand, "Controls"), 0.855f, 0.1f, 1, 0.75f);
+            Ui.Vertical(controls, 8, 6);
+            Ui.Line(controls, $"이번 차례 제시 {flow.PresentedThisTurn(s.PlayerId)}/{MeetingFlow.GetTurnLimit(MeetingParticipantKind.Player)}", 18, Ui.DimTextColor);
+            Ui.Button(controls, flow.PresentedThisTurn(s.PlayerId) == 0 ? "차례 넘기기" : "차례 끝내기", EndTurn, myTurn, 64, Ui.AccentColor, 24);
         }
 
-        private void Present()
+        private readonly HashSet<string> _flipped = new HashSet<string>();
+
+        /// <summary>
+        /// 차례를 넘기면 다음 참가자(NPC·경찰)가 차례대로 발언한다: 카드를 낸 사람은 그 자료를 가운데에 놓으며 말하고, 아니면 의견을 말한다.
+        /// 발언이 끝나 차례가 다시 돌아오면, 지금 가능한 경우에만 결론 제안·회의 마치기를 선택지로 보인다.
+        /// </summary>
+        private void EndTurn()
         {
             var s = S;
-            string card = _selectedCard;
-            var result = s.PresentCard(card, _manipulation, _lying, HasSupport(card));
+            var result = s.EndPlayerTurn();
+            if (result.Success)
+                foreach (var p in s.LastParticipantPlays.Where(p => p.MaterialId != null))
+                    _tableCards.Add((p.MaterialId, false));
+            Do(result);
+            if (!result.Success || S.State.CurrentPhase != GamePhase.Meeting) return;
+            _g.ShowDialogue(TurnStatements(), RoundChoices());
+        }
+
+        /// <summary>차례가 돌아왔을 때의 선택지. 결론 제안은 지목할 인물(보고서 가해자 문단)이 있고 열린 의문이 없을 때만.</summary>
+        private List<(string, System.Action)> RoundChoices()
+        {
+            var s = S;
+            var choices = new List<(string, System.Action)>();
+            bool openQuestions = s.MeetingResolver.Questions.Any(q => !q.IsClosed && q.State != CardQuestionState.Deferred);
+            if (_accused != null && !openQuestions)
+                choices.Add(($"결론을 제안한다 — {PlaytestTexts.TempName(s, _accused)}{(s.IsSuicideClaim(_accused) ? "(자살)" : "")}", ProposeConclusion));
+            choices.Add(("회의를 마친다 (다음 조사 시간대로)", () => Do(s.LeaveMeeting())));
+            choices.Add(("회의를 계속한다", null));
+            return choices;
+        }
+
+        // 카드 시트(카드.png, 2350×768)에서 자른 칸. 앞면은 그림 칸(위)·글 칸(가운데)·이름 띠(아래)가 있는 두 번째 카드, 뒷면은 세 번째 카드.
+        internal static readonly Rect CardFrontUv =new Rect(519f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
+        private static readonly Rect CardBackUv = new Rect(979f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+
+        private RawImage CardImage(RectTransform rt, Rect uv)
+        {
+            var art = _g.Art ?? new FieldArt();
+            var ri = rt.gameObject.AddComponent<RawImage>();
+            if (art.CardSheet != null) { ri.texture = art.CardSheet; ri.uvRect = uv; }
+            else ri.color = new Color(0.85f, 0.8f, 0.68f);
+            return ri;
+        }
+
+        /// <summary>카드 앞면: 그림 칸에 단서 그림, 글 칸에 내용 요약, 아래 띠에 자료 이름. 고른 카드는 붉은 테두리.</summary>
+        /// <summary>카드 뒤에 까는 은은한 빛 테두리(낼 수 있는 카드·고른 카드 표시).</summary>
+        private static void Glow(RectTransform slot, Color color)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var g = Ui.Panel(slot, "Glow" + i, new Color(color.r, color.g, color.b, color.a * (0.45f - i * 0.12f)));
+                Ui.Stretch(g, -(4 + i * 5), -(4 + i * 5), -(4 + i * 5), -(4 + i * 5));
+                g.GetComponent<Image>().raycastTarget = false;
+            }
+        }
+
+        private void CardFace(RectTransform parent, string clueId, bool selected, UnityEngine.Events.UnityAction onClick, float textScale = 1f)
+        {
+            var s = S;
+            var card = Ui.Rect(parent, "Card_" + clueId);
+            if (parent.GetComponent<GridLayoutGroup>() == null) Ui.Stretch(card);
+            var img = CardImage(card, CardFrontUv);
+            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -6);
+            var button = card.gameObject.AddComponent<Button>();
+            button.targetGraphic = img;
+            button.onClick.AddListener(onClick);
+
+            var m = PlaytestTexts.FindMaterial(s, clueId);
+            var tex = (_g.Art ?? new FieldArt()).ClueImageFor(m?.Title ?? PlaytestTexts.MaterialTitle(s, clueId), s.Clues.Exists(clueId) ? s.Clues.GetDefinition(clueId).Format : ClueFormat.Document);
+            if (tex != null)
+            {
+                // 비율 맞춤(FitInParent)은 자기 앵커를 부모 전체로 바꾸므로 그림 칸 상자 안에 한 겹 더 둔다.
+                var window = Ui.Anchor(Ui.Rect(card, "PictureWindow"), 0.13f, 0.45f, 0.87f, 0.91f);
+                var pic = Ui.Stretch(Ui.Rect(window, "Picture"));
+                pic.gameObject.AddComponent<RawImage>().texture = tex;
+                pic.GetComponent<RawImage>().raycastTarget = false;
+                var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                fit.aspectRatio = (float)tex.width / tex.height;
+            }
+            var body = Ui.Label(card, Shorten(PlaytestTexts.MaterialBody(s, clueId), (int)(48 * Mathf.Min(textScale, 1.5f))), 11, new Color(0.15f, 0.11f, 0.08f), TextAnchor.MiddleCenter);
+            Ui.Anchor(body.rectTransform, 0.13f, 0.21f, 0.87f, 0.39f);
+            body.enableAutoSizing = true; body.fontSizeMin = 8; body.fontSizeMax = 12 * textScale;
+            body.overflowMode = TMPro.TextOverflowModes.Truncate;
+            var title = Ui.Label(card, PlaytestTexts.MaterialTitle(s, clueId), 13, new Color(0.12f, 0.08f, 0.05f), TextAnchor.MiddleCenter);
+            Ui.Anchor(title.rectTransform, 0.14f, 0.08f, 0.86f, 0.17f);
+            title.enableAutoSizing = true; title.fontSizeMin = 8; title.fontSizeMax = 14 * textScale;
+            title.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            title.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+
+            if (selected)
+            {
+                foreach (var (min, max) in new[] { (new Vector2(0, 1), Vector2.one), (Vector2.zero, new Vector2(1, 0)), (Vector2.zero, new Vector2(0, 1)), (new Vector2(1, 0), Vector2.one) })
+                {
+                    var e = Ui.Panel(card, "Selected", new Color(0.85f, 0.12f, 0.08f));
+                    e.anchorMin = min; e.anchorMax = max;
+                    e.offsetMin = new Vector2(min.x == 1 ? -4 : 0, min.y == 1 ? -4 : 0);
+                    e.offsetMax = new Vector2(max.x == 0 ? 4 : 0, max.y == 0 ? 4 : 0);
+                    e.GetComponent<Image>().raycastTarget = false;
+                }
+            }
+        }
+
+        /// <summary>드래그로 고른 조작대로 카드를 낸다. 거짓 진술 여부는 따로 고르지 않는다(뒤집기 = 왜곡).</summary>
+        private void Present(string card, CardManipulation manipulation)
+        {
+            var s = S;
+            var result = s.PresentCard(card, manipulation, false, HasSupport(card));
             if (result.Success)
             {
-                _g.Log($"카드 제시: {PlaytestTexts.MaterialTitle(s, card)} ({_manipulation}{(_lying ? ", 거짓" : "")})");
+                // 은폐(끌어오기)는 플레이어 쪽으로 가져가므로 가운데에 놓지 않는다.
+                if (manipulation != CardManipulation.Conceal) _tableCards.Add((card, manipulation == CardManipulation.Distort));
+                _g.Log($"카드 제시: {PlaytestTexts.MaterialTitle(s, card)} ({manipulation})");
                 _selectedCard = null;
-                _manipulation = CardManipulation.None;
-                _lying = false;
+                _flipped.Remove(card);
             }
             Do(result);
             if (result.Success && S.State.CurrentPhase == GamePhase.Meeting) _g.ShowDialogue(ReactionLines(card));
@@ -304,9 +480,10 @@ namespace CaseFileOmission.Playtest
             var result = s.ProposeConclusion(_accused);
             _message = $"결론 판정: 찬성 {result.AcceptCount} · 반대 {result.RejectCount} → {OutcomeName(result.Outcome)}";
             _g.Log(_message);
-            if (s.State.CurrentPhase != GamePhase.Meeting) { Ui.Clear(_g.WindowLayer); _g.AfterStateChange(); return; }
+            if (s.State.CurrentPhase != GamePhase.Meeting) { Ui.Clear(_g.WindowLayer); _g.Stage?.Hide(); _g.AfterStateChange(); return; }
             _g.SaveCheckpoint();
             Rebuild();
+            _g.ShowDialogue(new List<(string, string)> { ("결론 판정", $"찬성 {result.AcceptCount} · 반대 {result.RejectCount} → {OutcomeName(result.Outcome)}") });
         }
 
         private void Do(GameActionResult result)
@@ -315,6 +492,7 @@ namespace CaseFileOmission.Playtest
             if (S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver)
             {
                 Ui.Clear(_g.WindowLayer);
+                _g.Stage?.Hide();
                 _g.AfterStateChange();
                 return;
             }

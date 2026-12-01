@@ -34,6 +34,10 @@ namespace CaseFileOmission.Playtest
         public Camera MainCamera;
         [Tooltip("현장 HUD·상태 아이콘·접근 안내 임시 이미지")]
         public FieldArt Art = new FieldArt();
+        [Tooltip("회의 공간 개인 연설대 모델(Reception_RepeatedFurniture/Lectern)")]
+        public GameObject MeetingLecternPrefab;
+        [Tooltip("메인화면 전용 분위기(씬의 DeskMood). 비우면 실행 중 기본값으로 만든다.")]
+        public DeskMood Mood;
 
         [Header("테스트")]
         [Tooltip("TEST_TEMP: 같은 시드면 같은 의뢰(고정 테스트 사건)가 생성된다.")]
@@ -63,28 +67,42 @@ namespace CaseFileOmission.Playtest
         private ReportScreen _report;
         private CaseBoardScreen _caseBoard;
         private MeetingScreen _meeting;
+        /// <summary>회의 공간(3D 원형 연설대 무대). 회의 테이블 화면에서만 켜진다.</summary>
+        public MeetingStage Stage { get; private set; }
         private FinalReportScreen _finalReport;
         private TitleScreen _title;
+        private float _defaultFov = 60f;
         private SettingsScreen _settings;
+        private DeskMood _mood;
 
         private void Awake()
         {
             Ui.Font = UiFont != null ? UiFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             Ui.ComputerFont = ComputerFont;
             if (MainCamera == null) MainCamera = Camera.main;
+            _defaultFov = MainCamera != null ? MainCamera.fieldOfView : 60f;
             BuildCanvas();
 
             Board.LabelFont = Ui.Font;
             Desk.LabelFont = Ui.Font;
             Board.Build();
+            if (Desk.RingArrow == null) Desk.RingArrow = Art.TitleArrow; // 전화 신호 = 타이틀 선택 화살표
             Desk.Build(Board);
+            _mood = Mood != null ? Mood : gameObject.AddComponent<DeskMood>();
+            _mood.Init(Desk, MainCamera);
             _phone = gameObject.AddComponent<PhoneController>();
             if (Desk.Telephone != null) _phone.Bind(Desk.Telephone, MainCamera);
+            if (Desk.TryGetFocus(DeskObjectKind.Telephone, out var phonePos, out var phoneRot, out var phoneFov)) _phone.SetFocus(phonePos, phoneRot, phoneFov);
 
             _computer = new ComputerScreen(this);
             _report = new ReportScreen(this);
             _caseBoard = new CaseBoardScreen(this);
             _meeting = new MeetingScreen(this);
+            Stage = gameObject.AddComponent<MeetingStage>();
+            Stage.Background = Art.MeetingBackground;
+            Stage.CardSheet = Art.CardSheet;
+            Stage.CardFrontUv = MeetingScreen.CardFrontUv;
+            Stage.LecternPrefab = MeetingLecternPrefab;
             _finalReport = new FinalReportScreen(this);
             _title = new TitleScreen(Art);
             _settings = new SettingsScreen();
@@ -151,6 +169,7 @@ namespace CaseFileOmission.Playtest
         {
             Current = View.Title;
             ClearLayers();
+            LeaveGiantBoard();
             MainCamera.transform.SetPositionAndRotation(_boardCamPos, _boardCamRot);
             // 사용자 시안(2026-12-01) 타이틀: 새 게임 · 이어하기(가장 최근 저장) · 설정 · 게임 종료.
             _title.Show(_hudLayer, new[]
@@ -189,6 +208,7 @@ namespace CaseFileOmission.Playtest
             _field.CloseDialogue();
             _field.HideWorldUi();
             Current = View.Desk;
+            LeaveGiantBoard();
             MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
             RefreshHud();
         }
@@ -200,6 +220,7 @@ namespace CaseFileOmission.Playtest
             Current = View.Board;
             Board.SyncPieces(Session, animate: false);
             Board.SyncObjects(Session);
+            EnterGiantBoard();
             // 탐사 카메라는 캐릭터 뒤쪽 45도에서 시작해, 마우스(오른쪽 드래그)로 돌린다. 들어올 때는 그 자리로 바로 놓는다.
             var me = Board.PlayerPiece(Session);
             if (me != null)
@@ -233,6 +254,7 @@ namespace CaseFileOmission.Playtest
         public void CloseWindow()
         {
             Ui.Clear(WindowLayer);
+            if (Stage != null) Stage.Hide();
         }
 
         public void OpenWindow(Action open)
@@ -292,28 +314,18 @@ namespace CaseFileOmission.Playtest
 
         public void RefreshHud()
         {
+            // 책상 화면은 메인화면 배치 프리팹 카메라의 화각을 쓴다(현장·타이틀은 기본 화각).
+            if (MainCamera != null && !_deskFocused && !_cameraMoving && !_phone.InCall)
+                MainCamera.fieldOfView = Current == View.Desk && Desk != null && Desk.CameraFov.HasValue ? Desk.CameraFov.Value : _defaultFov;
             Ui.Clear(_hudLayer);
             Ui.Clear(_modalLayer);
             _hiddenDuringDialogue.Clear();
             if (Session == null) return;
 
-            // 현장은 09 HUD 배치(신뢰도·의심도·시각·잔여시간)가 위쪽 막대를 대신한다.
-            if (Current != View.Board) BuildTopBar();
-            if (Current == View.Desk) BuildDeskHud();
+            // 임시 위쪽 상태 막대·책상 버튼 목록은 없앴다(사용자 지정 2026-12-01). 책상은 물건 클릭, 현장은 09 HUD.
             if (Current == View.Board) BuildBoardHud();
             BuildLogPanel();
             if (_debugVisible) BuildDebugPanel(); else Ui.Clear(_debugLayer);
-        }
-
-        private void BuildTopBar()
-        {
-            var bar = Ui.Anchor(Ui.Panel(_hudLayer, "TopBar"), 0, 0.955f, 1, 1);
-            var s = Session;
-            string contract = s.CurrentContract != null
-                ? $"의뢰: {PlaytestTexts.Crime(s.CurrentContract.PoliceCrimeType)} 사건 · {PlaytestTexts.WorldClock(s, s.WorldMinute)} ({PlaytestTexts.TimeBlock(s.State.CurrentTimeBlock)} {s.State.CurrentDay}일차) · 남은 조사 {s.State.RemainingTimeSlots * 15 / 60f:0.##}시간"
-                : "의뢰 없음";
-            var text = Ui.Label(bar, $"단계: {PlaytestTexts.Phase(s)}   |   {contract}   |   조직 신뢰도 {s.Organization.Trust:0}   |   메인 사건: {StageName(s.MainCase.CurrentStage)}", 21, Ui.TextColor, TextAnchor.MiddleLeft);
-            Ui.Stretch(text.rectTransform, 16, 0, 16, 0);
         }
 
         public static string StageName(MainCaseTruthStage stage) => stage switch
@@ -325,25 +337,6 @@ namespace CaseFileOmission.Playtest
             MainCaseTruthStage.DesignerTruth => "5. 설계자의 진실",
             _ => stage.ToString()
         };
-
-        private void BuildDeskHud()
-        {
-            var panel = Ui.Anchor(Ui.Panel(_hudLayer, "DeskPanel"), 0.005f, 0.30f, 0.20f, 0.95f);
-            Ui.Vertical(panel, 8, 12);
-            Ui.Line(panel, "UI-003 메인 책상", 24);
-            Ui.Line(panel, "책상 위 물건을 클릭하세요.", 18, Ui.DimTextColor);
-            bool ringing = Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer;
-            Ui.Button(panel, ringing ? "전화기 (벨이 울린다!)" : "전화기", () => Interact(DeskObjectKind.Telephone), true, 44, ringing ? Ui.AccentColor : (Color?)null);
-            Ui.Button(panel, "컴퓨터", () => Interact(DeskObjectKind.Computer));
-            Ui.Button(panel, "의뢰 보고서", () => Interact(DeskObjectKind.Report), Session.CurrentContract != null || Session.LastContract != null);
-            Ui.Button(panel, "사건보드", () => Interact(DeskObjectKind.CaseBoard), Session.CurrentContract != null);
-            Ui.Button(panel, "타자기 — 최종 보고서(UI-404)", () => Interact(DeskObjectKind.Typewriter));
-            Ui.Button(panel, RebelVisitDue ? "사무실을 나선다" : "현장으로 이동", () => Interact(DeskObjectKind.ToScene), Session.State.CurrentPhase == GamePhase.Investigation || RebelVisitDue);
-            Ui.Line(panel, " ", 8);
-            Ui.Button(panel, "저장 (F5 = 현재 슬롯)", () => OpenSlots(saving: true), Session.CanSave);
-            Ui.Button(panel, "불러오기 (F9 = 최근)", () => OpenSlots(saving: false), AnySave);
-            Ui.Button(panel, "타이틀로", ShowTitle);
-        }
 
         private void BuildBoardHud()
         {
@@ -460,13 +453,123 @@ namespace CaseFileOmission.Playtest
 
         // ───────────────────────── 책상 상호작용 ─────────────────────────
 
+        private bool _deskFocused, _cameraMoving;
+
+        /// <summary>
+        /// 책상 물건을 누르면 그 물건을 보는 구도(Blender 확인용 카메라·사건보드 정면)로 카메라가 돌아간 뒤 창을 연다.
+        /// 창을 모두 닫으면 Update가 책상 기본 구도로 되돌린다. 구도가 없으면 바로 연다.
+        /// </summary>
+        private void FocusDesk(DeskObjectKind kind, Action open)
+        {
+            if (_cameraMoving) return;
+            if (Current != View.Desk || Desk == null || !Desk.TryGetFocus(kind, out var pos, out var rot, out var fov)) { open(); return; }
+            _deskFocused = true;
+            StartCoroutine(MoveCameraTo(pos, rot, fov, open));
+        }
+
+        // ───────── 게임보드 위 현장(사용자 지정 2026-12-01) ─────────
+
+        private float _defaultFar = 300f;
+        private const float GiantFar = 5000f;
+        /// <summary>집 둘레 여유(m): 보드 가장자리가 바깥 벽에 바로 붙지 않게.</summary>
+        private const float BoardMargin = 22f;
+
+        /// <summary>현장 화면: 메인화면 방을 키워 게임보드 윗면이 집을 덮게 놓는다(집 바닥보다 살짝 아래).</summary>
+        private void EnterGiantBoard()
+        {
+            if (Desk == null) return;
+            BoardView.HouseBounds(out var center, out var span);
+            if (!Desk.IsGiant) _defaultFar = MainCamera.farClipPlane;
+            Desk.SetGiant(center + Vector3.down * 0.02f, span + BoardMargin);
+            MainCamera.farClipPlane = GiantFar;
+        }
+
+        private void LeaveGiantBoard()
+        {
+            if (Desk == null || !Desk.IsGiant) return;
+            Desk.SetNormal();
+            MainCamera.farClipPlane = _defaultFar;
+        }
+
+        /// <summary>
+        /// 게임보드를 누르면: 카메라가 보드 위로 다가간 뒤, 방을 보드 기준으로 키우면서 카메라도 같은 비율로 옮겨(화면은 그대로)
+        /// 벽·바닥·가구·말이 보드 위로 솟아오르는 동안 카메라가 플레이 시점으로 내려간다.
+        /// </summary>
+        private System.Collections.IEnumerator UnfoldBoard()
+        {
+            if (Desk == null || !Desk.TryGetBoardTop(out var top)) { GoBoard(); yield break; }
+            var cam = MainCamera.transform;
+            var toCam = cam.position - top; toCam.y = 0;
+            var above = top + Vector3.up * 0.75f + toCam.normalized * 0.45f;
+            bool arrived = false;
+            StartCoroutine(MoveCameraTo(above, Quaternion.LookRotation(top - above), _defaultFov, () => arrived = true));
+            while (!arrived) yield return null;
+
+            Vector3 c = cam.position;
+            Quaternion cRot = cam.rotation;
+            GoBoard(); // 방을 키우고 집·말을 맞추고 플레이 시점을 정한다
+            if (Current != View.Board) yield break;
+            Vector3 fieldPos = cam.position;
+            Quaternion fieldRot = cam.rotation;
+            // 키운 뒤의 보드 윗면 기준으로 카메라를 같은 비율로 옮기면 화면이 끊기지 않는다.
+            Desk.TryGetBoardTop(out var newTop);
+            float k = Desk.transform.localScale.x;
+            Vector3 start = newTop + (c - top) * k;
+
+            _cameraMoving = true;
+            var roots = Board.RiseRoots().ToList();
+            const float duration = 1.4f;
+            for (float t = 0; t < duration; t += Time.deltaTime)
+            {
+                float u = Mathf.SmoothStep(0, 1, t / duration);
+                float rise = Mathf.SmoothStep(0, 1, Mathf.Clamp01(t / (duration * 0.7f)));
+                foreach (var r in roots) r.localScale = new Vector3(1, Mathf.Max(0.01f, rise), 1);
+                cam.SetPositionAndRotation(Vector3.Lerp(start, fieldPos, u), Quaternion.Slerp(cRot, fieldRot, u));
+                yield return null;
+            }
+            foreach (var r in roots) r.localScale = Vector3.one;
+            cam.SetPositionAndRotation(fieldPos, fieldRot);
+            _cameraMoving = false;
+        }
+
+        private System.Collections.IEnumerator MoveCameraTo(Vector3 pos, Quaternion rot, float fov, Action then)
+        {
+            _cameraMoving = true;
+            var t0 = MainCamera.transform;
+            Vector3 fromPos = t0.position;
+            Quaternion fromRot = t0.rotation;
+            float fromFov = MainCamera.fieldOfView;
+            const float duration = 0.6f;
+            for (float t = 0; t < duration; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / duration);
+                t0.SetPositionAndRotation(Vector3.Lerp(fromPos, pos, k), Quaternion.Slerp(fromRot, rot, k));
+                MainCamera.fieldOfView = Mathf.Lerp(fromFov, fov, k);
+                yield return null;
+            }
+            t0.SetPositionAndRotation(pos, rot);
+            MainCamera.fieldOfView = fov;
+            _cameraMoving = false;
+            then?.Invoke();
+        }
+
+        /// <summary>책상 화면에서 창이 모두 닫히면 기본 구도로 돌아간다.</summary>
+        private void UpdateDeskFocusReturn()
+        {
+            if (!_deskFocused || _cameraMoving) return;
+            if (Current != View.Desk) { _deskFocused = false; return; }
+            if (WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _phone.InCall) return;
+            _deskFocused = false;
+            StartCoroutine(MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null));
+        }
+
         public void Interact(DeskObjectKind kind)
         {
             if (_phone.InCall || Session == null) return;
             switch (kind)
             {
                 case DeskObjectKind.Telephone: StartPhoneCall(); break;
-                case DeskObjectKind.Computer: OpenWindow(_computer.Open); break;
+                case DeskObjectKind.Computer: FocusDesk(kind, () => OpenWindow(_computer.Open)); break;
                 case DeskObjectKind.Report:
                     // 보고서 뭉치 → 보고서 목록(UI 시안 1). 진행 중 의뢰의 서류철을 누르면 보고서가 열린다.
                     if (Session.CurrentContract == null && Session.LastContract == null) Toast("보고서가 없습니다.");
@@ -474,12 +577,13 @@ namespace CaseFileOmission.Playtest
                     break;
                 case DeskObjectKind.CaseBoard:
                     if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
-                    else OpenWindow(_caseBoard.Open);
+                    else FocusDesk(kind, () => OpenWindow(_caseBoard.Open));
                     break;
-                case DeskObjectKind.Typewriter: OpenWindow(_finalReport.Open); break;
+                case DeskObjectKind.Typewriter: FocusDesk(kind, () => OpenWindow(_finalReport.Open)); break;
                 case DeskObjectKind.ToScene:
                     if (RebelVisitDue) ShowRebelVisit();
-                    else GoBoard();
+                    else if (Session.State.CurrentPhase != GamePhase.Investigation) GoBoard(); // 조사 없음 안내
+                    else if (!_cameraMoving) StartCoroutine(UnfoldBoard());
                     break;
             }
         }
@@ -875,6 +979,7 @@ namespace CaseFileOmission.Playtest
         {
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(Keyboard.current);
+            _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
             if (Session == null) return;
 
             var kb = Keyboard.current;
@@ -883,13 +988,17 @@ namespace CaseFileOmission.Playtest
                 if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
                 if (kb.f5Key.wasPressedThisFrame) SaveGame();
                 if (kb.f9Key.wasPressedThisFrame && AnySave) LoadGame();
+                // 책상 버튼 목록이 없어져 타이틀로는 Esc(열린 창·통화·확대 시점이 없을 때만).
+                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_deskFocused && !_cameraMoving
+                    && WindowLayer.childCount == 0 && _modalLayer.childCount == 0) { ShowTitle(); return; }
             }
 
             Desk.SetRinging(Current == View.Desk && !_phone.InCall && (Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver
                                                      || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer));
-            Desk.SetLabelsVisible(!_phone.InCall);
+            Desk.SetLabelsVisible(!_phone.InCall && !_deskFocused);
+            UpdateDeskFocusReturn();
 
-            bool blocked = _phone.InCall || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen;
+            bool blocked = _phone.InCall || _cameraMoving || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen;
             // 마우스 시점(사용자 지정): 현장에서 창·대화·조사 메뉴가 없으면 커서를 잠그고 마우스 움직임으로 카메라를 돌린다.
             // 커서가 필요한 화면(창·대화창·모달·조사 메뉴)이나 Alt를 누르는 동안은 커서를 풀어 UI를 클릭할 수 있게 한다.
             bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
@@ -900,7 +1009,7 @@ namespace CaseFileOmission.Playtest
                 UpdateFieldMarks(blocked);
                 // 대화창이 덮는 화면 아래쪽 HUD(기록·조사 메뉴 버튼)는 대화 중에 숨긴다.
                 foreach (var go in _hiddenDuringDialogue) if (go != null) go.SetActive(!_field.DialogueOpen);
-                if (!_phone.InCall) UpdateBoardCamera(mouseLook);
+                if (!_phone.InCall && !_cameraMoving) UpdateBoardCamera(mouseLook);
             }
             // 대화창의 대사는 클릭뿐 아니라 E로도 넘긴다(사용자 지정, 현장·회의 공통). 대화를 연 E와 같은 프레임에는 넘기지 않는다.
             if (_field.DialogueOpen && kb != null && kb.eKey.wasPressedThisFrame && Time.frameCount != _dialogueOpenedFrame)
@@ -959,13 +1068,16 @@ namespace CaseFileOmission.Playtest
             var from = me.position;
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
-            if (IsBlocked(to))
+            // 이미 겹쳐 있는 충돌체(방 배치 프리팹 가구 안에 놓인 경우 등)는 빠져나갈 수 있게 무시한다.
+            var stuckIn = Blockers(from);
+            bool Blocked(Vector3 p) => Blockers(p).Exists(c => !stuckIn.Contains(c));
+            if (Blocked(to))
             {
                 // 벽에 비스듬히 부딪히면 벽을 따라 미끄러진다.
                 var alongX = from + new Vector3(step.x, 0, 0);
                 var alongZ = from + new Vector3(0, 0, step.z);
-                if (!IsBlocked(alongX)) to = alongX;
-                else if (!IsBlocked(alongZ)) to = alongZ;
+                if (!Blocked(alongX)) to = alongX;
+                else if (!Blocked(alongZ)) to = alongZ;
                 else return;
             }
             me.position = to;
@@ -983,16 +1095,17 @@ namespace CaseFileOmission.Playtest
             AfterStateChange();
         }
 
-        /// <summary>그 자리에 서면 벽·계단 같은 고정 충돌체와 겹치는지. 바닥·인물 말·책상 물건은 무시한다.</summary>
-        private static bool IsBlocked(Vector3 p)
+        /// <summary>그 자리에 서면 겹치는 고정 충돌체(벽·계단·가구). 바닥·인물 말·책상 물건은 뺀다.</summary>
+        private static List<Collider> Blockers(Vector3 p)
         {
+            var list = new List<Collider>();
             foreach (var c in Physics.OverlapCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 0.9f, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (c.GetComponent<RoomFloorMarker>() != null || c.GetComponentInParent<PieceView>() != null) continue;
                 if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;
-                return true;
+                list.Add(c);
             }
-            return false;
+            return list;
         }
 
         /// <summary>카메라 자세: 캐릭터 머리 쪽을 중심으로 yaw·pitch 궤도, 휠로 정한 거리.</summary>
@@ -1075,12 +1188,12 @@ namespace CaseFileOmission.Playtest
                 {
                     case BoardView.InteractableKind.Object:
                         prompt = new FieldHud.WorldMark { Position = Board.ObjectPosition(id).Value, IsPerson = false };
-                        caption = s.InvestigatedObjectIds.Contains(id) ? "조사 · 1시간 (조사함)" : "조사 · 1시간";
+                        caption = "조사";
                         break;
                     case BoardView.InteractableKind.Npc:
                         prompt = new FieldHud.WorldMark { Position = Board.PiecePosition(id).Value, IsPerson = true };
                         talk = true;
-                        caption = "대화 · 30분";
+                        caption = "대화";
                         break;
                     case BoardView.InteractableKind.Police:
                         prompt = new FieldHud.WorldMark { Position = Board.PiecePosition(id).Value, IsPerson = true };

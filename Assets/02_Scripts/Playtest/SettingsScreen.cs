@@ -46,7 +46,9 @@ namespace CaseFileOmission.Playtest
             });
             KeyGroup(content, "사무실 책상", new[]
             {
-                ("마우스 클릭", "전화기·컴퓨터·보고서·사건보드·타자기 열기")
+                ("마우스 클릭", "전화기·컴퓨터·보고서·사건보드·타자기 열기"),
+                ("게임보드 클릭", "사건 현장으로 이동"),
+                ("Esc", "타이틀로")
             });
             KeyGroup(content, "사건 현장", new[]
             {

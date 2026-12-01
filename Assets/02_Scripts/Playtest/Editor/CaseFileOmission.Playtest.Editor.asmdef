@@ -5,7 +5,8 @@
         "CaseFileOmission.Playtest",
         "CaseFileOmission.Props",
         "CaseFileOmission.UI",
-        "CaseFileOmission.Room"
+        "CaseFileOmission.Room",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

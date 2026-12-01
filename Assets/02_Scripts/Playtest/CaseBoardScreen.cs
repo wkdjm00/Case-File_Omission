@@ -67,8 +67,15 @@ namespace CaseFileOmission.Playtest
             var body = Ui.Window(_g.WindowLayer, "사건보드", () => { _g.CloseWindow(); _g.RefreshHud(); }, out _);
             if (board == null) { Ui.Line(body, "진행 중인 의뢰가 없습니다."); return; }
 
-            // 코르크판과 아래쪽 폐기 영역
+            // 코르크판(메인화면 사건보드와 같은 재질 그림)과 아래쪽 폐기 영역
+            var art = _g.Art ?? new FieldArt();
             _boardArea = Ui.Anchor(Ui.Panel(body, "Cork", new Color(0.62f, 0.45f, 0.28f)), 0, 0.17f, 0.74f, 1);
+            if (art.CaseBoardCork != null)
+            {
+                var cork = Ui.Stretch(Ui.Rect(_boardArea, "CorkTexture")).gameObject.AddComponent<RawImage>();
+                cork.texture = art.CaseBoardCork;
+                cork.raycastTarget = false; // 판 그림에 나무 틀이 들어 있어 반복하지 않고 한 장으로 깐다
+            }
             _discardZone = Ui.Anchor(Ui.Panel(body, "DiscardZone", new Color(0.12f, 0.1f, 0.09f)), 0, 0, 0.74f, 0.15f);
             var dz = Ui.Label(_discardZone, "아래쪽 여백 — 자료를 여기로 끌어 내리면 보드에서 떼어 버립니다(보고서 원본은 남음)", 18, Ui.DimTextColor, TextAnchor.MiddleCenter);
             Ui.Stretch(dz.rectTransform);
@@ -88,40 +95,51 @@ namespace CaseFileOmission.Playtest
             Canvas.ForceUpdateCanvases();
             var size = _boardArea.rect.size;
 
+            // 붉은 실: 두 자료를 꽂은 압정 머리끼리 잇는다(사용자 지정 2026-12-01). 실 위를 누르면 연결을 지운다.
             foreach (var link in board.Links)
             {
-                var a = board.Get(link.ItemA);
-                var b = board.Get(link.ItemB);
-                var pa = new Vector2((a.X - 0.5f) * size.x, (a.Y - 0.5f) * size.y);
-                var pb = new Vector2((b.X - 0.5f) * size.x, (b.Y - 0.5f) * size.y);
+                var pa = PinPosition(board.Get(link.ItemA), size);
+                var pb = PinPosition(board.Get(link.ItemB), size);
                 var line = Ui.Rect(lines, $"Link_{link.ItemA}_{link.ItemB}");
                 line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.5f);
-                line.sizeDelta = new Vector2(Vector2.Distance(pa, pb), 5f);
+                line.sizeDelta = new Vector2(Vector2.Distance(pa, pb), 4f);
                 line.anchoredPosition = (pa + pb) * 0.5f;
                 line.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(pb.y - pa.y, pb.x - pa.x) * Mathf.Rad2Deg);
                 var img = line.gameObject.AddComponent<Image>();
-                img.color = new Color(0.8f, 0.05f, 0.05f, 0.95f);
+                img.color = new Color(0.72f, 0.04f, 0.04f, 0.95f);
+                line.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -3); // 판에서 살짝 떠 있는 실
                 var btn = line.gameObject.AddComponent<Button>();
                 string la = link.ItemA, lb = link.ItemB;
                 btn.onClick.AddListener(() => { board.Disconnect(la, lb); Rebuild(); });
             }
 
+            var pins = Ui.Stretch(Ui.Rect(_boardArea, "Pins")); // 실보다 위에 압정이 보이게
             foreach (var item in board.VisibleItems)
             {
-                var card = Ui.Panel(cards, "Card_" + item.ItemId, item.BoardDecorationOnly ? new Color(0.9f, 0.88f, 0.8f) : CardColor(item.ItemId));
-                card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
-                card.sizeDelta = new Vector2(190, 92);
-                card.anchoredPosition = new Vector2((item.X - 0.5f) * size.x, (item.Y - 0.5f) * size.y);
-                card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
-                if (item.ItemId == _selected || item.ItemId == _linkFrom)
-                    card.gameObject.AddComponent<Outline>().effectColor = new Color(0.9f, 0.1f, 0.1f);
-                var label = Ui.Label(card, item.BoardDecorationOnly ? "(관련 없는 메모지)" : ShortTitle(item.ItemId), 15, new Color(0.1f, 0.08f, 0.06f), TextAnchor.MiddleCenter);
-                Ui.Stretch(label.rectTransform, 6, 4, 6, 4);
-
+                var card = PaperNote(cards, item, art);
                 var drag = card.gameObject.AddComponent<BoardCardDrag>();
                 drag.ItemId = item.ItemId;
                 drag.Dropped = OnDropped;
                 drag.Clicked = OnClicked;
+
+                // 압정: 종이 위쪽 가운데에 꽂는다. 실 끝도 이 자리.
+                var pin = Ui.Rect(pins, "Pin_" + item.ItemId);
+                pin.anchorMin = pin.anchorMax = new Vector2(0.5f, 0.5f);
+                pin.pivot = new Vector2(0.5f, 0.18f); // 그림의 바늘 끝 근처를 꽂힌 자리로
+                pin.sizeDelta = new Vector2(46, 46);
+                pin.anchoredPosition = PinPosition(item, size);
+                if (art.CaseBoardPin != null)
+                {
+                    var ri = pin.gameObject.AddComponent<RawImage>();
+                    ri.texture = art.CaseBoardPin;
+                    ri.raycastTarget = false;
+                }
+                else
+                {
+                    var dot = pin.gameObject.AddComponent<Image>();
+                    dot.color = new Color(0.75f, 0.1f, 0.08f);
+                    dot.raycastTarget = false;
+                }
             }
 
             BuildSide(Ui.Anchor(Ui.Rect(body, "Side"), 0.75f, 0, 1, 1), board);
@@ -185,6 +203,69 @@ namespace CaseFileOmission.Playtest
                 board.Move(card.ItemId, (local.x - r.xMin) / r.width, (local.y - r.yMin) / r.height);
             }
             Rebuild();
+        }
+
+        private static readonly Vector2 NoteSize = new Vector2(170, 196);
+
+        /// <summary>압정이 꽂힌 자리(판 가운데 기준): 종이 위쪽 가운데에서 조금 아래, 종이 기울기만큼 돌린다.</summary>
+        private static Vector2 PinPosition(CaseBoardItem item, Vector2 boardSize)
+        {
+            var center = new Vector2((item.X - 0.5f) * boardSize.x, (item.Y - 0.5f) * boardSize.y);
+            var local = new Vector2(0, NoteSize.y * 0.5f - 14f);
+            return center + (Vector2)(Quaternion.Euler(0, 0, item.RotationDegrees) * local);
+        }
+
+        /// <summary>판에 붙인 종이 한 장: 단서 그림(있으면) + 제목. 고른 종이는 붉은 테두리.</summary>
+        private RectTransform PaperNote(RectTransform parent, CaseBoardItem item, FieldArt art)
+        {
+            var size = _boardArea.rect.size;
+            var paperColor = item.BoardDecorationOnly ? new Color(0.92f, 0.90f, 0.82f) : CardColor(item.ItemId);
+            var card = Ui.Panel(parent, "Card_" + item.ItemId, paperColor);
+            card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = NoteSize;
+            card.anchoredPosition = new Vector2((item.X - 0.5f) * size.x, (item.Y - 0.5f) * size.y);
+            card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
+            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -5);
+            bool selected = item.ItemId == _selected || item.ItemId == _linkFrom;
+
+            Texture2D tex = null;
+            if (!item.BoardDecorationOnly)
+            {
+                var m = PlaytestTexts.FindMaterial(S, item.ItemId);
+                var def = S.Clues.Exists(item.ItemId) ? S.Clues.GetDefinition(item.ItemId) : null;
+                tex = art.ClueImageFor(m?.Title ?? PlaytestTexts.MaterialTitle(S, item.ItemId), def?.Format ?? (m?.Format ?? Evidence.ClueFormat.Document));
+            }
+            if (tex != null)
+            {
+                // 비율 맞춤(FitInParent)은 자기 앵커를 부모 전체로 바꾸므로 그림 칸 상자 안에 한 겹 더 둔다.
+                var window = Ui.Anchor(Ui.Rect(card, "PictureWindow"), 0.08f, 0.30f, 0.92f, 0.86f);
+                var pic = Ui.Stretch(Ui.Rect(window, "Picture"));
+                var ri = pic.gameObject.AddComponent<RawImage>();
+                ri.texture = tex;
+                ri.raycastTarget = false;
+                var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                fit.aspectRatio = (float)tex.width / tex.height;
+            }
+            var label = Ui.Label(card, item.BoardDecorationOnly ? "(관련 없는 메모지)" : ShortTitle(item.ItemId), 14, new Color(0.1f, 0.08f, 0.06f), TextAnchor.MiddleCenter);
+            if (tex != null) Ui.Anchor(label.rectTransform, 0.04f, 0.02f, 0.96f, 0.30f);
+            else Ui.Stretch(label.rectTransform, 8, 8, 8, 24);
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 10;
+            label.fontSizeMax = 15;
+
+            if (selected)
+            {
+                foreach (var (min, max) in new[] { (new Vector2(0, 1), Vector2.one), (Vector2.zero, new Vector2(1, 0)), (Vector2.zero, new Vector2(0, 1)), (new Vector2(1, 0), Vector2.one) })
+                {
+                    var e = Ui.Panel(card, "Selected", new Color(0.85f, 0.1f, 0.08f));
+                    e.anchorMin = min; e.anchorMax = max;
+                    e.offsetMin = new Vector2(min.x == 1 ? -3 : 0, min.y == 1 ? -3 : 0);
+                    e.offsetMax = new Vector2(max.x == 0 ? 3 : 0, max.y == 0 ? 3 : 0);
+                    e.GetComponent<Image>().raycastTarget = false;
+                }
+            }
+            return card;
         }
 
         private string ShortTitle(string id)

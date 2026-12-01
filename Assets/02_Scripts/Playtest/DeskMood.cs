@@ -1,0 +1,186 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace CaseFileOmission.Playtest
+{
+    /// <summary>
+    /// 메인화면(책상 화면) 전용 분위기(사용자 지정 2026-12-01): 평소보다 살짝 어둡고, 위에서 오는 은은한 빛과 창으로 들어오는 빛으로 은은하게 밝은 느낌.
+    /// 씬의 DeskMood 오브젝트(메뉴 「Case File/메인화면 분위기 씬에 배치」로 만든다)에서 조명(Lights 아래)·볼륨 프로필·해/환경광 값을 직접 고친다.
+    /// 책상 화면일 때만 조명·볼륨을 켜고 해·환경광을 아래 값으로 바꾸며, 다른 화면에서는 원래 값으로 되돌린다.
+    /// 씬에 배치하지 않았으면 같은 기본값으로 실행 중에 만든다.
+    /// </summary>
+    public sealed class DeskMood : MonoBehaviour
+    {
+        [Header("씬 오브젝트(비우면 실행 중 기본값으로 만든다)")]
+        public Volume Volume;
+        public Transform Lights;
+
+        [Header("책상 화면일 때 해(Directional Light)")]
+        public float SunIntensity = 0.85f;
+        public Color SunColor = new Color(0.92f, 0.95f, 1f);
+        [Tooltip("해 방향(오일러). 기본은 씬 원래 해 방향")]
+        public Vector3 SunEuler = new Vector3(50f, 330f, 0f);
+
+        [Header("책상 화면일 때 환경광")]
+        public float AmbientIntensity = 0.85f;
+        public float ReflectionIntensity = 0.6f;
+
+        private Camera _camera;
+        private bool _on;
+        private Light _sun;
+        private float _sunIntensity, _ambientIntensity, _reflectionIntensity;
+        private Color _sunColor;
+        private Quaternion _sunRotation;
+        private bool _cameraPost;
+
+        public void Init(DeskView desk, Camera camera)
+        {
+            _camera = camera;
+            _sun = RenderSettings.sun;
+            if (Volume == null) Volume = CreateVolume(transform, CreateProfile());
+            if (Lights == null && desk != null) Lights = CreateLights(desk.transform, desk.RoomRoot, desk.CameraPose != null ? desk.CameraPose.position : (Vector3?)null);
+            _on = true; // 씬에 켜진 채 놓여 있어도 처음에 확실히 끄도록
+            Set(false, force: true);
+        }
+
+        public void Set(bool on) => Set(on, false);
+
+        private void Set(bool on, bool force)
+        {
+            if (on == _on && !force) return;
+            _on = on;
+            var data = _camera != null ? _camera.GetComponent<UniversalAdditionalCameraData>() : null;
+            if (on)
+            {
+                if (_sun != null)
+                {
+                    _sunIntensity = _sun.intensity;
+                    _sunColor = _sun.color;
+                    _sunRotation = _sun.transform.rotation;
+                    _sun.intensity = SunIntensity;
+                    _sun.color = SunColor;
+                    _sun.transform.rotation = Quaternion.Euler(SunEuler);
+                }
+                _ambientIntensity = RenderSettings.ambientIntensity;
+                _reflectionIntensity = RenderSettings.reflectionIntensity;
+                RenderSettings.ambientIntensity = AmbientIntensity;
+                RenderSettings.reflectionIntensity = ReflectionIntensity;
+                if (data != null) { _cameraPost = data.renderPostProcessing; data.renderPostProcessing = true; }
+            }
+            else if (!force)
+            {
+                if (_sun != null) { _sun.intensity = _sunIntensity; _sun.color = _sunColor; _sun.transform.rotation = _sunRotation; }
+                RenderSettings.ambientIntensity = _ambientIntensity;
+                RenderSettings.reflectionIntensity = _reflectionIntensity;
+                if (data != null) data.renderPostProcessing = _cameraPost;
+            }
+            if (Volume != null) Volume.gameObject.SetActive(on);
+            if (Lights != null) Lights.gameObject.SetActive(on);
+        }
+
+        // ───────── 기본값으로 만들기(실행 중 대체용, 씬 배치 메뉴도 같은 값을 쓴다) ─────────
+
+        /// <summary>은은한 후처리: 살짝 낮은 채도·약한 대비, 약한 비네팅·블룸·그레인.</summary>
+        public static VolumeProfile CreateProfile()
+        {
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.ACES);
+            var color = profile.Add<ColorAdjustments>(true);
+            color.postExposure.Override(0.35f);
+            color.contrast.Override(10f);
+            color.saturation.Override(-8f);
+            color.colorFilter.Override(new Color(0.93f, 0.95f, 1f)); // 살짝 남색빛
+            var smh = profile.Add<ShadowsMidtonesHighlights>(true);
+            smh.shadows.Override(new Vector4(0.82f, 0.88f, 1.15f, 0f)); // 어두운 배경을 남색 쪽으로
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.Override(0.22f);
+            vignette.smoothness.Override(0.5f);
+            var bloom = profile.Add<Bloom>(true);
+            bloom.intensity.Override(0.3f);
+            bloom.threshold.Override(1.1f);
+            var grain = profile.Add<FilmGrain>(true);
+            grain.type.Override(FilmGrainLookup.Medium1);
+            grain.intensity.Override(0.1f);
+            return profile;
+        }
+
+        public static Volume CreateVolume(Transform parent, VolumeProfile profile)
+        {
+            var go = new GameObject("DeskMoodVolume");
+            go.transform.SetParent(parent, false);
+            var v = go.AddComponent<Volume>();
+            v.isGlobal = true;
+            v.priority = 50;
+            v.sharedProfile = profile;
+            return v;
+        }
+
+        /// <summary>책상 위에서 은은하게 내려오는 빛, 창 앞의 차가운 빛, 스탠드의 따뜻한 빛, 앞쪽의 약한 채움빛.</summary>
+        public static Transform CreateLights(Transform desk, Transform room, Vector3? cameraPos)
+        {
+            var root = new GameObject("DeskMoodLights").transform;
+            root.SetParent(desk, false);
+            Vector3 deskTop = desk.position + Vector3.up * 0.8f;
+            var deskR = Find(room, "MainScreen_Desk");
+            if (deskR != null) deskTop = new Vector3(deskR.bounds.center.x, deskR.bounds.max.y, deskR.bounds.center.z);
+
+            AddPoint(root, "TopSoft", deskTop + Vector3.up * 1.5f, new Color(1f, 0.94f, 0.85f), 2.4f, 6f);
+
+            var window = Find(room, "Wall_Back_Window");
+            if (window != null)
+            {
+                var w = window.bounds.center;
+                var inward = deskTop - w; inward.y = 0; inward.Normalize();
+                AddSpot(root, "WindowLight", w + inward * 0.8f + Vector3.up * 0.3f, deskTop, new Color(0.7f, 0.8f, 1f), 8f, 10f, 100f, LightShadows.None); // 창 벽이 막혀 있어 그림자 없이
+            }
+
+            var lamp = Find(room, "DeskLamp");
+            if (lamp != null)
+            {
+                var b = lamp.bounds;
+                var head = new Vector3(b.center.x, b.max.y - b.size.y * 0.32f, b.center.z);
+                AddSpot(root, "LampLight", head, Vector3.Lerp(new Vector3(head.x, deskTop.y, head.z), deskTop, 0.35f), new Color(1f, 0.82f, 0.6f), 4.5f, 4f, 120f);
+            }
+
+            if (cameraPos.HasValue)
+                AddPoint(root, "FrontFill", deskTop + Vector3.up * 0.6f + (cameraPos.Value - deskTop).normalized * 0.8f, new Color(1f, 0.92f, 0.82f), 1.0f, 4f);
+            return root;
+        }
+
+        private static Renderer Find(Transform room, string name)
+        {
+            if (room == null) return null;
+            var t = room.Find(name);
+            return t != null ? t.GetComponentInChildren<Renderer>() : null;
+        }
+
+        private static void AddSpot(Transform root, string name, Vector3 pos, Vector3 target, Color color, float intensity, float range, float angle, LightShadows shadows = LightShadows.Soft)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root, true);
+            go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(target - pos));
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.spotAngle = angle;
+            l.innerSpotAngle = angle * 0.45f;
+            l.shadows = shadows;
+        }
+
+        private static void AddPoint(Transform root, string name, Vector3 pos, Color color, float intensity, float range)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root, true);
+            go.transform.position = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
+        }
+    }
+}

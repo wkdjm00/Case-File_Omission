@@ -13,7 +13,8 @@ namespace CaseFileOmission.Tests
 
             Assert.AreEqual(8, graph.AllRoomIds.Count);
             CollectionAssert.AreEquivalent(HouseLayoutFactory.AllRoomIds, graph.AllRoomIds);
-            Assert.AreEqual(7, TempLayoutV1.Doors.Count);
+            Assert.AreEqual(7, HouseLayoutFactory.Connections.Length);
+            Assert.AreEqual(7, TempLayoutV1.CreateV1().Doors.Count);
             Assert.IsTrue(graph.AreConnected(HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception));
             Assert.IsTrue(graph.AreConnected(HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility));
             Assert.IsFalse(graph.AreConnected(HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Kitchen),

@@ -76,15 +76,35 @@ namespace CaseFileOmission.Playtest
             StartCoroutine(BeginRoutine());
         }
 
+        private Vector3? _focusPos;
+        private Quaternion _focusRot;
+        private float _focusFov, _homeFov;
+
+        /// <summary>통화할 때 카메라가 갈 구도(메인화면 Blender 확인용 카메라 Check_Telephone). 지정하지 않으면 전화기 크기로 계산한다.</summary>
+        public void SetFocus(Vector3 position, Quaternion rotation, float fov)
+        {
+            _focusPos = position;
+            _focusRot = rotation;
+            _focusFov = fov;
+        }
+
         private IEnumerator BeginRoutine()
         {
             _homePos = _camera.transform.position;
             _homeRot = _camera.transform.rotation;
-            var bounds = PhoneBounds();
-            var center = bounds.center + Vector3.up * bounds.size.y * 0.35f;
-            var dir = (_homePos - center).normalized;
-            var targetPos = center + dir * Mathf.Max(0.9f, bounds.size.magnitude * 1.6f);
-            yield return MoveCamera(targetPos, Quaternion.LookRotation(center - targetPos, Vector3.up));
+            _homeFov = _camera.fieldOfView;
+            if (_focusPos.HasValue)
+            {
+                yield return MoveCamera(_focusPos.Value, _focusRot, _focusFov);
+            }
+            else
+            {
+                var bounds = PhoneBounds();
+                var center = bounds.center + Vector3.up * bounds.size.y * 0.35f;
+                var dir = (_homePos - center).normalized;
+                var targetPos = center + dir * Mathf.Max(0.6f, bounds.size.magnitude * 0.75f);
+                yield return MoveCamera(targetPos, Quaternion.LookRotation(center - targetPos, Vector3.up), _homeFov);
+            }
 
             if (_handset != null) _handset.PickUp();
             else OnPickedUp();
@@ -128,25 +148,28 @@ namespace CaseFileOmission.Playtest
 
         private IEnumerator EndRoutine()
         {
-            yield return MoveCamera(_homePos, _homeRot);
+            yield return MoveCamera(_homePos, _homeRot, _homeFov);
             InCall = false;
             var done = _onFinished;
             _onFinished = null;
             done?.Invoke();
         }
 
-        private IEnumerator MoveCamera(Vector3 pos, Quaternion rot)
+        private IEnumerator MoveCamera(Vector3 pos, Quaternion rot, float fov)
         {
             Vector3 fromPos = _camera.transform.position;
             Quaternion fromRot = _camera.transform.rotation;
+            float fromFov = _camera.fieldOfView;
             const float duration = 0.7f;
             for (float t = 0; t < duration; t += Time.deltaTime)
             {
                 float k = Mathf.SmoothStep(0, 1, t / duration);
                 _camera.transform.SetPositionAndRotation(Vector3.Lerp(fromPos, pos, k), Quaternion.Slerp(fromRot, rot, k));
+                _camera.fieldOfView = Mathf.Lerp(fromFov, fov, k);
                 yield return null;
             }
             _camera.transform.SetPositionAndRotation(pos, rot);
+            _camera.fieldOfView = fov;
         }
 
         private Bounds PhoneBounds()

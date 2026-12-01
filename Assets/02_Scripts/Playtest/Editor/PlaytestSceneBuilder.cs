@@ -61,6 +61,8 @@ namespace CaseFileOmission.Playtest.Editor
             board.VictimPrefab = Load(Pieces + "Victim.prefab");
             board.Props = BuildProps();
             board.FaceSheets = LoadFaceSheets();
+            board.ClueObjectImages = LoadClueImages();
+            board.RoomPrefabs = LoadRoomPrefabs();
             game.Board = board;
 
             var desk = new GameObject("Desk_UI-003").AddComponent<DeskView>();
@@ -68,6 +70,7 @@ namespace CaseFileOmission.Playtest.Editor
             desk.transform.position = DeskView.DeskOrigin;
             desk.CandlePrefab = Load(Candles + "SM_candle_14.prefab");
             desk.Telephone = PlaceTelephone(desk.transform);
+            desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
             game.Desk = desk;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -109,12 +112,16 @@ namespace CaseFileOmission.Playtest.Editor
                 BoardHud = T("Assets/00_Art/02_Textures/UI/Game_Board/게임보드_UI.png"),
                 BoardHourglass = T("Assets/00_Art/02_Textures/UI/Game_Board/게임보드_모래시계.png"),
                 StatusBubble = T(InteractionUi + "NPC_상태아이콘_말풍선.png"),
+                CardSheet = T("Assets/00_Art/02_Textures/UI/Card/카드.png"),
+                MeetingBackground = T("Assets/00_Art/02_Textures/UI/Meeting/회의_배경.png"),
+                CaseBoardPin = T("Assets/00_Art/02_Textures/UI/Case_Board/사건보드_압정.png"),
+                CaseBoardCork = AssetDatabase.FindAssets("M_CaseBoard t:Material").Select(g => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(g)))
+                    .Where(m => m != null && m.name == "M_CaseBoard").Select(m => m.mainTexture as Texture2D).FirstOrDefault(t => t != null),
                 TitleBackground = T(TitleUi + "타이틀_배경.png"),
                 TitleArrow = T(TitleUi + "타이틀_화살표.png"),
                 TitleButtons = Enumerable.Range(1, 4).Select(i => T($"{TitleUi}타이틀_버튼_{i:00}_선택.png")).ToArray(),
                 TitleButtonsOff = Enumerable.Range(1, 4).Select(i => T($"{TitleUi}타이틀_버튼_{i:00}_선택X.png")).ToArray(),
-                ClueImages = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/00_Art/02_Textures/Clue" })
-                    .Select(g => T(AssetDatabase.GUIDToAssetPath(g))).Where(t => t != null).ToArray(),
+                ClueImages = LoadClueImages(),
                 ComputerBackground = T(ComputerUi + "컴퓨터_화면.png"),
                 ComputerOverlay = T(ComputerUi + "컴퓨터_레이어.png"),
                 ComputerWindow = AssetDatabase.LoadAssetAtPath<Sprite>(ComputerUi + "컴퓨터_창_UI.png"),
@@ -124,6 +131,29 @@ namespace CaseFileOmission.Playtest.Editor
                 ComputerIconPerson = T(ComputerUi + "컴퓨터_아이콘_인물정보.png"),
                 ComputerIconMainCase = T(ComputerUi + "컴퓨터_아이콘_메인사건폴더.png")
             };
+        }
+
+        /// <summary>단서 이미지(사용자 제공, 2026-12-01부터 UI/Clue — 예전 Clue 폴더 그림 + 조사 오브젝트 그림 9장).</summary>
+        private const string ClueUi = "Assets/00_Art/02_Textures/UI/Clue";
+
+        public static Texture2D[] LoadClueImages() =>
+            AssetDatabase.FindAssets("t:Texture2D", new[] { ClueUi })
+                .Select(g => AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(g))).Where(t => t != null).ToArray();
+
+        private const string RoomsDir = "Assets/00_Art/00_Prefabs/Rooms/";
+
+        /// <summary>방 배치 프리팹(지난 작업에서 방마다 만든 것). 복도·계단은 프리팹이 없어 기존 임시 바닥으로 남는다.</summary>
+        public static List<BoardView.RoomPrefab> LoadRoomPrefabs()
+        {
+            var map = new (string room, string file)[]
+            {
+                (HouseLayoutFactory.EntranceHall, "Room_Hall"), (HouseLayoutFactory.Reception, "Room_Reception"),
+                (HouseLayoutFactory.Dining, "Room_Dining"), (HouseLayoutFactory.Kitchen, "Room_Kitchen"),
+                (HouseLayoutFactory.PantryUtility, "Room_Pantry"), (HouseLayoutFactory.Bedroom, "Room_Bedroom"),
+                (HouseLayoutFactory.Study, "Room_Study")
+            };
+            return map.Select(m => new BoardView.RoomPrefab { RoomId = m.room, Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + m.file + ".prefab") })
+                .Where(r => r.Prefab != null).ToList();
         }
 
         private const string FaceHeads = "Assets/00_Art/02_Textures/Game_Piece/Heads/";
@@ -145,6 +175,62 @@ namespace CaseFileOmission.Playtest.Editor
                 .Where(f => f.Sheet != null).ToList();
         }
 
+        /// <summary>
+        /// 메인화면 분위기를 편집 화면에서 보고 고칠 수 있게 씬에 놓는다(사용자 지정 2026-12-01):
+        /// 책상 아래에 메인화면 배치 프리팹, 분위기 조명(DeskMoodLights), 볼륨(프로필은 에셋으로 저장)과 DeskMood 컴포넌트.
+        /// 다시 실행하면 조명·볼륨을 기본값으로 새로 만든다(프로필 에셋은 있으면 그대로 쓴다).
+        /// </summary>
+        [MenuItem("Case File/메인화면 분위기 씬에 배치 (열린 P0 씬)")]
+        public static void PlaceDeskMood()
+        {
+            var game = UnityEngine.Object.FindAnyObjectByType<PlaytestGame>();
+            if (game == null || game.Desk == null || game.Desk.RoomPrefab == null) { Debug.LogWarning("[P0] PlaytestGame·Desk·RoomPrefab이 필요합니다."); return; }
+            var desk = game.Desk.transform;
+            desk.position = DeskView.DeskOrigin;
+            desk.localScale = Vector3.one;
+
+            string roomName = "MainMenu_" + game.Desk.RoomPrefab.name;
+            var room = desk.Find(roomName);
+            if (room == null)
+            {
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(game.Desk.RoomPrefab, desk);
+                inst.name = roomName;
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                room = inst.transform;
+            }
+
+            var mood = game.Mood;
+            if (mood == null)
+            {
+                var go = new GameObject("DeskMood");
+                go.transform.SetParent(game.transform, false);
+                mood = go.AddComponent<DeskMood>();
+            }
+            if (mood.Volume != null) UnityEngine.Object.DestroyImmediate(mood.Volume.gameObject);
+            if (mood.Lights != null) UnityEngine.Object.DestroyImmediate(mood.Lights.gameObject);
+
+            const string profilePath = "Assets/00_Art/01_Materials/MainMenu/DeskMood_Volume.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(profilePath);
+            if (profile == null)
+            {
+                profile = DeskMood.CreateProfile();
+                AssetDatabase.CreateAsset(profile, profilePath);
+                foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
+                AssetDatabase.SaveAssets();
+            }
+            mood.Volume = DeskMood.CreateVolume(mood.transform, profile);
+            var cam = room.Find("MainMenuCamera");
+            mood.Lights = DeskMood.CreateLights(desk, room, cam != null ? cam.position : (Vector3?)null);
+            game.Mood = mood;
+            EditorUtility.SetDirty(mood);
+            EditorUtility.SetDirty(game);
+            EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
+            EditorSceneManager.SaveScene(game.gameObject.scene);
+            Selection.activeGameObject = mood.gameObject;
+            Debug.Log("[P0] 메인화면 분위기를 씬에 놓았습니다: DeskMood(해·환경광 값), " + desk.name + "/DeskMoodLights(조명), DeskMoodVolume(후처리 " + profilePath + ")");
+        }
+
         [MenuItem("Case File/현장 UI 이미지 연결 (열린 P0 씬)")]
         public static void RelinkFieldArt()
         {
@@ -155,10 +241,20 @@ namespace CaseFileOmission.Playtest.Editor
             EditorUtility.SetDirty(game);
             if (game.Board != null)
             {
-                Undo.RecordObject(game.Board, "얼굴 오브젝트 스프라이트 연결");
+                Undo.RecordObject(game.Board, "얼굴 오브젝트·단서·방 프리팹 연결");
                 game.Board.FaceSheets = LoadFaceSheets();
+                game.Board.ClueObjectImages = LoadClueImages();
+                game.Board.RoomPrefabs = LoadRoomPrefabs();
                 EditorUtility.SetDirty(game.Board);
             }
+            if (game.Desk != null)
+            {
+                Undo.RecordObject(game.Desk, "메인화면 배치 프리팹 연결");
+                game.Desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
+                EditorUtility.SetDirty(game.Desk);
+            }
+            game.MeetingLecternPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/00_Prefabs/Reception_RepeatedFurniture/Lectern.prefab");
+            EditorUtility.SetDirty(game);
             EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
         }
 

@@ -38,6 +38,18 @@ namespace CaseFileOmission.Playtest
         [Tooltip("HUD 오른쪽 위 모래시계 아이콘")]
         public Texture2D BoardHourglass;
 
+        [Header("사건보드")]
+        [Tooltip("코르크판 바탕(메인화면 사건보드 재질 M_CaseBoard의 그림)")]
+        public Texture2D CaseBoardCork;
+        [Tooltip("자료를 붙이는 압정(Blender Pushpin 렌더)")]
+        public Texture2D CaseBoardPin;
+
+        [Header("회의 카드")]
+        [Tooltip("카드 시트(카드.png): 앞면 빈 종이 · 앞면(그림 칸+글 칸+띠) · 뒷면 3종")]
+        public Texture2D CardSheet;
+        [Tooltip("회의 공간 배경 질감(거친 회색 입자·얼룩, 빠르게 바뀌며 흐른다)")]
+        public Texture2D MeetingBackground;
+
         [Header("타이틀 화면")]
         public Texture2D TitleBackground;
         [Tooltip("고른 버튼 왼쪽에 붙는 붉은 화살표")]
@@ -409,15 +421,11 @@ namespace CaseFileOmission.Playtest
             _promptImage = _prompt.gameObject.AddComponent<RawImage>();
             _promptImage.uvRect = new Rect(0.04f, 0.27f, 0.92f, 0.48f); // E 키 + 아이콘 띠 부분만
             _promptImage.raycastTarget = false;
-            _promptCaption = Ui.Label(_prompt, "", 22, Ui.TextColor, TextAnchor.UpperCenter);
-            _promptCaption.rectTransform.anchorMin = new Vector2(-0.5f, 0);
-            _promptCaption.rectTransform.anchorMax = new Vector2(1.5f, 0);
-            _promptCaption.rectTransform.pivot = new Vector2(0.5f, 1);
-            _promptCaption.rectTransform.sizeDelta = new Vector2(0, 30);
-            _promptCaption.rectTransform.anchoredPosition = new Vector2(0, -2);
-            // 밝은 바닥 위에서도 읽히게 검은 외곽선(TextMeshPro 재질 외곽선).
-            _promptCaption.outlineWidth = 0.25f;
-            _promptCaption.outlineColor = Color.black;
+            // 행동 이름은 띠 안 E 키와 아이콘 사이 빈칸에 쓴다(사용자 지정 2026-12-01: 띠 아래가 아니라 E 옆).
+            _promptCaption = Ui.Label(_prompt, "", 24, Color.white, TextAnchor.MiddleCenter);
+            _promptCaption.rectTransform.anchorMin = new Vector2(0.31f, 0.15f);
+            _promptCaption.rectTransform.anchorMax = new Vector2(0.62f, 0.85f);
+            _promptCaption.rectTransform.offsetMin = _promptCaption.rectTransform.offsetMax = Vector2.zero;
         }
 
         private RawImage Icon(int index)

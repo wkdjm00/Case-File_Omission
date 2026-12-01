@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Contracts;
 using CaseFileOmission.Evidence;
@@ -33,14 +33,14 @@ namespace CaseFileOmission.Playtest
         public void Open() => Rebuild();
 
         // 종이 위 글자색(밝은 종이라 어두운 잉크색을 쓴다).
-        private static readonly Color Ink = new Color(0.16f, 0.12f, 0.09f);
-        private static readonly Color InkDim = new Color(0.38f, 0.32f, 0.26f);
-        private static readonly Color InkRed = new Color(0.55f, 0.12f, 0.08f);
+        internal static readonly Color Ink = new Color(0.16f, 0.12f, 0.09f);
+        internal static readonly Color InkDim = new Color(0.38f, 0.32f, 0.26f);
+        internal static readonly Color InkRed = new Color(0.55f, 0.12f, 0.08f);
         private static readonly Color InkGreen = new Color(0.12f, 0.40f, 0.16f);
         private static readonly Color InkBlue = new Color(0.12f, 0.24f, 0.45f);
         private static readonly Color Chalk = new Color(0.86f, 0.83f, 0.74f);
         private static readonly Color ChalkDim = new Color(0.62f, 0.60f, 0.53f);
-        private static readonly Color TabPaper = new Color(0.86f, 0.82f, 0.72f);
+        internal static readonly Color TabPaper = new Color(0.86f, 0.82f, 0.72f);
         private static readonly Color TabPaperDim = new Color(0.66f, 0.62f, 0.53f);
 
         // 시안 이미지(1376×768)의 픽셀 좌표 → 화면 비율 앵커.
@@ -50,7 +50,7 @@ namespace CaseFileOmission.Playtest
             Ui.Anchor(Ui.Rect(parent, name), x0 / MockW, 1 - y1 / MockH, x1 / MockW, 1 - y0 / MockH);
 
         /// <summary>투명 여백이 있는 시안 이미지에서 그림 부분(uv)만 잘라 영역에 채운다. 이미지가 없으면 대체 색.</summary>
-        private static RectTransform Sheet(RectTransform rt, Texture2D tex, Rect uv, Color fallback)
+        internal static RectTransform Sheet(RectTransform rt, Texture2D tex, Rect uv, Color fallback)
         {
             if (tex != null)
             {
@@ -64,7 +64,7 @@ namespace CaseFileOmission.Playtest
 
         // 각 시안 이미지의 그림 영역(알파 경계). 이미지를 바꾸면 다시 잰다.
         private static readonly Rect CoverUv = new Rect(0.037f, 0.000f, 0.940f, 0.982f);
-        private static readonly Rect WritingUv = new Rect(0.231f, 0.051f, 0.491f, 0.854f);
+        internal static readonly Rect WritingUv = new Rect(0.231f, 0.051f, 0.491f, 0.854f);
         private static readonly Rect ListUv = new Rect(0.056f, 0.074f, 0.889f, 0.852f);
         private static readonly Rect DetailUv = new Rect(0.135f, 0.056f, 0.751f, 0.921f);
         private static readonly Rect PhotoUv = new Rect(0.279f, 0.048f, 0.432f, 0.900f);
@@ -508,7 +508,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>제출 도장: 오른쪽 끝의 붉은 잉크 테두리 글자(살짝 기울임). 마우스를 올리면 진해진다.</summary>
-        private static void Stamp(RectTransform row, string label, UnityEngine.Events.UnityAction onClick)
+        internal static void Stamp(RectTransform row, string label, UnityEngine.Events.UnityAction onClick)
         {
             var rt = Ui.Rect(row, "Stamp:" + label);
             rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
@@ -549,7 +549,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>얇은 잉크 테두리(레이아웃 계산에서 빠진다).</summary>
-        private static void Border(RectTransform target, Color color)
+        internal static void Border(RectTransform target, Color color)
         {
             void Edge(Vector2 min, Vector2 max, Vector2 offMin, Vector2 offMax)
             {
