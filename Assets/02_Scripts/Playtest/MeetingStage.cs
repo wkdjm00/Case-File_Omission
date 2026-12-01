@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Game;
 using CaseFileOmission.Meeting;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace CaseFileOmission.Playtest
 {
@@ -25,6 +27,7 @@ namespace CaseFileOmission.Playtest
         private const float LecternScale = 0.6f;
         public Texture2D CardSheet;
         public Rect CardFrontUv;
+        public Action<string, bool> OnTableCardClicked;
 
         private Camera _cam;
         private Transform _root, _seatsRoot, _cardsRoot;
@@ -52,6 +55,9 @@ namespace CaseFileOmission.Playtest
             _cam.nearClipPlane = 0.1f;
             _cam.farClipPlane = 60f;
             _cam.depth = 5; // 메인 카메라 위에 그린다(UI는 화면 오버레이라 그대로 보인다)
+            // 중앙의 제출 카드를 EventSystem의 포인터 클릭으로 선택할 수 있게 한다.
+            if (_cam.GetComponent<PhysicsRaycaster>() == null)
+                _cam.gameObject.AddComponent<PhysicsRaycaster>();
             // 플레이어 쪽에서, 앉은 눈높이보다 높고 뒤로 물러나 가운데·원형 책상·참가자가 함께 보이게.
             // 플레이어 말 바로 뒤 위에서 내려다봐 전경에 플레이어 연설대가, 그 너머로 다른 참가자가 보인다.
             camGo.transform.localPosition = new Vector3(0, 2.4f, -Radius - 2.0f);
@@ -301,6 +307,10 @@ namespace CaseFileOmission.Playtest
                 int seed = GameSession.StableSeed("table-card:" + clueId + i);
                 var card = new GameObject("Card_" + clueId).transform;
                 card.SetParent(_cardsRoot, false);
+                var hitbox = card.gameObject.AddComponent<BoxCollider>();
+                hitbox.size = new Vector3(0.46f, 0.68f, 0.05f);
+                var hitTarget = card.gameObject.AddComponent<MeetingStageCardHitTarget>();
+                hitTarget.Initialize(this, clueId, distorted);
                 float a = i * 2.4f, r = 0.25f + 0.22f * (i % 4);
                 card.localPosition = new Vector3(Mathf.Cos(a) * r, 0.01f + i * 0.002f, Mathf.Sin(a) * r * 0.8f);
                 card.localRotation = Quaternion.Euler(90, seed % 50 - 25, 0);
@@ -334,6 +344,11 @@ namespace CaseFileOmission.Playtest
             }
         }
 
+        internal void NotifyTableCardClicked(string clueId, bool distorted)
+        {
+            OnTableCardClicked?.Invoke(clueId, distorted);
+        }
+
         private static Material UnlitTexture(Texture2D tex, Rect uv)
         {
             var m = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Transparent Cutout"));
@@ -355,6 +370,31 @@ namespace CaseFileOmission.Playtest
                 m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
             return m;
+        }
+    }
+}
+
+
+namespace CaseFileOmission.Playtest
+{
+    /// <summary>회의 무대 중앙 카드의 포인터 클릭을 MeetingStage로 전달한다.</summary>
+    public sealed class MeetingStageCardHitTarget : MonoBehaviour, IPointerClickHandler
+    {
+        private MeetingStage _stage;
+        private string _clueId;
+        private bool _distorted;
+
+        public void Initialize(MeetingStage stage, string clueId, bool distorted)
+        {
+            _stage = stage;
+            _clueId = clueId;
+            _distorted = distorted;
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left) return;
+            _stage?.NotifyTableCardClicked(_clueId, _distorted);
         }
     }
 }

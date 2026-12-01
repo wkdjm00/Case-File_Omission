@@ -25,6 +25,7 @@ namespace CaseFileOmission.Playtest
         private string _selectedCard;
         private string _accused;
         private string _message = "";
+        private GameObject _expandedSubmittedCard;
 
         public MeetingScreen(PlaytestGame g) => _g = g;
 
@@ -153,6 +154,7 @@ namespace CaseFileOmission.Playtest
             var s = S;
             var stage = _g.Stage;
             if (stage == null) return;
+            stage.OnTableCardClicked = ShowSubmittedCardDetails;
             stage.Show(s, _g.Board);
             var art = _g.Art ?? new FieldArt();
             var questionerIds = new HashSet<string>(UniqueOpenQuestionRepresentatives(includeDeferred: true).Select(q => q.JudgeId), StringComparer.Ordinal);
@@ -304,6 +306,45 @@ namespace CaseFileOmission.Playtest
         // 카드 시트(카드.png, 2350×768)에서 자른 칸. 앞면은 그림 칸(위)·글 칸(가운데)·이름 띠(아래)가 있는 두 번째 카드, 뒷면은 세 번째 카드.
         internal static readonly Rect CardFrontUv =new Rect(519f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
         private static readonly Rect CardBackUv = new Rect(979f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+
+        /// <summary>중앙에 제출된 카드를 클릭하면 카드 크기로 확대하고 전체 내용까지 읽을 수 있게 한다.</summary>
+        private void ShowSubmittedCardDetails(string clueId, bool distorted)
+        {
+            if (string.IsNullOrEmpty(clueId) || !S.Clues.Exists(clueId)) return;
+            if (_expandedSubmittedCard != null) UnityEngine.Object.Destroy(_expandedSubmittedCard);
+
+            var dim = Ui.Stretch(Ui.Panel(_g.WindowLayer, "SubmittedCardZoom", new Color(0.015f, 0.012f, 0.01f, 0.92f)));
+            _expandedSubmittedCard = dim.gameObject;
+            dim.SetAsLastSibling();
+
+            // 종이 카드와 본문을 나란히 배치해 카드 안에서 잘려 보이던 긴 내용을 전부 읽을 수 있다.
+            var panel = Ui.Anchor(Ui.Panel(dim, "CardDetailPanel", new Color(0.12f, 0.105f, 0.09f, 0.98f)), 0.11f, 0.07f, 0.89f, 0.93f);
+            var titleText = PlaytestTexts.MaterialTitle(S, clueId);
+            var heading = Ui.Label(panel, distorted ? titleText + "  ·  왜곡하여 제출" : titleText, 34,
+                distorted ? new Color(1f, 0.62f, 0.48f) : new Color(0.94f, 0.87f, 0.72f), TextAnchor.MiddleLeft);
+            Ui.Anchor(heading.rectTransform, 0.06f, 0.91f, 0.88f, 0.99f);
+
+            var expandedCardArea = Ui.Anchor(Ui.Rect(panel, "ExpandedCard"), 0.055f, 0.11f, 0.365f, 0.89f);
+            CardFace(expandedCardArea, clueId, false, () => { }, 1.5f);
+
+            var bodyHeader = Ui.Label(panel, "자료 내용", 23, new Color(0.81f, 0.73f, 0.61f), TextAnchor.MiddleLeft);
+            Ui.Anchor(bodyHeader.rectTransform, 0.41f, 0.83f, 0.92f, 0.9f);
+            var bodyArea = Ui.Anchor(Ui.Rect(panel, "FullCardTextArea"), 0.405f, 0.14f, 0.93f, 0.82f);
+            var bodyContent = Ui.Scroll(bodyArea, new Color(0.055f, 0.05f, 0.045f, 0.96f));
+            var bodyText = Ui.Line(bodyContent, PlaytestTexts.MaterialBody(S, clueId), 25, new Color(0.9f, 0.87f, 0.81f));
+            bodyText.margin = new Vector4(20f, 18f, 20f, 18f);
+            bodyText.lineSpacing = 6f;
+
+            var close = Ui.Button(panel, "닫기", CloseSubmittedCardDetails, true, 52f, new Color(0.34f, 0.12f, 0.09f, 1f), 22);
+            Ui.Anchor(close.GetComponent<RectTransform>(), 0.88f, 0.02f, 0.97f, 0.1f);
+        }
+
+        private void CloseSubmittedCardDetails()
+        {
+            if (_expandedSubmittedCard != null)
+                UnityEngine.Object.Destroy(_expandedSubmittedCard);
+            _expandedSubmittedCard = null;
+        }
 
         private RawImage CardImage(RectTransform rt, Rect uv)
         {
