@@ -8,7 +8,7 @@ namespace CaseFileOmission.Rooms
     /// 무작위 방 배치(사용자 지정 2026-12-01: 계단 제거, 방 무작위 배치, 방 사이 공간은 복도로 연결).
     /// 방을 격자 칸에 하나씩 놓되, 연결된 두 방(<see cref="HouseLayoutFactory.Connections"/>)은 반드시 옆 칸에 놓고
     /// 두 방 벽 사이를 폭 <see cref="PassageWidth"/>의 통로로 잇는다. 연결 그래프가 나무 모양이라 통로끼리 엇갈리지 않는다.
-    /// 통로는 어느 방에도 속하지 않는 이동 공간이고(방 판정은 방 안으로 들어설 때 바뀐다), 방 크기는 원문 V1 치수를 쓴다.
+    /// 통로는 어느 방에도 속하지 않는 이동 공간이고(방 판정은 방 안으로 들어설 때 바뀐다), 방 크기와 방향은 원본 프리팹 기준을 유지한다.
     /// 같은 시드는 같은 배치를 만든다(의뢰 ID로 시드를 정하면 저장·불러오기 후에도 같은 집).
     /// </summary>
     public static class RandomHouseLayout
@@ -44,7 +44,6 @@ namespace CaseFileOmission.Rooms
                 var size = v1.Rooms.First(r => r.RoomId == id);
                 float w = size.Width, d = size.Depth;
                 if (id == HouseLayoutFactory.CorridorStairs) w = d = CorridorHallSize;
-                else if (random.Next(2) == 0) (w, d) = (d, w); // 방향도 무작위
                 var (cx, cz) = cells[id];
                 layout.Rooms.Add(new RoomRect { RoomId = id, CenterX = cx * CellSize, CenterZ = cz * CellSize, Width = w, Depth = d });
             }
