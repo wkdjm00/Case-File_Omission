@@ -17,14 +17,14 @@ namespace CaseFileOmission.Playtest
         public Transform Lights;
 
         [Header("책상 화면일 때 해(Directional Light)")]
-        public float SunIntensity = 0.9f;
+        public float SunIntensity = 1.1f;
         public Color SunColor = new Color(0.92f, 0.95f, 1f);
         [Tooltip("해 방향(오일러). 기본은 씬 원래 해 방향")]
         public Vector3 SunEuler = new Vector3(50f, 330f, 0f);
 
         [Header("책상 화면일 때 환경광")]
-        public float AmbientIntensity = 1.05f;
-        public float ReflectionIntensity = 0.75f;
+        public float AmbientIntensity = 1.2f;
+        public float ReflectionIntensity = 0.9f;
 
         private Camera _camera;
         private bool _on;
@@ -87,18 +87,18 @@ namespace CaseFileOmission.Playtest
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.ACES);
             var color = profile.Add<ColorAdjustments>(true);
-            color.postExposure.Override(0.45f);
+            color.postExposure.Override(0.6f);
             color.contrast.Override(6f);
             color.saturation.Override(-8f);
             color.colorFilter.Override(new Color(0.93f, 0.95f, 1f)); // 살짝 남색빛
             var smh = profile.Add<ShadowsMidtonesHighlights>(true);
             smh.shadows.Override(new Vector4(0.82f, 0.88f, 1.15f, 0f)); // 어두운 배경을 남색 쪽으로
             var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.Override(0.12f);
+            vignette.intensity.Override(0.1f);
             vignette.smoothness.Override(0.5f);
             var bloom = profile.Add<Bloom>(true);
-            bloom.intensity.Override(0.3f);
-            bloom.threshold.Override(1.1f);
+            bloom.intensity.Override(0.65f);
+            bloom.threshold.Override(0.85f);
             var grain = profile.Add<FilmGrain>(true);
             grain.type.Override(FilmGrainLookup.Medium1);
             grain.intensity.Override(0.1f);
@@ -125,7 +125,7 @@ namespace CaseFileOmission.Playtest
             var deskR = Find(room, "MainScreen_Desk");
             if (deskR != null) deskTop = new Vector3(deskR.bounds.center.x, deskR.bounds.max.y, deskR.bounds.center.z);
 
-            AddPoint(root, "TopSoft", deskTop + Vector3.up * 1.5f, new Color(1f, 0.94f, 0.85f), 2.8f, 6.8f);
+            AddPoint(root, "TopSoft", deskTop + Vector3.up * 1.5f, new Color(1f, 0.94f, 0.85f), 3.2f, 7.2f);
 
             var window = Find(room, "Wall_Back_Window");
             if (window != null)
@@ -133,7 +133,7 @@ namespace CaseFileOmission.Playtest
                 var w = window.bounds.center;
                 var inward = deskTop - w; inward.y = 0; inward.Normalize();
                 // 창틀 바로 안쪽에서 책상 쪽으로 부드럽게 뻗는 차가운 자연광. 넓은 내부 각도로 스포트라이트 경계가 두드러지지 않게 한다.
-                AddSpot(root, "WindowLight", w + inward * 0.35f + Vector3.up * 0.15f, deskTop, new Color(0.82f, 0.88f, 1f), 9f, 12f, 82f, LightShadows.None, 0.72f);
+                AddSpot(root, "WindowLight", w + inward * 0.35f + Vector3.up * 0.15f, deskTop, new Color(0.86f, 0.92f, 1f), 14f, 14f, 88f, LightShadows.None, 0.82f);
             }
 
             var lamp = Find(room, "DeskLamp");
@@ -145,7 +145,7 @@ namespace CaseFileOmission.Playtest
             }
 
             if (cameraPos.HasValue)
-                AddPoint(root, "FrontFill", deskTop + Vector3.up * 0.6f + (cameraPos.Value - deskTop).normalized * 0.8f, new Color(1f, 0.92f, 0.82f), 1.35f, 5.2f);
+                AddPoint(root, "FrontFill", deskTop + Vector3.up * 0.6f + (cameraPos.Value - deskTop).normalized * 0.8f, new Color(1f, 0.92f, 0.82f), 1.55f, 5.8f);
             return root;
         }
 
