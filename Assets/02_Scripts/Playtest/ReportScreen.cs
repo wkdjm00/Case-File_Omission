@@ -168,7 +168,7 @@ namespace CaseFileOmission.Playtest
         // ───────── 2·3. 보고서 내용 ─────────
 
         /// <summary>
-        /// 보고서 내용(시안 2·3): 가죽 커버 위 왼쪽은 보고서 작성 종이(문단별 칸), 오른쪽은 단서 종류 탭(문서·증언·녹음·물건),
+        /// 보고서 내용(시안 2·3): 가죽 커버 위 왼쪽은 보고서 작성 종이(문단별 칸), 오른쪽은 기록·증언·물증 탭,
         /// 단서 목록 종이와 스크롤 막대, 그 아래 단서 사진과 펼친 노트(단서 상세 설명).
         /// </summary>
         private void Rebuild()
@@ -177,6 +177,7 @@ namespace CaseFileOmission.Playtest
             var s = S;
             var art = Art;
             var report = s.Report;
+            if (_tab == ClueFormat.Recording) _tab = ClueFormat.Document;
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:의뢰 보고서"));
             root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.75f);
@@ -274,8 +275,9 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 위 탭: 단서 종류(사용자 지정 2026-12-01). 고른 탭은 「단서목록_선택」, 나머지는 「단서목록_선택X」 이미지.</summary>
         private void BuildTabs(RectTransform root)
         {
-            var kinds = new[] { ClueFormat.Document, ClueFormat.Testimony, ClueFormat.Recording, ClueFormat.PhysicalObject };
-            const float x0 = 726, width = 106, gap = 4;
+            // 단서는 세 종류로 묶는다. 문서와 녹음은 모두 기록으로 표시한다.
+            var kinds = new[] { ClueFormat.Document, ClueFormat.Testimony, ClueFormat.PhysicalObject };
+            const float x0 = 727, width = 138, gap = 5;
             for (int i = 0; i < kinds.Length; i++)
                 TabButton(root, FormatName(kinds[i]), kinds[i], x0 + i * (width + gap), x0 + i * (width + gap) + width);
         }
@@ -284,7 +286,11 @@ namespace CaseFileOmission.Playtest
         {
             bool active = _tab == tab;
             // 고른 탭은 종이 쪽으로 조금 내려와 붙어 보이게 한다.
-            var rt = Mock(root, "Tab:" + label, x0, active ? 80 : 84, x1, active ? 116 : 114);
+            // 탭이 단서 종이 아래쪽에 붙어 보이게 종이 테두리와 약간 겹치게 둔다.
+            var rt = Mock(root, "Tab:" + label, x0, active ? 378 : 382, x1, active ? 423 : 419);
+            var shadow = rt.gameObject.AddComponent<Shadow>();
+            shadow.effectDistance = new Vector2(1.5f, -1.5f);
+            shadow.effectColor = new Color(0, 0, 0, 0.22f);
             var tex = active ? Art.ReportItemSelected : Art.ReportItem;
             Graphic g;
             if (tex != null)
@@ -308,10 +314,9 @@ namespace CaseFileOmission.Playtest
 
         private static string FormatName(ClueFormat f) => f switch
         {
-            ClueFormat.Document => "문서",
+            ClueFormat.Document or ClueFormat.Recording => "기록",
             ClueFormat.Testimony => "증언",
-            ClueFormat.Recording => "녹음",
-            _ => "물건"
+            _ => "물증"
         };
 
         private RectTransform PaperScroll(RectTransform listPaper, string heading)
@@ -349,12 +354,20 @@ namespace CaseFileOmission.Playtest
         private void BuildClueTab(RectTransform listPaper, GameSession s, IReadOnlyCollection<string> clues)
         {
             var list = PaperScroll(listPaper, $"단서 목록 — {FormatName(_tab)}");
-            var shown = clues.Where(id => s.Clues.GetDefinition(id).Format == _tab).ToList();
+            var shown = clues.Where(id =>
+            {
+                var format = s.Clues.GetDefinition(id).Format;
+                return _tab == ClueFormat.Document
+                    ? format == ClueFormat.Document || format == ClueFormat.Recording
+                    : format == _tab;
+            }).ToList();
             if (shown.Count == 0) Ui.Line(list, "(이 종류의 단서는 아직 없음 — 현장에서 조사·대화·엿듣기로 얻습니다)", 17, InkDim);
+            int noteIndex = 0;
             foreach (var id in shown)
             {
                 string cid = id;
-                ClueStrip(list, Art, PlaytestTexts.MaterialTitle(s, cid), cid == _selectedClue, () => { _selectedClue = cid; Rebuild(); });
+                float tilt = noteIndex++ % 2 == 0 ? -0.25f : 0.25f;
+                ClueStrip(list, Art, PlaytestTexts.MaterialTitle(s, cid), cid == _selectedClue, () => { _selectedClue = cid; Rebuild(); }, tilt);
             }
         }
 
@@ -414,7 +427,7 @@ namespace CaseFileOmission.Playtest
             var detail = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Detail"), nx(962), ny(728), nx(1178), ny(480)), new Color(0, 0, 0, 0));
             var side = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Source"), nx(742), ny(730), nx(946), ny(592)), new Color(0, 0, 0, 0));
 
-            var photo = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
+            var photo = Sheet(Mock(root, "CluePhoto", 712, 424, 916, 661), Art.ReportPhoto, PhotoUv, TabPaper);
             photo.localRotation = Quaternion.Euler(0, 0, 2f);
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
@@ -452,11 +465,15 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>단서 목록의 한 줄: 선택/미선택 종이 띠 이미지 위에 자료 이름. onClick이 null이면 누를 수 없다.</summary>
-        private static void ClueStrip(Transform parent, FieldArt art, string label, bool selected, UnityEngine.Events.UnityAction onClick)
+        private static void ClueStrip(Transform parent, FieldArt art, string label, bool selected, UnityEngine.Events.UnityAction onClick, float tiltDegrees)
         {
             var rt = Ui.Rect(parent, "Clue:" + label);
+            rt.localRotation = Quaternion.Euler(0, 0, tiltDegrees);
+            var shadow = rt.gameObject.AddComponent<Shadow>();
+            shadow.effectDistance = new Vector2(1.2f, -1.4f);
+            shadow.effectColor = new Color(0, 0, 0, 0.18f);
             var le = rt.gameObject.AddComponent<LayoutElement>();
-            le.minHeight = le.preferredHeight = 46;
+            le.minHeight = le.preferredHeight = 48;
             var tex = selected ? art.ReportItemSelected : art.ReportItem;
             Graphic g;
             if (tex != null)
@@ -475,7 +492,7 @@ namespace CaseFileOmission.Playtest
             button.targetGraphic = g;
             button.interactable = onClick != null;
             if (onClick != null) button.onClick.AddListener(onClick);
-            var text = Ui.Label(rt, (selected ? "▶ " : "") + label, 18, selected ? InkRed : (onClick != null ? Ink : InkDim), TextAnchor.MiddleLeft);
+            var text = Ui.Label(rt, (selected ? "▶ " : "· ") + label, 18, selected ? InkRed : (onClick != null ? Ink : InkDim), TextAnchor.MiddleLeft);
             Ui.Stretch(text.rectTransform, 18, 2, 12, 2);
         }
 
