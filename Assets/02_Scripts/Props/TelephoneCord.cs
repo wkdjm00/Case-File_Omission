@@ -40,20 +40,20 @@ namespace CaseFileOmission.Props
             new Vector3(0.5569f, 0.8704f, 0.0180f), new Vector3(0.5354f, 0.9267f, 0.0112f), new Vector3(0.4865f, 0.9584f, 0.0047f), new Vector3(0.4260f, 0.9630f, 0.0000f)
         };
         [Tooltip("쉬는 모양으로 당기는 세기(걸음마다)")]
-        [SerializeField, Range(0f, 1f)] private float restShapeStrength = 0.35f;
+        [SerializeField, Range(0f, 1f)] private float restShapeStrength = 0.82f;
         [Tooltip("수화기가 쉬는 자리에서 이 거리(m) 이상 벗어나면 쉬는 모양을 놓고 물리로만 따라간다")]
-        [SerializeField] private float restShapeRelease = 0.08f;
+        [SerializeField] private float restShapeRelease = 0.20f;
 
         [Header("줄")]
         [Tooltip("코일이 줄어든 상태의 중심선 길이(m). 수화기를 들면 이 길이를 기준으로 당겨진다(쉬는 모양은 이보다 늘어난 상태).")]
         [SerializeField] private float length = 0.95f;
         [Tooltip("휴지 길이의 몇 배까지 늘어날 수 있는지")]
-        [SerializeField, Range(1f, 5f)] private float maxStretch = 2.4f;
+        [SerializeField, Range(1f, 5f)] private float maxStretch = 1.8f;
         [Tooltip("늘어난 코일이 되돌아가는 세기(반복마다). 낮을수록 잘 늘어난다.")]
-        [SerializeField, Range(0.001f, 1f)] private float stiffness = 0.15f;
+        [SerializeField, Range(0.001f, 1f)] private float stiffness = 0.22f;
         [SerializeField, Range(8, 64)] private int pointCount = 32;
-        [SerializeField, Range(0f, 0.5f)] private float damping = 0.06f;
-        [SerializeField, Range(4, 60)] private int constraintIterations = 16;
+        [SerializeField, Range(0f, 0.5f)] private float damping = 0.18f;
+        [SerializeField, Range(4, 60)] private int constraintIterations = 24;
 
         [Tooltip("시뮬레이션 고정 간격(초)")]
         [SerializeField] private float stepInterval = 1f / 120f;

@@ -143,14 +143,14 @@ MonoBehaviour:
   - {x: 0.5354, y: 0.9267, z: 0.0112}
   - {x: 0.4865, y: 0.9584, z: 0.0047}
   - {x: 0.426, y: 0.963, z: 0}
-  restShapeStrength: 0.35
-  restShapeRelease: 0.08
+  restShapeStrength: 0.82
+  restShapeRelease: 0.2
   length: 0.95
-  maxStretch: 2.4
-  stiffness: 0.15
+  maxStretch: 1.8
+  stiffness: 0.22
   pointCount: 32
-  damping: 0.06
-  constraintIterations: 16
+  damping: 0.18
+  constraintIterations: 24
   stepInterval: 0.008333334
   editModeSteps: 240
   groundLayers:

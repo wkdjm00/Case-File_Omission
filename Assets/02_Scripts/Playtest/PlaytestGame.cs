@@ -1051,7 +1051,7 @@ namespace CaseFileOmission.Playtest
         private float _camDistance = 3f;
         private float _camYaw;
         private float _camPitch = 25f;
-        private const float CamPitchMin = 5f, CamPitchMax = 70f;
+        private const float CamPitchMin = 18f, CamPitchMax = 32f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
         private const float PlayerRadius = 0.35f;
         private const float PlayerCapsuleHeight = 1.1f;
@@ -1174,7 +1174,7 @@ namespace CaseFileOmission.Playtest
 
         /// <summary>
         /// 탐사 카메라(사용자 지정): 캐릭터를 중심으로 마우스를 움직이면 좌우·위아래로 돈다(커서 잠금 상태).
-        /// 위아래는 5~70도 사이로 제한한다. 휠로 거리를 조절한다. 시작은 캐릭터 뒤쪽.
+        /// 위아래는 18~32도 사이에서 조금만 조절한다. 휠로 거리를 조절한다. 시작은 캐릭터 뒤쪽.
         /// </summary>
         private void UpdateBoardCamera(bool allowInput)
         {

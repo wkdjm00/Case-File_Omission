@@ -27,6 +27,8 @@ namespace CaseFileOmission.Playtest
         public float ReflectionIntensity = 0.9f;
 
         private Camera _camera;
+        private Light[] _roomLights = new Light[0];
+        private bool[] _roomLightWasEnabled = new bool[0];
         private bool _on;
         private Light _sun;
         private float _sunIntensity, _ambientIntensity, _reflectionIntensity;
@@ -40,6 +42,16 @@ namespace CaseFileOmission.Playtest
             _sun = RenderSettings.sun;
             if (Volume == null) Volume = CreateVolume(transform, CreateProfile());
             if (Lights == null && desk != null) Lights = CreateLights(desk.transform, desk.RoomRoot, desk.CameraPose != null ? desk.CameraPose.position : (Vector3?)null);
+
+            // Room_MainMenu 프리팹 자체에 들어 있는 조명도 책상 전용이다.
+            // DeskMoodLights만 끄면 프리팹의 포인트/스포트 라이트가 현장 보드를 계속 비추게 된다.
+            _roomLights = desk != null && desk.RoomRoot != null
+                ? desk.RoomRoot.GetComponentsInChildren<Light>(true)
+                : new Light[0];
+            _roomLightWasEnabled = new bool[_roomLights.Length];
+            for (int i = 0; i < _roomLights.Length; i++)
+                _roomLightWasEnabled[i] = _roomLights[i] != null && _roomLights[i].enabled;
+
             _on = true; // 씬에 켜진 채 놓여 있어도 처음에 확실히 끄도록
             Set(false, force: true);
         }
@@ -77,6 +89,11 @@ namespace CaseFileOmission.Playtest
             }
             if (Volume != null) Volume.gameObject.SetActive(on);
             if (Lights != null) Lights.gameObject.SetActive(on);
+
+            // 책상 화면일 때만 Room_MainMenu 프리팹의 원래 라이트를 켠다.
+            for (int i = 0; i < _roomLights.Length; i++)
+                if (_roomLights[i] != null)
+                    _roomLights[i].enabled = on && i < _roomLightWasEnabled.Length && _roomLightWasEnabled[i];
         }
 
         // ───────── 기본값으로 만들기(실행 중 대체용, 씬 배치 메뉴도 같은 값을 쓴다) ─────────

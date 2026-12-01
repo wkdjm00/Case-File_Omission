@@ -200,6 +200,7 @@ namespace CaseFileOmission.Playtest
             BuildWalls(_house);
             foreach (var prop in Props)
                 if (!HasRoomPrefab(prop.RoomId)) PlaceProp(_house, prop);
+            Physics.SyncTransforms();
         }
 
         /// <summary>
@@ -363,10 +364,12 @@ namespace CaseFileOmission.Playtest
 
             foreach (var r in TempLayoutV1.Rooms)
             {
-                Add('Z', r.MaxZ + t * 0.5f, r.MinX - t, r.MaxX + t, r.RoomId);
-                Add('Z', r.MinZ - t * 0.5f, r.MinX - t, r.MaxX + t, r.RoomId);
-                Add('X', r.MaxX + t * 0.5f, r.MinZ - t, r.MaxZ + t, r.RoomId);
-                Add('X', r.MinX - t * 0.5f, r.MinZ - t, r.MaxZ + t, r.RoomId);
+                // 벽 끝은 방 모서리에서 정확히 멈춘다. 이웃한 수직 벽 안으로 길이를 연장하면
+                // 큐브 벽이 겹쳐 같은 깊이의 텍스처가 번쩍거리므로, 각 변을 방 경계까지만 만든다.
+                Add('Z', r.MaxZ + t * 0.5f, r.MinX, r.MaxX, r.RoomId);
+                Add('Z', r.MinZ - t * 0.5f, r.MinX, r.MaxX, r.RoomId);
+                Add('X', r.MaxX + t * 0.5f, r.MinZ, r.MaxZ, r.RoomId);
+                Add('X', r.MinX - t * 0.5f, r.MinZ, r.MaxZ, r.RoomId);
             }
             // 통로(무작위 배치): 긴 두 변에만 벽, 양 끝은 두 방 벽의 개구부로 열린다.
             // 통로 벽은 방 벽 바깥면에서 딱 끝낸다(방 벽 두께 안으로 들어가면 두 벽이 겹쳐 무늬가 깨져 보인다).
@@ -550,6 +553,7 @@ namespace CaseFileOmission.Playtest
             foreach (var pair in wanted)
             {
                 var (room, body, label, speed, lying, face) = pair.Value;
+                var target = SlotPosition(room, byRoom[room].IndexOf(pair.Key), pair.Key);
                 if (!_pieces.TryGetValue(pair.Key, out var piece) || piece.BodyKey != body)
                 {
                     Vector3? old = piece != null ? piece.transform.position : (Vector3?)null;
@@ -558,19 +562,26 @@ namespace CaseFileOmission.Playtest
                     AttachFace(piece, face);
                     _pieces[pair.Key] = piece;
                     if (old.HasValue) piece.transform.position = old.Value;
-                    else piece.Snap(SlotPosition(room, byRoom[room].IndexOf(pair.Key)));
+                    else piece.Snap(target);
                 }
 
                 piece.Label.text = label;
                 piece.Speed = speed;
                 piece.transform.GetChild(0).localRotation = lying ? Quaternion.Euler(0, 0, 90) : Quaternion.identity;
 
-                var target = SlotPosition(room, byRoom[room].IndexOf(pair.Key));
                 // 플레이어 말은 WASD로 자유롭게 걷는다 — 그 방 안(문턱 포함)에 있거나 걷는 중이면 자리 배치로 옮기지 않는다.
                 if (pair.Key == s.PlayerId && (piece.IsMoving || IsInsideRoom(piece.transform.position, room, 0.4f))) continue;
                 bool visible = pair.Key == s.PlayerId || IsObservable(s, room, target, byRoom);
                 bool wasVisible = piece.gameObject.activeSelf;
                 string fromRoom = RoomAt(piece.transform.position);
+
+                // 이미 가구·벽 안에 들어가 버린 NPC/경찰은 안전한 빈 자리로 즉시 빼낸다.
+                if (pair.Key != s.PlayerId && !IsSafePiecePosition(piece.transform.position))
+                {
+                    piece.Snap(target);
+                    piece.gameObject.SetActive(visible);
+                    continue;
+                }
                 if (visible && !wasVisible)
                 {
                     // 시야에 새로 들어온 인물은 보이지 않던 동안의 이동을 걸어서 보여 주지 않고, 지금 자리에서 나타난다.
@@ -580,8 +591,10 @@ namespace CaseFileOmission.Playtest
                 else if (!visible && wasVisible && animate && fromRoom != null && fromRoom != room)
                 {
                     // 보고 있던 인물이 방을 나가면 문까지 걸어간 뒤 사라진다.
-                    piece.MoveAlong(PathBetween(fromRoom, room, target));
-                    piece.HideOnArrive = true;
+                    if (MovePieceAlongSafePath(piece, target))
+                        piece.HideOnArrive = true;
+                    else
+                        piece.gameObject.SetActive(false);
                 }
                 else if (!visible)
                 {
@@ -591,7 +604,7 @@ namespace CaseFileOmission.Playtest
                 else if (!animate || fromRoom == null)
                     piece.Snap(target);
                 else if ((piece.transform.position - target).sqrMagnitude > 0.01f)
-                    piece.MoveAlong(PathBetween(fromRoom, room, target));
+                    MovePieceAlongSafePath(piece, target);
             }
         }
 
@@ -599,7 +612,7 @@ namespace CaseFileOmission.Playtest
         {
             string here = s.PlayerRoom;
             if (here == null || room != here) return false;
-            var me = _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform.position : SlotPosition(here, byRoom[here].IndexOf(s.PlayerId));
+            var me = _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform.position : SlotPosition(here, byRoom[here].IndexOf(s.PlayerId), s.PlayerId);
             return (me - target).sqrMagnitude <= ObservationRange * ObservationRange;
         }
 
@@ -616,8 +629,8 @@ namespace CaseFileOmission.Playtest
             var r = TempLayoutV1.GetRoom(toRoom);
             if (r != null)
                 point = new Vector3(Mathf.Clamp(point.x, r.MinX + 0.35f, r.MaxX - 0.35f), 0, Mathf.Clamp(point.z, r.MinZ + 0.35f, r.MaxZ - 0.35f));
-            if (fromRoom == null || fromRoom == toRoom) piece.MoveAlong(new[] { point });
-            else piece.MoveAlong(PathBetween(fromRoom, toRoom, point));
+            if (!IsSafePiecePosition(point)) point = SlotPosition(toRoom, 0, s.PlayerId);
+            if (!MovePieceAlongSafePath(piece, point)) piece.Snap(point);
         }
 
         public static string RoomAtPoint(Vector3 p) => RoomAt(p);
@@ -887,51 +900,204 @@ namespace CaseFileOmission.Playtest
         {
             if (!_pieces.TryGetValue(playerId, out var piece) || !_interactionPoints.TryGetValue(roomId, out var point)) return;
             var target = point.position + new Vector3(TempLayoutV1.InteractionRange * 0.5f, 0, 0);
-            piece.MoveAlong(new[] { target });
+            if (!IsSafePiecePosition(target)) target = SlotPosition(roomId, 0, playerId);
+            if (!MovePieceAlongSafePath(piece, target)) piece.Snap(target);
         }
 
         public bool IsAnyPieceMoving => _pieces.Values.Any(p => p.IsMoving);
 
-        private IEnumerable<Vector3> PathBetween(string fromRoom, string toRoom, Vector3 target)
-        {
-            var graph = HouseLayoutFactory.CreateStandardHouse();
-            var path = graph.FindPath(fromRoom, toRoom) ?? Array.Empty<string>();
-            string prev = fromRoom;
-            foreach (var next in path)
-            {
-                var door = TempLayoutV1.FindDoor(prev, next);
-                if (door != null)
-                {
-                    // 지금 방 쪽 개구부 → (통로를 지나) → 다음 방 쪽 개구부. 고정 배치는 두 끝이 같은 문이다.
-                    bool forward = door.RoomA == prev;
-                    var from = forward ? new Vector3(door.AX, 0, door.AZ) : new Vector3(door.BX, 0, door.BZ);
-                    var to = forward ? new Vector3(door.BX, 0, door.BZ) : new Vector3(door.AX, 0, door.AZ);
-                    var dir = to - from;
-                    if (dir.sqrMagnitude < 0.01f) { dir = RoomCenter(next) - from; dir.y = 0; }
-                    dir.Normalize();
-                    yield return from - dir * 0.6f;
-                    yield return from;
-                    yield return to;
-                    yield return to + dir * 0.6f;
-                }
-                prev = next;
-            }
-            yield return target;
-        }
-
         private static string RoomAt(Vector3 p) =>
             TempLayoutV1.Rooms.FirstOrDefault(r => r.Contains(p.x, p.z, -0.15f))?.RoomId;
 
-        private Vector3 SlotPosition(string roomId, int index)
+        private Vector3 SlotPosition(string roomId, int index, string ignoreOccupantId = null)
         {
             var r = TempLayoutV1.GetRoom(roomId);
             if (r == null) return Vector3.zero;
-            // 방 가운데에서 시계 방향으로 둘러선다. 방이 좁은 복도면 세로로 늘어선다.
+
+            // 기존의 중심 원형 배치를 우선 목표로 쓰되, 가구와 겹치면 방 안의 빈 지점으로 이동한다.
+            Vector3 desired;
             if (r.Width < 3f)
-                return new Vector3(r.CenterX, 0, r.CenterZ - r.Depth * 0.3f + index * 1.1f);
-            float radius = Mathf.Min(r.Width, r.Depth) * 0.22f;
-            float angle = index * 55f * Mathf.Deg2Rad;
-            return new Vector3(r.CenterX + 0.6f + Mathf.Cos(angle) * radius, 0, r.CenterZ + Mathf.Sin(angle) * radius);
+                desired = new Vector3(r.CenterX, 0, r.CenterZ - r.Depth * 0.3f + index * 1.1f);
+            else
+            {
+                float radius = Mathf.Min(r.Width, r.Depth) * 0.22f;
+                float angle = index * 55f * Mathf.Deg2Rad;
+                desired = new Vector3(r.CenterX + 0.6f + Mathf.Cos(angle) * radius, 0, r.CenterZ + Mathf.Sin(angle) * radius);
+            }
+            desired.x = Mathf.Clamp(desired.x, r.MinX + 0.45f, r.MaxX - 0.45f);
+            desired.z = Mathf.Clamp(desired.z, r.MinZ + 0.45f, r.MaxZ - 0.45f);
+
+            const float edgeMargin = 0.45f;
+            const float spacing = 0.35f;
+            const float personSpacing = 0.78f;
+            var candidates = new List<(Vector3 position, float distance)>();
+            for (float x = r.MinX + edgeMargin; x <= r.MaxX - edgeMargin + 0.001f; x += spacing)
+                for (float z = r.MinZ + edgeMargin; z <= r.MaxZ - edgeMargin + 0.001f; z += spacing)
+                {
+                    var point = new Vector3(x, 0, z);
+                    candidates.Add((point, (point - desired).sqrMagnitude));
+                }
+            candidates.Sort((a, b) => a.distance.CompareTo(b.distance));
+
+            Vector3 firstClear = desired;
+            bool foundClear = false;
+            foreach (var candidate in candidates)
+            {
+                if (!IsPhysicsPositionClear(candidate.position)) continue;
+                if (!foundClear) { firstClear = candidate.position; foundClear = true; }
+
+                bool spaceForOthers = true;
+                foreach (var other in _pieces)
+                {
+                    if (other.Key == ignoreOccupantId || other.Value == null) continue;
+                    if (RoomAt(other.Value.transform.position) != roomId) continue;
+                    Vector3 delta = other.Value.transform.position - candidate.position;
+                    delta.y = 0;
+                    if (delta.sqrMagnitude < personSpacing * personSpacing) { spaceForOthers = false; break; }
+                }
+                if (spaceForOthers) return candidate.position;
+            }
+
+            // 방이 꽉 찼어도 가구와 겹치지 않는 자리를 우선한다.
+            return foundClear ? firstClear : desired;
+        }
+
+        private static bool IsInsideWalkableArea(Vector3 p, float expansion = 0.45f)
+        {
+            foreach (var room in TempLayoutV1.Rooms)
+                if (room.Contains(p.x, p.z, -expansion)) return true;
+            foreach (var passage in TempLayoutV1.Passages)
+                if (passage.Contains(p.x, p.z, -expansion)) return true;
+            return false;
+        }
+
+        private static bool IsPhysicsPositionClear(Vector3 p)
+        {
+            const float pieceRadius = 0.35f;
+            const float pieceHeight = 1.1f;
+            const float pieceCenter = 0.55f;
+            float segmentHalf = Mathf.Max(0f, pieceHeight * 0.5f - pieceRadius);
+            Vector3 center = p + Vector3.up * pieceCenter;
+            Vector3 bottom = center - Vector3.up * segmentHalf;
+            Vector3 top = center + Vector3.up * segmentHalf;
+            foreach (var c in Physics.OverlapCapsule(bottom, top, pieceRadius, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c == null) continue;
+                if (c.GetComponent<RoomFloorMarker>() != null || c.GetComponentInParent<PieceView>() != null) continue;
+                if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;
+                return false;
+            }
+            return true;
+        }
+
+        private static bool IsSafePiecePosition(Vector3 p) =>
+            IsInsideWalkableArea(p) && IsPhysicsPositionClear(p);
+
+        private bool MovePieceAlongSafePath(PieceView piece, Vector3 target)
+        {
+            if (piece == null) return false;
+            var route = FindAvoidancePath(piece.transform.position, target);
+            if (route == null) { piece.Snap(target); return false; }
+            piece.MoveAlong(route);
+            return true;
+        }
+
+        /// <summary>벽·가구를 통과하지 않도록 바닥을 격자로 탐색해 우회 경로를 만든다.</summary>
+        private List<Vector3> FindAvoidancePath(Vector3 start, Vector3 target)
+        {
+            const float cellSize = 0.25f;
+            var areas = TempLayoutV1.Rooms.Concat(TempLayoutV1.Passages).ToList();
+            if (areas.Count == 0) return null;
+            float minX = areas.Min(a => a.MinX) - 0.6f;
+            float maxX = areas.Max(a => a.MaxX) + 0.6f;
+            float minZ = areas.Min(a => a.MinZ) - 0.6f;
+            float maxZ = areas.Max(a => a.MaxZ) + 0.6f;
+            int countX = Mathf.CeilToInt((maxX - minX) / cellSize) + 1;
+            int countZ = Mathf.CeilToInt((maxZ - minZ) / cellSize) + 1;
+            var walkableCache = new Dictionary<int, bool>();
+
+            bool InBounds(int x, int z) => x >= 0 && x < countX && z >= 0 && z < countZ;
+            int Id(int x, int z) => z * countX + x;
+            Vector3 World(int x, int z) => new Vector3(minX + x * cellSize, 0, minZ + z * cellSize);
+            bool CanStand(int x, int z)
+            {
+                if (!InBounds(x, z)) return false;
+                int id = Id(x, z);
+                if (walkableCache.TryGetValue(id, out var cached)) return cached;
+                Vector3 point = World(x, z);
+                bool clear = IsInsideWalkableArea(point) && IsPhysicsPositionClear(point);
+                walkableCache[id] = clear;
+                return clear;
+            }
+
+            bool FindNearest(Vector3 p, out Vector2Int result)
+            {
+                int ox = Mathf.Clamp(Mathf.RoundToInt((p.x - minX) / cellSize), 0, countX - 1);
+                int oz = Mathf.Clamp(Mathf.RoundToInt((p.z - minZ) / cellSize), 0, countZ - 1);
+                for (int radius = 0; radius <= 6; radius++)
+                {
+                    float nearestDistance = float.MaxValue;
+                    bool found = false;
+                    Vector2Int best = default;
+                    for (int dx = -radius; dx <= radius; dx++)
+                        for (int dz = -radius; dz <= radius; dz++)
+                        {
+                            if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dz)) != radius) continue;
+                            int x = ox + dx, z = oz + dz;
+                            if (!CanStand(x, z)) continue;
+                            float distance = (World(x, z) - p).sqrMagnitude;
+                            if (distance < nearestDistance) { nearestDistance = distance; best = new Vector2Int(x, z); found = true; }
+                        }
+                    if (found) { result = best; return true; }
+                }
+                result = default;
+                return false;
+            }
+
+            if (!FindNearest(start, out var startCell) || !FindNearest(target, out var targetCell)) return null;
+            int startId = Id(startCell.x, startCell.y);
+            int targetId = Id(targetCell.x, targetCell.y);
+            var previous = new Dictionary<int, int>();
+            var visited = new HashSet<int> { startId };
+            var queue = new Queue<int>();
+            queue.Enqueue(startId);
+            var directions = new[]
+            {
+                new Vector2Int(1, 0), new Vector2Int(-1, 0),
+                new Vector2Int(0, 1), new Vector2Int(0, -1),
+                new Vector2Int(1, 1), new Vector2Int(1, -1),
+                new Vector2Int(-1, 1), new Vector2Int(-1, -1)
+            };
+            while (queue.Count > 0 && !visited.Contains(targetId))
+            {
+                int current = queue.Dequeue();
+                if (current == targetId) break;
+                int cx = current % countX, cz = current / countX;
+                foreach (var d in directions)
+                {
+                    int nx = cx + d.x, nz = cz + d.y;
+                    if (!CanStand(nx, nz)) continue;
+                    if (d.x != 0 && d.y != 0 && (!CanStand(cx + d.x, cz) || !CanStand(cx, cz + d.y))) continue;
+                    int next = Id(nx, nz);
+                    if (!visited.Add(next)) continue;
+                    previous[next] = current;
+                    queue.Enqueue(next);
+                }
+            }
+            if (!visited.Contains(targetId)) return null;
+
+            var cells = new List<int>();
+            for (int at = targetId; at != startId; at = previous[at]) cells.Add(at);
+            cells.Add(startId);
+            cells.Reverse();
+            var path = new List<Vector3>();
+            for (int i = 1; i < cells.Count; i++)
+            {
+                int id = cells[i];
+                path.Add(World(id % countX, id / countX));
+            }
+            if (path.Count == 0 || (path[path.Count - 1] - target).sqrMagnitude > 0.0004f) path.Add(target);
+            return path;
         }
 
         /// <summary>
