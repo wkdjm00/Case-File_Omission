@@ -1053,7 +1053,9 @@ namespace CaseFileOmission.Playtest
         private float _camPitch = 25f;
         private const float CamPitchMin = 5f, CamPitchMax = 70f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
-        private const float PlayerRadius = 0.25f;
+        private const float PlayerRadius = 0.35f;
+        private const float PlayerCapsuleHeight = 1.1f;
+        private const float PlayerCapsuleCenter = 0.55f;
 
         /// <summary>
         /// WASD 이동(사용자 지정): 카메라가 보는 방향 기준으로 걷고, 걷는 방향을 바라본다. 벽·계단은 막는다(인물 말은 통과).
@@ -1075,9 +1077,39 @@ namespace CaseFileOmission.Playtest
             var from = me.position;
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
-            // 이미 겹쳐 있는 충돌체(방 배치 프리팹 가구 안에 놓인 경우 등)는 빠져나갈 수 있게 무시한다.
+            var moveCollider = me.GetComponent<CapsuleCollider>();
             var stuckIn = Blockers(from);
-            bool Blocked(Vector3 p) => Blockers(p).Exists(c => !stuckIn.Contains(c));
+
+            bool Blocked(Vector3 candidate)
+            {
+                foreach (var obstacle in Blockers(candidate))
+                {
+                    // 새 충돌은 진입을 금지한다.
+                    if (!stuckIn.Contains(obstacle)) return true;
+
+                    // 시작부터 오브젝트와 겹쳐 있다면, 안쪽으로 더 파고드는 이동은 금지한다.
+                    // 겹침 깊이가 실제로 줄어드는 방향으로는 이동을 허용해 잘못된 시작 위치에서도 빠져나올 수 있다.
+                    if (moveCollider != null &&
+                        Physics.ComputePenetration(
+                            moveCollider, candidate, me.rotation,
+                            obstacle, obstacle.transform.position, obstacle.transform.rotation,
+                            out _, out float candidateDepth))
+                    {
+                        if (!Physics.ComputePenetration(
+                            moveCollider, from, me.rotation,
+                            obstacle, obstacle.transform.position, obstacle.transform.rotation,
+                            out _, out float currentDepth))
+                            return true;
+                        if (candidateDepth >= currentDepth - 0.0005f) return true;
+                    }
+                    else
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             if (Blocked(to))
             {
                 // 벽에 비스듬히 부딪히면 벽을 따라 미끄러진다.
@@ -1106,7 +1138,12 @@ namespace CaseFileOmission.Playtest
         private static List<Collider> Blockers(Vector3 p)
         {
             var list = new List<Collider>();
-            foreach (var c in Physics.OverlapCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 0.9f, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
+            // PieceView의 실제 CapsuleCollider(높이 1.1 m, 중심 Y 0.55 m)와 같은 크기를 사용한다.
+            float segmentHalf = Mathf.Max(0f, PlayerCapsuleHeight * 0.5f - PlayerRadius);
+            Vector3 center = p + Vector3.up * PlayerCapsuleCenter;
+            Vector3 bottom = center - Vector3.up * segmentHalf;
+            Vector3 top = center + Vector3.up * segmentHalf;
+            foreach (var c in Physics.OverlapCapsule(bottom, top, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (c.GetComponent<RoomFloorMarker>() != null || c.GetComponentInParent<PieceView>() != null) continue;
                 if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;

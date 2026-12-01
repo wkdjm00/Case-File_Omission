@@ -126,6 +126,15 @@ namespace CaseFileOmission.Playtest
             t.textWrappingMode = TextWrappingModes.Normal;
             t.overflowMode = TextOverflowModes.Overflow;
             t.richText = true;
+
+            // 컴퓨터 화면의 도트 폰트에만 아주 약한 자간·행간을 적용해 글자끼리 뭉치는 느낌을 줄인다.
+            // 기본 HUD와 다른 대화 UI의 글꼴 간격에는 영향을 주지 않는다.
+            if (ComputerFont != null && Font == ComputerFont)
+            {
+                t.characterSpacing = 0.35f;
+                t.lineSpacing = 1.5f;
+            }
+
             t.raycastTarget = false;
             return t;
         }
