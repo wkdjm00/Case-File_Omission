@@ -463,8 +463,8 @@ namespace CaseFileOmission.Playtest
                 ("포기", () => ApplyQuestionGroup(question, id => s.GiveUpQuestion(id)))
             };
             if (group.Count > 0 && group.All(q => q.AdditionalVerificationsUsed < MeetingCardResolver.MaxAdditionalVerifications))
-                choices.Add(("추가 검증", () => ApplyQuestionGroup(question, id => s.VerifyQuestion(id, support)));
-            choices.Add(("보류", () => ApplyQuestionGroup(question, id => s.DeferQuestion(id)));
+                choices.Add(("추가 검증", () => ApplyQuestionGroup(question, id => s.VerifyQuestion(id, support))));
+            choices.Add(("보류", () => ApplyQuestionGroup(question, id => s.DeferQuestion(id))));
             return choices;
         }
 
