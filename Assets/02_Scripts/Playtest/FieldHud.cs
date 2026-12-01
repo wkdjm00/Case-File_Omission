@@ -507,10 +507,19 @@ namespace CaseFileOmission.Playtest
                 text.lineSpacing = 5f;
                 text.paragraphSpacing = 7f;
                 text.margin = new Vector4(2, 4, 4, 4);
+
+                // 선택지가 예정되어 있다면 마지막 대사까지 넘길 수는 있지만, 선택지 화면에서는 반드시 선택해야 한다.
                 var hint = Ui.Label(box, "클릭 또는 E로 계속 ▼", 20, Ui.DimTextColor, TextAnchor.LowerRight);
                 Ui.Anchor(hint.rectTransform, 0.69f, 0.015f, 0.94f, 0.10f);
-                // 대사는 자동으로 넘기지 않는다 — 클릭이나 E로만 진행한다.
-                _advance = () => ShowPages(pages, choices, choiceSpeaker, index + 1);
+                _advance = () =>
+                {
+                    if (hasChoices && index >= pages.Count - 1)
+                    {
+                        ShowPages(pages, choices, choiceSpeaker, index);
+                        return;
+                    }
+                    ShowPages(pages, choices, choiceSpeaker, index + 1);
+                };
                 var click = box.gameObject.AddComponent<Button>();
                 click.transition = Selectable.Transition.None;
                 click.onClick.AddListener(() => _advance?.Invoke());
@@ -532,7 +541,12 @@ namespace CaseFileOmission.Playtest
             foreach (var (label, act) in choices)
             {
                 var a = act;
-                ChoiceLine(list, label, size, () => { Ui.Clear(_dialogueLayer); a?.Invoke(); });
+                ChoiceLine(list, label, size, () =>
+                {
+                    Ui.Clear(_dialogueLayer);
+                    _advance = null;
+                    a?.Invoke();
+                });
             }
         }
 
