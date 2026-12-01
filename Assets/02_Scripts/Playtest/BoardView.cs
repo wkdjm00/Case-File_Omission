@@ -228,7 +228,14 @@ namespace CaseFileOmission.Playtest
             floor.name = "Passage_" + passage.RoomId;
             floor.transform.SetParent(parent, false);
             floor.transform.position = new Vector3(passage.CenterX, -0.05f, passage.CenterZ);
-            floor.transform.localScale = new Vector3(passage.Width, 0.1f, passage.Depth);
+
+            // 통로 좌표는 벽 두께만큼 방 끝에서 떨어져 계산된다. 그 값 그대로 바닥을 만들면
+            // 출입구마다 벽 두께(양쪽 약 0.2 m)만큼 바닥이 끊기므로, 시각 바닥만 벽 두께를 덮어 방 바닥과 겹친다.
+            float wallThickness = TempLayoutV1.WallThickness;
+            bool runsAlongX = passage.Width >= passage.Depth;
+            float visualWidth = passage.Width + (runsAlongX ? wallThickness * 2f + 0.04f : 0f);
+            float visualDepth = passage.Depth + (runsAlongX ? 0f : wallThickness * 2f + 0.04f);
+            floor.transform.localScale = new Vector3(visualWidth, 0.1f, visualDepth);
             Destroy(floor.GetComponent<Collider>());
             var renderer = floor.GetComponent<Renderer>();
             renderer.material = MakeMaterial(FloorColor(HouseLayoutFactory.CorridorStairs));
@@ -239,7 +246,7 @@ namespace CaseFileOmission.Playtest
                 var size = MeshSize(src);
                 var mat = new Material(src.GetComponent<Renderer>().sharedMaterial);
                 var tiling = mat.mainTextureScale;
-                mat.mainTextureScale = new Vector2(tiling.x * passage.Width / Mathf.Max(0.1f, size.x), tiling.y * passage.Depth / Mathf.Max(0.1f, size.z));
+                mat.mainTextureScale = new Vector2(tiling.x * visualWidth / Mathf.Max(0.1f, size.x), tiling.y * visualDepth / Mathf.Max(0.1f, size.z));
                 renderer.material = mat;
             }
         }
