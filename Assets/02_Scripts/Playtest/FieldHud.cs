@@ -476,7 +476,11 @@ namespace CaseFileOmission.Playtest
             bool hasChoices = choices != null && choices.Count > 0;
             if (index >= pages.Count && !hasChoices) { CloseDialogue(); return; }
 
-            var box = Ui.Anchor(Ui.Rect(_dialogueLayer, "Dialogue"), 0, 0, 1, 0.42f);
+            // 선택지가 많을수록 대화창을 세로로 키워 글과 선택지가 서로 붙지 않게 한다.
+            float dialogueHeight = hasChoices
+                ? Mathf.Clamp(0.48f + Mathf.Max(0, choices.Count - 3) * 0.035f, 0.48f, 0.68f)
+                : 0.46f;
+            var box = Ui.Anchor(Ui.Rect(_dialogueLayer, "Dialogue"), 0, 0, 1, dialogueHeight);
             var bg = box.gameObject.AddComponent<RawImage>();
             bg.texture = Gradient;
             bg.color = Color.white;
@@ -485,23 +489,26 @@ namespace CaseFileOmission.Playtest
             string speaker = index < pages.Count ? pages[index].speaker : choiceSpeaker;
             if (!string.IsNullOrEmpty(speaker))
             {
-                var name = Ui.Label(box, speaker, 26, new Color(0.95f, 0.92f, 0.82f), TextAnchor.LowerLeft);
-                Ui.Anchor(name.rectTransform, 0.09f, 0.50f, 0.62f, 0.60f);
+                var name = Ui.Label(box, speaker, 29, new Color(0.95f, 0.92f, 0.82f), TextAnchor.LowerLeft);
+                Ui.Anchor(name.rectTransform, 0.07f, 0.80f, 0.72f, 0.94f);
                 var rule = Ui.Panel(box, "NameRule", new Color(0.86f, 0.83f, 0.74f, 0.45f));
-                Ui.Anchor(rule, 0.08f, 0.485f, 0.40f, 0.485f);
+                Ui.Anchor(rule, 0.07f, 0.765f, 0.38f, 0.765f);
                 rule.offsetMax = new Vector2(0, 2);
                 rule.GetComponent<Image>().raycastTarget = false;
             }
 
             // 대화 내용·선택지 자리(이름 밑줄 아래).
-            var area = Ui.Anchor(Ui.Rect(box, "Body"), 0.09f, 0.04f, 0.62f, 0.465f);
+            var area = Ui.Anchor(Ui.Rect(box, "Body"), 0.07f, 0.055f, 0.93f, 0.735f);
             bool lastPage = index >= pages.Count - 1;
             if (!lastPage || !hasChoices)
             {
-                var text = Ui.Label(area, pages[index].line, 24, Ui.TextColor, TextAnchor.UpperLeft);
-                Ui.Stretch(text.rectTransform);
-                var hint = Ui.Label(box, "클릭 또는 E로 계속 ▼", 18, Ui.DimTextColor, TextAnchor.LowerRight);
-                Ui.Anchor(hint.rectTransform, 0.40f, 0.03f, 0.62f, 0.12f);
+                var text = Ui.Label(area, pages[index].line, 28, Ui.TextColor, TextAnchor.UpperLeft);
+                Ui.Stretch(text.rectTransform, 2, 6, 4, 6);
+                text.lineSpacing = 5f;
+                text.paragraphSpacing = 7f;
+                text.margin = new Vector4(2, 4, 4, 4);
+                var hint = Ui.Label(box, "클릭 또는 E로 계속 ▼", 20, Ui.DimTextColor, TextAnchor.LowerRight);
+                Ui.Anchor(hint.rectTransform, 0.69f, 0.015f, 0.94f, 0.10f);
                 // 대사는 자동으로 넘기지 않는다 — 클릭이나 E로만 진행한다.
                 _advance = () => ShowPages(pages, choices, choiceSpeaker, index + 1);
                 var click = box.gameObject.AddComponent<Button>();
@@ -512,10 +519,16 @@ namespace CaseFileOmission.Playtest
 
             // 전화기 선택지처럼(PhoneCallUI): 대화 내용 자리에 마지막 대사를 질문 줄로 두고, 그 아래 「> 선택지」를 글자만 쌓는다.
             var list = Ui.Stretch(Ui.Rect(area, "Choices"));
-            var v = Ui.Vertical(list, 2, 0);
+            var v = Ui.Vertical(list, 6, 0);
             v.childAlignment = TextAnchor.UpperLeft;
-            if (index < pages.Count) Ui.Line(list, pages[index].line, 22, Ui.DimTextColor);
-            int size = choices.Count > 6 ? 21 : 24;
+            if (index < pages.Count)
+            {
+                var prompt = Ui.Line(list, pages[index].line, 25, Ui.DimTextColor);
+                prompt.lineSpacing = 4f;
+                prompt.paragraphSpacing = 6f;
+                prompt.margin = new Vector4(2, 4, 2, 8);
+            }
+            int size = choices.Count > 6 ? 23 : 26;
             foreach (var (label, act) in choices)
             {
                 var a = act;
@@ -527,10 +540,14 @@ namespace CaseFileOmission.Playtest
         private static void ChoiceLine(RectTransform parent, string label, int size, UnityEngine.Events.UnityAction onClick)
         {
             var rt = Ui.Rect(parent, "Choice:" + label);
-            rt.gameObject.AddComponent<LayoutElement>().minHeight = size + 10;
+            var layout = rt.gameObject.AddComponent<LayoutElement>();
+            layout.minHeight = size + 13;
+            layout.preferredHeight = size + 13;
             rt.gameObject.AddComponent<Image>().color = Color.clear; // 클릭 영역
             var text = Ui.Label(rt, "> " + label, size, Color.white, TextAnchor.MiddleLeft);
-            Ui.Stretch(text.rectTransform);
+            Ui.Stretch(text.rectTransform, 4, 3, 4, 3);
+            text.lineSpacing = 3f;
+            text.margin = new Vector4(3, 2, 3, 2);
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = text;
             var colors = button.colors;
