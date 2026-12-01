@@ -138,6 +138,9 @@ namespace CaseFileOmission.Props
             if (handset != null && !IsLifted && !IsBusy && moving) Apply(0f);
         }
 
+        /// <summary>게임 통화 진행기가 수화기를 제어할 때 테스트 키 입력을 끈다.</summary>
+        public void SetTestKeyEnabled(bool enabled) => testKey = enabled;
+
         /// <summary>수화기를 들어 올린다. 이미 들었거나 움직이는 중이면 무시한다.</summary>
         public void PickUp()
         {
