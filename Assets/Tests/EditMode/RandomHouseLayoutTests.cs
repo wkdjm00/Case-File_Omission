@@ -22,6 +22,32 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void Generate_KeepsAuthoredRoomDimensionsAndPrefabOrientation()
+        {
+            var authored = TempLayoutV1.CreateV1();
+
+            for (int seed = 0; seed < 30; seed++)
+            {
+                var layout = RandomHouseLayout.Generate(seed);
+                foreach (var id in HouseLayoutFactory.AllRoomIds)
+                {
+                    var expected = authored.Rooms.Single(r => r.RoomId == id);
+                    var actual = layout.Rooms.Single(r => r.RoomId == id);
+                    if (id == HouseLayoutFactory.CorridorStairs)
+                    {
+                        Assert.AreEqual(5f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
+                        Assert.AreEqual(5f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
+                    }
+                    else
+                    {
+                        Assert.AreEqual(expected.Width, actual.Width, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
+                        Assert.AreEqual(expected.Depth, actual.Depth, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
+                    }
+                }
+            }
+        }
+
+        [Test]
         public void Generate_SameSeed_SameLayout_DifferentSeeds_Differ()
         {
             var a = RandomHouseLayout.Generate(42);
