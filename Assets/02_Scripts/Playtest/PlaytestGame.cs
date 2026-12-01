@@ -384,6 +384,11 @@ namespace CaseFileOmission.Playtest
             var panel = Ui.Anchor(Ui.Panel(_hudLayer, "Log", new Color(0, 0, 0, 0.68f)), 0.53f, 0.0f, 1f, 0.25f);
             _hiddenDuringDialogue.Add(panel.gameObject);
             var t = Ui.Label(panel, "기록\n" + string.Join("\n", _log.AsEnumerable().Reverse().Take(7)), 19, Ui.DimTextColor);
+            if (Ui.ComputerFont != null)
+            {
+                var computerFont = Ui.TmpFont(Ui.ComputerFont);
+                if (computerFont != null) t.font = computerFont;
+            }
             Ui.Stretch(t.rectTransform, 14, 10, 14, 10);
             t.lineSpacing = 3f;
             t.margin = new Vector4(2, 2, 2, 2);
