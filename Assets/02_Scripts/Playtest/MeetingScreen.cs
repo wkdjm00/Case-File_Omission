@@ -394,7 +394,7 @@ namespace CaseFileOmission.Playtest
                     .FirstOrDefault(q => q.PresenterId == s.PlayerId && q.ClueId == card);
                 if (question != null)
                 {
-                    pages.Add((JudgeName(question.JudgeId) + "  ?", QuestionText(question.ClueId)));
+                    pages.Add((QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)));
                     _g.ShowDialogue(pages, QuestionChoices(question));
                 }
                 else
@@ -413,10 +413,10 @@ namespace CaseFileOmission.Playtest
         {
             var s = S;
             var pages = new List<(string, string)>();
-            var r = s.LastCardResolution;
-            if (r == null) return pages;
+            var resolution = s.LastCardResolution;
+            if (resolution == null) return pages;
 
-            var reactions = r.Judgements
+            var reactions = resolution.Judgements
                 .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
                 .Select(j =>
                 {
@@ -425,32 +425,32 @@ namespace CaseFileOmission.Playtest
                     if (j.LieDetected) line = $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(clueId)}'의 내용을 바꿔 말하고 있지 않습니까?\"";
                     else if (j.Accepts) line = $"\"'{Title(clueId)}'라… 그렇다면 납득이 갑니다.\"";
                     else line = $"\"'{Title(clueId)}'만으로는 받아들일 수 없습니다.\"";
-                    return (Id: j.JudgeId, Mark: mark, Line: line);
+                    return (SpeakerId: j.JudgeId, Mark: mark, Line: line);
                 })
                 .ToList();
 
-            // 서로 다른 대사부터 각각 보여 준다. 같은 대사가 여러 명에게서 나왔다면 마지막 한 장으로 묶는다.
-            var distinct = reactions.GroupBy(x => (x.Mark, x.Line))
-                .Select(g => new { g.Key.Mark, g.Key.Line, Ids = g.Select(x => x.Id).ToList() })
+            var groups = reactions
+                .GroupBy(x => (x.Mark, x.Line))
+                .Select(g => new { g.Key.Mark, g.Key.Line, Speakers = g.Select(x => x.SpeakerId).Distinct().ToList() })
                 .ToList();
-            var repeated = distinct.Where(g => g.Ids.Count > 1).ToList();
+            var uniqueGroups = groups.Where(g => g.Speakers.Count == 1).ToList();
+            var sharedGroups = groups.Where(g => g.Speakers.Count > 1).ToList();
 
-            foreach (var reaction in distinct.Where(g => g.Ids.Count == 1))
-                pages.Add((JudgeName(reaction.Ids[0]) + reaction.Mark, reaction.Line));
+            // 서로 다른 대사는 먼저 각 화자의 이름으로 보여 준다.
+            foreach (var group in uniqueGroups)
+                pages.Add((JudgeName(group.Speakers[0]) + group.Mark, group.Line));
 
-            foreach (var reaction in distinct.Where(g => g.Ids.Count > 1))
-                pages.Add((string.Join(", ", reaction.Ids.Select(JudgeName)) + reaction.Mark, reaction.Line));
-
-            if (repeated.Count > 0)
+            // 동일한 대사는 한 번만 보여 준다. 차이가 있는 발언 다음이면 "나머지 모두"로 묶는다.
+            foreach (var group in sharedGroups)
             {
-                int repeatedPeople = repeated.Sum(g => g.Ids.Count);
-                int allPeople = reactions.Count;
-                int remaining = allPeople - distinct.Count(g => g.Ids.Count == 1);
-                if (remaining > 0)
-                {
-                    var names = repeated.SelectMany(g => g.Ids).Select(JudgeName).Distinct().ToList();
-                    pages.Add(("나머지 모두", $"같은 대사를 한 참가자: {string.Join(", ", names)}"));
-                }
+                string speaker;
+                if (uniqueGroups.Count > 0)
+                    speaker = "나머지 모두";
+                else if (sharedGroups.Count == 1 && group.Speakers.Count == reactions.Count)
+                    speaker = "모두";
+                else
+                    speaker = string.Join(", ", group.Speakers.Select(JudgeName));
+                pages.Add((speaker + group.Mark, group.Line));
             }
 
             return pages;
@@ -477,6 +477,12 @@ namespace CaseFileOmission.Playtest
                 .Where(q => !q.IsClosed && q.State == question.State && QuestionGroupKey(q) == QuestionGroupKey(question))
                 .OrderBy(q => q.QuestionId, StringComparer.Ordinal)
                 .ToList();
+        }
+
+        private string QuestionSpeaker(CardQuestion question)
+        {
+            var group = QuestionGroup(question);
+            return group.Count > 1 ? "모두" : JudgeName(question.JudgeId);
         }
 
         private List<(string, Action)> QuestionChoices(CardQuestion question)
@@ -522,7 +528,7 @@ namespace CaseFileOmission.Playtest
             var question = UniqueOpenQuestionRepresentatives(includeDeferred: false).FirstOrDefault();
             if (question == null) return;
             _g.ShowDialogue(
-                new List<(string, string)> { (JudgeName(question.JudgeId) + "  ?", QuestionText(question.ClueId)) },
+                new List<(string, string)> { (QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)) },
                 QuestionChoices(question));
         }
 
@@ -545,9 +551,10 @@ namespace CaseFileOmission.Playtest
             var s = S;
             var pages = new List<(string, string)>();
             var suspects = PlaytestTexts.AllContractNpcIds(s);
-            // 사용자 확정 2026-11-20: 다른 참가자도 자기 차례에 카드를 낸다(가장 의심하는 인물에 관해 아는 정보 1장). 낸 카드는 그대로 보여 준다.
-            var plays = s.LastParticipantPlays.Where(p => p.MaterialId != null).ToList();
             var statements = new List<(string SpeakerId, string Line, string Mark)>();
+
+            // 참가자별로 발언을 먼저 구성한 뒤, 같은 문장은 한 번만 표시한다.
+            var plays = s.LastParticipantPlays.Where(p => p.MaterialId != null).ToList();
             foreach (var p in plays)
             {
                 string target = p.TargetId == s.PlayerId ? "탐정" : PlaytestTexts.TempName(s, p.TargetId);
@@ -573,16 +580,29 @@ namespace CaseFileOmission.Playtest
                 statements.Add((id, line, "  !"));
             }
 
-            var groups = statements.GroupBy(x => (x.Line, x.Mark))
+            var groups = statements
+                .GroupBy(x => (x.Line, x.Mark))
                 .Select(g => new { g.Key.Line, g.Key.Mark, Speakers = g.Select(x => x.SpeakerId).Distinct().ToList() })
                 .ToList();
+            var uniqueGroups = groups.Where(g => g.Speakers.Count == 1).ToList();
+            var sharedGroups = groups.Where(g => g.Speakers.Count > 1).ToList();
 
-            // 한 명만 다른 말을 한 경우 그 다른 말을 먼저 보여 준 뒤, 나머지의 공통 대사는 한 번만 표시한다.
-            foreach (var group in groups.Where(g => g.Speakers.Count == 1))
+            // 다른 대사를 하는 사람부터 먼저 출력한다.
+            foreach (var group in uniqueGroups)
                 pages.Add((JudgeName(group.Speakers[0]) + group.Mark, group.Line));
 
-            foreach (var group in groups.Where(g => g.Speakers.Count > 1))
-                pages.Add(("나머지 모두" + group.Mark, group.Line));
+            // 다수가 같은 말을 하면 한 번만 출력한다. 전체가 같은 경우 "모두", 다른 발언이 먼저 있었다면 "나머지 모두".
+            foreach (var group in sharedGroups)
+            {
+                string speaker;
+                if (uniqueGroups.Count > 0)
+                    speaker = "나머지 모두";
+                else if (sharedGroups.Count == 1 && group.Speakers.Count == statements.Count)
+                    speaker = "모두";
+                else
+                    speaker = string.Join(", ", group.Speakers.Select(JudgeName));
+                pages.Add((speaker + group.Mark, group.Line));
+            }
 
             return pages;
         }
