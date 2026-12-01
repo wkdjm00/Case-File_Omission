@@ -199,11 +199,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: CaseFileOmission.Playtest::CaseFileOmission.Playtest.DeskMood
   Volume: {fileID: 46320886}
   Lights: {fileID: 1897221033}
-  SunIntensity: 0.9
+  SunIntensity: 1.1
   SunColor: {r: 0.92, g: 0.95, b: 1, a: 1}
   SunEuler: {x: 50, y: 330, z: 0}
-  AmbientIntensity: 1.05
-  ReflectionIntensity: 0.75
+  AmbientIntensity: 1.2
+  ReflectionIntensity: 0.9
 --- !u!4 &367194967
 Transform:
   m_ObjectHideFlags: 0
@@ -264,8 +264,8 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 1, g: 0.94, b: 0.85, a: 1}
-  m_Intensity: 2.8
-  m_Range: 6.8
+  m_Intensity: 3.2
+  m_Range: 7.2
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -677,11 +677,11 @@ Light:
   m_Enabled: 1
   serializedVersion: 13
   m_Type: 0
-  m_Color: {r: 0.82, g: 0.88, b: 1, a: 1}
-  m_Intensity: 9
-  m_Range: 12
-  m_SpotAngle: 82
-  m_InnerSpotAngle: 59
+  m_Color: {r: 0.86, g: 0.92, b: 1, a: 1}
+  m_Intensity: 14
+  m_Range: 14
+  m_SpotAngle: 88
+  m_InnerSpotAngle: 72.16
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
     m_Type: 0
@@ -1310,8 +1310,8 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 1, g: 0.92, b: 0.82, a: 1}
-  m_Intensity: 1.35
-  m_Range: 5.2
+  m_Intensity: 1.55
+  m_Range: 5.8
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
