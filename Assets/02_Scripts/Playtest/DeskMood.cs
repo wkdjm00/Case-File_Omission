@@ -17,14 +17,14 @@ namespace CaseFileOmission.Playtest
         public Transform Lights;
 
         [Header("책상 화면일 때 해(Directional Light)")]
-        public float SunIntensity = 0.85f;
+        public float SunIntensity = 0.9f;
         public Color SunColor = new Color(0.92f, 0.95f, 1f);
         [Tooltip("해 방향(오일러). 기본은 씬 원래 해 방향")]
         public Vector3 SunEuler = new Vector3(50f, 330f, 0f);
 
         [Header("책상 화면일 때 환경광")]
-        public float AmbientIntensity = 0.85f;
-        public float ReflectionIntensity = 0.6f;
+        public float AmbientIntensity = 1.05f;
+        public float ReflectionIntensity = 0.75f;
 
         private Camera _camera;
         private bool _on;
@@ -87,14 +87,14 @@ namespace CaseFileOmission.Playtest
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.ACES);
             var color = profile.Add<ColorAdjustments>(true);
-            color.postExposure.Override(0.35f);
-            color.contrast.Override(10f);
+            color.postExposure.Override(0.45f);
+            color.contrast.Override(6f);
             color.saturation.Override(-8f);
             color.colorFilter.Override(new Color(0.93f, 0.95f, 1f)); // 살짝 남색빛
             var smh = profile.Add<ShadowsMidtonesHighlights>(true);
             smh.shadows.Override(new Vector4(0.82f, 0.88f, 1.15f, 0f)); // 어두운 배경을 남색 쪽으로
             var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.Override(0.22f);
+            vignette.intensity.Override(0.12f);
             vignette.smoothness.Override(0.5f);
             var bloom = profile.Add<Bloom>(true);
             bloom.intensity.Override(0.3f);
@@ -125,14 +125,15 @@ namespace CaseFileOmission.Playtest
             var deskR = Find(room, "MainScreen_Desk");
             if (deskR != null) deskTop = new Vector3(deskR.bounds.center.x, deskR.bounds.max.y, deskR.bounds.center.z);
 
-            AddPoint(root, "TopSoft", deskTop + Vector3.up * 1.5f, new Color(1f, 0.94f, 0.85f), 2.4f, 6f);
+            AddPoint(root, "TopSoft", deskTop + Vector3.up * 1.5f, new Color(1f, 0.94f, 0.85f), 2.8f, 6.8f);
 
             var window = Find(room, "Wall_Back_Window");
             if (window != null)
             {
                 var w = window.bounds.center;
                 var inward = deskTop - w; inward.y = 0; inward.Normalize();
-                AddSpot(root, "WindowLight", w + inward * 0.8f + Vector3.up * 0.3f, deskTop, new Color(0.7f, 0.8f, 1f), 8f, 10f, 100f, LightShadows.None); // 창 벽이 막혀 있어 그림자 없이
+                // 창틀 바로 안쪽에서 책상 쪽으로 부드럽게 뻗는 차가운 자연광. 넓은 내부 각도로 스포트라이트 경계가 두드러지지 않게 한다.
+                AddSpot(root, "WindowLight", w + inward * 0.8f + Vector3.up * 0.3f, deskTop, new Color(0.82f, 0.88f, 1f), 9f, 12f, 82f, LightShadows.None, 0.72f);
             }
 
             var lamp = Find(room, "DeskLamp");
@@ -144,7 +145,7 @@ namespace CaseFileOmission.Playtest
             }
 
             if (cameraPos.HasValue)
-                AddPoint(root, "FrontFill", deskTop + Vector3.up * 0.6f + (cameraPos.Value - deskTop).normalized * 0.8f, new Color(1f, 0.92f, 0.82f), 1.0f, 4f);
+                AddPoint(root, "FrontFill", deskTop + Vector3.up * 0.6f + (cameraPos.Value - deskTop).normalized * 0.8f, new Color(1f, 0.92f, 0.82f), 1.35f, 5.2f);
             return root;
         }
 
@@ -155,7 +156,7 @@ namespace CaseFileOmission.Playtest
             return t != null ? t.GetComponentInChildren<Renderer>() : null;
         }
 
-        private static void AddSpot(Transform root, string name, Vector3 pos, Vector3 target, Color color, float intensity, float range, float angle, LightShadows shadows = LightShadows.Soft)
+        private static void AddSpot(Transform root, string name, Vector3 pos, Vector3 target, Color color, float intensity, float range, float angle, LightShadows shadows = LightShadows.Soft, float innerSpotAngleFactor = 0.45f)
         {
             var go = new GameObject(name);
             go.transform.SetParent(root, true);
@@ -166,7 +167,7 @@ namespace CaseFileOmission.Playtest
             l.intensity = intensity;
             l.range = range;
             l.spotAngle = angle;
-            l.innerSpotAngle = angle * 0.45f;
+            l.innerSpotAngle = angle * innerSpotAngleFactor;
             l.shadows = shadows;
         }
 
