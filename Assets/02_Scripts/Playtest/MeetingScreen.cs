@@ -77,9 +77,14 @@ namespace CaseFileOmission.Playtest
             // 자료 카드를 종이 위에 펼쳐 놓고 눌러서 고른다(고른 카드는 붉은 테두리).
             var grid = Ui.Rect(content, "Cards");
             var g = grid.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(190, 303);
-            g.spacing = new Vector2(22, 24);
-            g.padding = new RectOffset(16, 16, 16, 16);
+            // 카드 자체를 읽을 수 있게 크게 표시하되, 한 줄에는 3장만 배치한다.
+            g.cellSize = new Vector2(292, 466);
+            g.spacing = new Vector2(18, 22);
+            g.padding = new RectOffset(12, 12, 12, 12);
+            g.startAxis = GridLayoutGroup.Axis.Horizontal;
+            g.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            g.constraintCount = 3;
             g.childAlignment = TextAnchor.UpperCenter;
             foreach (var id in held)
             {
@@ -88,7 +93,7 @@ namespace CaseFileOmission.Playtest
                 {
                     if (!_chosen.Remove(cid)) _chosen.Add(cid);
                     Rebuild();
-                }, 190f / 150f);
+                }, 292f / 150f);
             }
 
             var bottom = Ui.Anchor(Ui.Rect(paper, "Bottom"), 0.08f, 0.05f, 0.92f, 0.12f);
@@ -391,13 +396,20 @@ namespace CaseFileOmission.Playtest
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
                 fit.aspectRatio = (float)tex.width / tex.height;
             }
-            var body = Ui.Label(card, Shorten(PlaytestTexts.MaterialBody(s, clueId), (int)(48 * Mathf.Min(textScale, 1.5f))), 11, new Color(0.15f, 0.11f, 0.08f), TextAnchor.MiddleCenter);
-            Ui.Anchor(body.rectTransform, 0.13f, 0.21f, 0.87f, 0.39f);
-            body.enableAutoSizing = true; body.fontSizeMin = 8; body.fontSizeMax = 12 * textScale;
+            var body = Ui.Label(card, Shorten(PlaytestTexts.MaterialBody(s, clueId), (int)(48 * Mathf.Min(textScale, 1.5f))), 14, new Color(0.10f, 0.075f, 0.055f), TextAnchor.MiddleCenter);
+            Ui.Anchor(body.rectTransform, 0.11f, 0.205f, 0.89f, 0.395f);
+            body.fontStyle = TMPro.FontStyles.Bold;
+            body.enableAutoSizing = true;
+            body.fontSizeMin = 11;
+            body.fontSizeMax = 18 * Mathf.Min(textScale, 1.5f);
             body.overflowMode = TMPro.TextOverflowModes.Truncate;
-            var title = Ui.Label(card, PlaytestTexts.MaterialTitle(s, clueId), 13, new Color(0.12f, 0.08f, 0.05f), TextAnchor.MiddleCenter);
-            Ui.Anchor(title.rectTransform, 0.14f, 0.08f, 0.86f, 0.17f);
-            title.enableAutoSizing = true; title.fontSizeMin = 8; title.fontSizeMax = 14 * textScale;
+            var title = Ui.Label(card, PlaytestTexts.MaterialTitle(s, clueId), 17, new Color(0.075f, 0.045f, 0.03f), TextAnchor.MiddleCenter);
+            // 카드 아래쪽 이름 띠의 중심에 맞추고 좌우 여백을 늘려 테두리와 겹치지 않게 한다.
+            Ui.Anchor(title.rectTransform, 0.10f, 0.065f, 0.90f, 0.145f);
+            title.fontStyle = TMPro.FontStyles.Bold;
+            title.enableAutoSizing = true;
+            title.fontSizeMin = 12;
+            title.fontSizeMax = 20 * Mathf.Min(textScale, 1.45f);
             title.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             title.overflowMode = TMPro.TextOverflowModes.Ellipsis;
 
@@ -412,6 +424,29 @@ namespace CaseFileOmission.Playtest
                     e.GetComponent<Image>().raycastTarget = false;
                 }
             }
+        }
+
+        /// <summary>임시 자동 플레이가 카드를 제시한 뒤 테이블과 손패 UI를 갱신한다.</summary>
+        public void RecordAutomatedCard(string clueId)
+        {
+            if (S.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null) return;
+            if (!string.IsNullOrEmpty(clueId))
+                _tableCards.Add((clueId, false));
+            _selectedCard = null;
+            _flipped.Remove(clueId);
+            _g.CloseDialogueForAutoPlay();
+            Rebuild();
+        }
+
+        /// <summary>자동 플레이가 NPC·경찰 차례를 끝낸 뒤 같은 회의의 다음 행동 선택지를 보인다.</summary>
+        public void FinishAutomatedTurn()
+        {
+            if (S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver) return;
+            _g.CloseDialogueForAutoPlay();
+            Rebuild();
+            var pages = TurnStatements();
+            if (pages.Count == 0) pages.Add(("회의", "다른 참가자들이 차례를 마쳤다."));
+            _g.ShowDialogue(pages, RoundChoices());
         }
 
         /// <summary>드래그로 고른 조작대로 카드를 낸다. 거짓 진술 여부는 따로 고르지 않는다(뒤집기 = 왜곡).</summary>
