@@ -325,9 +325,6 @@ namespace CaseFileOmission.Playtest
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
 
-            // 플레이테스트 시작 시 출입구 폭을 막는 가구와 대응 충돌체를 인스턴스에서만 제거한다.
-            RemoveEntryBlockingFurniture(room.RoomId, inst.transform);
-
             Transform floor = null;
             var shell = inst.transform.Find("Shell");
             if (shell != null)
@@ -342,32 +339,6 @@ namespace CaseFileOmission.Playtest
                     if (t.name == "Floor" || t.name == "Ceiling" || t.name.StartsWith("Wall_")) t.gameObject.SetActive(false);
 
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
-        }
-
-        /// <summary>
-        /// 문 개구부를 직접 막는 가구를 플레이테스트용 프리팹 인스턴스에서만 제거한다.
-        /// 원본 Rooms 프리팹은 수정하지 않으며, 보드가 다시 생성될 때도 같은 규칙을 적용한다.
-        /// </summary>
-        private static void RemoveEntryBlockingFurniture(string roomId, Transform roomRoot)
-        {
-            string[] names = roomId switch
-            {
-                HouseLayoutFactory.Dining => new[] { "Sideboard", "Col_Sideboard" },
-                HouseLayoutFactory.PantryUtility => new[] { "PantryShelf_02_SetC", "Col_PantryShelf_02_SetC" },
-                HouseLayoutFactory.Bedroom => new[] { "PantryShelf_01", "Col_PantryShelf_01" },
-                HouseLayoutFactory.Study => new[] { "Bookcase_Narrow", "Col_Bookcase_Narrow" },
-                _ => Array.Empty<string>()
-            };
-
-            if (names.Length == 0 || roomRoot == null) return;
-            var targets = new HashSet<string>(names);
-            var remove = roomRoot.GetComponentsInChildren<Transform>(true)
-                .Where(t => t != roomRoot && targets.Contains(t.name))
-                .ToArray();
-
-            foreach (var target in remove)
-                if (target != null)
-                    Destroy(target.gameObject);
         }
 
         /// <summary>메시 크기 × 크기 배율(꺼진 오브젝트·프리팹 원본에서도 쓸 수 있게 렌더러 경계 대신).</summary>
