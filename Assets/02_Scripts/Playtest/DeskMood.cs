@@ -12,6 +12,8 @@ namespace CaseFileOmission.Playtest
     /// </summary>
     public sealed class DeskMood : MonoBehaviour
     {
+        private const string DeskOnlyLayerName = "DeskOnly";
+
         [Header("씬 오브젝트(비우면 실행 중 기본값으로 만든다)")]
         public Volume Volume;
         public Transform Lights;
@@ -42,6 +44,10 @@ namespace CaseFileOmission.Playtest
             _sun = RenderSettings.sun;
             if (Volume == null) Volume = CreateVolume(transform, CreateProfile());
             if (Lights == null && desk != null) Lights = CreateLights(desk.transform, desk.RoomRoot, desk.CameraPose != null ? desk.CameraPose.position : (Vector3?)null);
+
+            // 책상과 책상 전용 조명을 별도 레이어로 분리한다.
+            // 씬 루트에 놓인 Directional Light도 DeskOnly 레이어만 비추게 해 게임보드와 조명을 분리한다.
+            IsolateDeskLighting(desk);
 
             // Room_MainMenu 프리팹 자체에 들어 있는 조명도 책상 전용이다.
             // DeskMoodLights만 끄면 프리팹의 포인트/스포트 라이트가 현장 보드를 계속 비추게 된다.
@@ -94,6 +100,51 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < _roomLights.Length; i++)
                 if (_roomLights[i] != null)
                     _roomLights[i].enabled = on && i < _roomLightWasEnabled.Length && _roomLightWasEnabled[i];
+        }
+
+        /// <summary>
+        /// 책상 오브젝트와 책상 조명을 DeskOnly 레이어에 격리한다.
+        /// 씬 루트에 있는 방향광도 DeskOnly만 비추도록 제한해 같은 씬의 게임보드에는 영향을 주지 않는다.
+        /// </summary>
+        private void IsolateDeskLighting(DeskView desk)
+        {
+            if (desk == null) return;
+
+            int deskLayer = LayerMask.NameToLayer(DeskOnlyLayerName);
+            if (deskLayer < 0)
+            {
+                Debug.LogError($"'{DeskOnlyLayerName}' 레이어가 없습니다. ProjectSettings/TagManager에서 레이어를 확인하세요.");
+                return;
+            }
+
+            int deskMask = 1 << deskLayer;
+            SetLayerRecursively(desk.transform, deskLayer);
+            if (Lights != null) SetLayerRecursively(Lights, deskLayer);
+
+            // 책상 아래의 포인트/스포트 조명은 책상 레이어만 비추게 한다.
+            foreach (var light in desk.GetComponentsInChildren<Light>(true))
+                if (light != null) light.cullingMask = deskMask;
+
+            if (Lights != null)
+                foreach (var light in Lights.GetComponentsInChildren<Light>(true))
+                    if (light != null) light.cullingMask = deskMask;
+
+            // P0_Playtest 씬의 별도 루트 방향광은 DeskView 자식이 아니어서 기존 비활성화 처리에서 빠져 있었다.
+            // 씬 루트 방향광을 책상 전용으로 제한한다. 방 프리팹 안의 게임보드 조명은 건드리지 않는다.
+            foreach (var light in FindObjectsOfType<Light>(true))
+            {
+                if (light == null || light.type != LightType.Directional) continue;
+                if (light.gameObject.scene != gameObject.scene || light.transform.parent != null) continue;
+                light.cullingMask = deskMask;
+            }
+        }
+
+        private static void SetLayerRecursively(Transform root, int layer)
+        {
+            if (root == null) return;
+            root.gameObject.layer = layer;
+            foreach (Transform child in root)
+                SetLayerRecursively(child, layer);
         }
 
         // ───────── 기본값으로 만들기(실행 중 대체용, 씬 배치 메뉴도 같은 값을 쓴다) ─────────
