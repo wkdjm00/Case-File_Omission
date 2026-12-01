@@ -49,8 +49,13 @@ namespace CaseFileOmission.Playtest
             // 프리팹에 들어 있는 테스트용 진행기·클릭 처리는 끈다(게임 흐름이 대신 맡는다).
             foreach (var demo in telephone.GetComponentsInChildren<PhoneCallDemo>()) demo.enabled = false;
             foreach (var interaction in telephone.GetComponentsInChildren<TelephoneInteraction>()) interaction.enabled = false;
-            if (_handset != null) _handset.PickedUp += OnPickedUp;
-            if (_handset != null) _handset.HungUp += OnHungUp;
+            if (_handset != null)
+            {
+                // 수화기 테스트용 E 입력으로 통화 선택을 건너뛰거나 통화가 닫히지 않게 한다.
+                _handset.SetTestKeyEnabled(false);
+                _handset.PickedUp += OnPickedUp;
+                _handset.HungUp += OnHungUp;
+            }
         }
 
         private void OnDestroy()
