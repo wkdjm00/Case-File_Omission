@@ -444,7 +444,7 @@ namespace CaseFileOmission.Playtest
             foreach (var group in sharedGroups)
             {
                 string speaker;
-                if (uniqueGroups.Count > 0)
+                if (sharedGroups.Count == 1 && uniqueGroups.Count > 0)
                     speaker = "나머지 모두";
                 else if (sharedGroups.Count == 1 && group.Speakers.Count == reactions.Count)
                     speaker = "모두";
@@ -595,7 +595,7 @@ namespace CaseFileOmission.Playtest
             foreach (var group in sharedGroups)
             {
                 string speaker;
-                if (uniqueGroups.Count > 0)
+                if (sharedGroups.Count == 1 && uniqueGroups.Count > 0)
                     speaker = "나머지 모두";
                 else if (sharedGroups.Count == 1 && group.Speakers.Count == statements.Count)
                     speaker = "모두";
