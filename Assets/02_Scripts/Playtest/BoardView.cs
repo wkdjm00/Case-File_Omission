@@ -1167,6 +1167,29 @@ namespace CaseFileOmission.Playtest
             // 사건 현장 붉은 원판은 모델링하지 않은 표시라 두지 않는다(사용자 지정 2026-12-01).
         }
 
+        private static Font _worldTextFont;
+        private static Material _worldTextMaterial;
+
+        private Material WorldTextMaterial()
+        {
+            if (LabelFont == null) return null;
+            if (_worldTextMaterial != null && _worldTextFont == LabelFont) return _worldTextMaterial;
+
+            var shader = Shader.Find("CaseFileOmission/WorldTextDepth");
+            if (shader == null) return LabelFont.material;
+
+            _worldTextFont = LabelFont;
+            _worldTextMaterial = new Material(LabelFont.material);
+            _worldTextMaterial.shader = shader;
+            _worldTextMaterial.mainTexture = LabelFont.material.mainTexture;
+            if (_worldTextMaterial.HasProperty("_MainTex"))
+                _worldTextMaterial.SetTexture("_MainTex", LabelFont.material.mainTexture);
+            if (_worldTextMaterial.HasProperty("_Color"))
+                _worldTextMaterial.SetColor("_Color", Color.white);
+            _worldTextMaterial.renderQueue = 3000;
+            return _worldTextMaterial;
+        }
+
         public TextMesh MakeLabel(Transform parent, string text, float size, Color color)
         {
             var go = new GameObject("Label");
@@ -1179,7 +1202,12 @@ namespace CaseFileOmission.Playtest
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
             tm.color = color;
-            if (LabelFont != null) go.GetComponent<MeshRenderer>().material = LabelFont.material;
+
+            // 기본 GUI/Text 셰이더는 UI처럼 깊이 검사를 무시할 수 있어 벽 뒤의 단서 글자도 보일 수 있다.
+            // 월드용 셰이더는 ZTest LEqual을 사용해 벽·가구가 앞에 있으면 글자가 가려진다.
+            var renderer = go.GetComponent<MeshRenderer>();
+            var material = WorldTextMaterial();
+            if (renderer != null && material != null) renderer.sharedMaterial = material;
             return tm;
         }
 
