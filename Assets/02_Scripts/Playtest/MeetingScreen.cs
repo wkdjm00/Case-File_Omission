@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Core;
@@ -36,6 +37,7 @@ namespace CaseFileOmission.Playtest
             _selectedCard = null;
             _message = "";
             Rebuild();
+            ShowNextOpenQuestionDialogue();
         }
 
         private void Rebuild()
@@ -111,7 +113,7 @@ namespace CaseFileOmission.Playtest
             var s = S;
             var flow = s.MeetingFlow;
             // 회의 공간(3D 무대)을 뒤에 깔고, UI는 가장자리에만 반투명하게 얹어 가운데 원형 공간이 보이게 한다.
-            if (_tableFlow != flow) { _tableFlow = flow; _tableCards.Clear(); _focusJudge = null; }
+            if (_tableFlow != flow) { _tableFlow = flow; _tableCards.Clear(); }
             SyncStage();
             var body = Ui.Stretch(Ui.Rect(_g.WindowLayer, "MeetingOverlay"), 12, 12, 12, 12);
             var panel = new Color(0.03f, 0.03f, 0.035f, 0.72f);
@@ -119,11 +121,12 @@ namespace CaseFileOmission.Playtest
             // 위: 참가자·차례
             var top = Ui.Anchor(Ui.Panel(body, "Participants", panel), 0.2f, 0.93f, 0.8f, 1);
             Ui.Horizontal(top, 10, 8);
+            var questionerIds = new HashSet<string>(UniqueOpenQuestionRepresentatives(includeDeferred: true).Select(q => q.JudgeId), StringComparer.Ordinal);
             foreach (var id in flow.ParticipantIds)
             {
                 bool turn = id == flow.CurrentTurnId;
-                // 09: 의문을 제기한 참가자는 ?를 독립적으로 표시한다(해결·포기되면 사라진다).
-                bool questioning = s.MeetingResolver.Questions.Any(q => !q.IsClosed && q.JudgeId == id);
+                // 같은 자료에 대한 중복 의문은 대표 한 사람에게만 ?를 표시한다.
+                bool questioning = questionerIds.Contains(id);
                 string name = (id == s.PlayerId ? "나" : PoliceRoster.AllPoliceIds.Contains(id) ? PlaytestTexts.PoliceName(id) + "(담당)" : PlaytestTexts.TempName(s, id))
                               + (questioning ? "  ?" : "");
                 var p = Ui.Panel(top, "P", turn ? new Color(0.45f, 0.12f, 0.1f, 0.85f) : new Color(0, 0, 0, 0));
@@ -144,8 +147,6 @@ namespace CaseFileOmission.Playtest
 
         private MeetingFlow _tableFlow;
         private readonly List<(string clueId, bool distorted)> _tableCards = new List<(string, bool)>();
-        private string _focusJudge;
-
         /// <summary>3D 회의 무대: 참가자 자리, 머리 위 !/? 아이콘, 가운데 제시 카드를 지금 상태로 맞춘다.</summary>
         private void SyncStage()
         {
@@ -154,14 +155,13 @@ namespace CaseFileOmission.Playtest
             if (stage == null) return;
             stage.Show(s, _g.Board);
             var art = _g.Art ?? new FieldArt();
-            var open = s.MeetingResolver.Questions.Where(q => !q.IsClosed).ToList();
-            if (_focusJudge != null && open.All(q => q.JudgeId != _focusJudge)) _focusJudge = null;
+            var questionerIds = new HashSet<string>(UniqueOpenQuestionRepresentatives(includeDeferred: true).Select(q => q.JudgeId), StringComparer.Ordinal);
             foreach (var id in s.MeetingFlow.ParticipantIds)
             {
-                bool questioning = open.Any(q => q.JudgeId == id);
+                bool questioning = questionerIds.Contains(id);
                 var icon = questioning ? art.StatusQuestion
                     : id == s.MeetingFlow.CurrentTurnId && id != s.PlayerId ? art.StatusExclaim : null;
-                stage.SetStatus(id, icon, art.StatusBubble, questioning && id == _focusJudge);
+                stage.SetStatus(id, icon, art.StatusBubble, questioning);
             }
             stage.SetTableCards(_tableCards.Select(c =>
             {
@@ -179,30 +179,22 @@ namespace CaseFileOmission.Playtest
             if (r != null)
             {
                 Ui.Line(content, "지난 제시에 대한 반응", 20);
+                bool questionShown = false;
                 foreach (var j in r.Judgements.Where(j => j.Participated))
+                {
+                    if (j.RaisesQuestion && !j.LieDetected)
+                    {
+                        if (questionShown) continue;
+                        questionShown = true;
+                    }
                     Ui.Line(content, $"· {JudgeName(j.JudgeId)}: {(j.Accepts ? "받아들임" : "받아들이지 않음")}{(j.RaisesQuestion ? " · 의문 제기" : "")}{(j.LieDetected ? " · 거짓을 눈치챔" : "")}", 18);
+                }
             }
 
-            var resolver = s.MeetingResolver;
-            var pendingCarried = resolver.PendingCarriedOverQuestions;
-            var open = resolver.Questions.Where(q => !q.IsClosed).ToList();
-            Ui.Line(content, open.Count > 0 ? "열린 의문" : "열린 의문 없음", 20);
-            if (pendingCarried.Count > 0) Ui.Line(content, "이전 회의에서 넘어온 의문을 먼저 처리해야 카드를 낼 수 있습니다.", 17, new Color(1f, 0.6f, 0.5f));
-            foreach (var q in open)
-            {
-                string qid = q.QuestionId;
-                bool support = HasSupport(q.ClueId);
-                // 의문 제기자를 눌러 지금 처리할 대상으로 고른다(무대에서 그 사람의 ?가 커진다).
-                string judge = q.JudgeId;
-                Ui.Button(content, $"? {JudgeName(q.JudgeId)} ({StateName(q.State)}, 추가 검증 {q.AdditionalVerificationsUsed}/{MeetingCardResolver.MaxAdditionalVerifications})",
-                    () => { _focusJudge = judge; Rebuild(); }, true, 34, judge == _focusJudge ? Ui.AccentColor : (Color?)null, 16);
-                Ui.Line(content, QuestionText(q.ClueId), 17);
-                var row = Ui.Row(content, 36);
-                Ui.Button(row, support ? "근거로 대응" : "대응(근거 없음)", () => Do(s.RespondToQuestion(qid, support)), true, 36, null, 15);
-                Ui.Button(row, "포기", () => Do(s.GiveUpQuestion(qid)), true, 36, null, 15);
-                Ui.Button(row, "추가 검증", () => Do(s.VerifyQuestion(qid, support)), q.AdditionalVerificationsUsed < MeetingCardResolver.MaxAdditionalVerifications, 36, null, 15);
-                Ui.Button(row, "보류", () => Do(s.DeferQuestion(qid)), q.State != CardQuestionState.Deferred, 36, null, 15);
-            }
+            var questions = UniqueOpenQuestionRepresentatives(includeDeferred: true);
+            Ui.Line(content, questions.Count > 0 ? $"미처리 의문 {questions.Count}건" : "미처리 의문 없음", 20);
+            if (questions.Any(q => q.State == CardQuestionState.Deferred))
+                Ui.Line(content, "보류한 의문은 다음 회의에서 다시 처리할 수 있다.", 17, new Color(1f, 0.6f, 0.5f));
         }
 
         private void BuildHand(RectTransform hand)
@@ -395,13 +387,28 @@ namespace CaseFileOmission.Playtest
                 _flipped.Remove(card);
             }
             Do(result);
-            if (result.Success && S.State.CurrentPhase == GamePhase.Meeting) _g.ShowDialogue(ReactionLines(card));
+            if (result.Success && S.State.CurrentPhase == GamePhase.Meeting)
+            {
+                var pages = ReactionLines(card);
+                var question = UniqueOpenQuestionRepresentatives(includeDeferred: false)
+                    .FirstOrDefault(q => q.PresenterId == s.PlayerId && q.ClueId == card);
+                if (question != null)
+                {
+                    pages.Add((JudgeName(question.JudgeId) + "  ?", QuestionText(question.ClueId)));
+                    _g.ShowDialogue(pages, QuestionChoices(question));
+                }
+                else
+                {
+                    _g.ShowDialogue(pages);
+                    ShowNextOpenQuestionDialogue();
+                }
+            }
         }
 
         // ───────── 회의 대사(09 2026-11-17: 발언·주장 !, 의문 ?) ─────────
         // 대사 문장은 원문에 없어 판정 결과·자료 내용에서 만든 TEST_TEMP 문장이다. 판정·상태는 바꾸지 않고 보여 주기만 한다.
 
-        /// <summary>카드 제시 직후 참가자별 반응을 한 사람씩 대사로 보인다. 의문을 제기한 사람은 무엇이 의심스러운지 말한다.</summary>
+        /// <summary>카드 제시 반응을 대사로 보인다. 같은 자료에 대한 의문은 마지막 질문 대화 한 번으로 모은다.</summary>
         private List<(string, string)> ReactionLines(string clueId)
         {
             var s = S;
@@ -410,15 +417,86 @@ namespace CaseFileOmission.Playtest
             if (r == null) return pages;
             foreach (var j in r.Judgements.Where(j => j.Participated))
             {
-                string mark = j.RaisesQuestion || j.LieDetected ? "  ?" : "  !";
+                // 의문은 별도 대화 페이지 하나로 모아 그 페이지 안에 선택지를 붙인다.
+                if (j.RaisesQuestion && !j.LieDetected) continue;
+                string mark = j.LieDetected ? "  ?" : "  !";
                 string line;
                 if (j.LieDetected) line = $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(clueId)}'의 내용을 바꿔 말하고 있지 않습니까?\"";
-                else if (j.RaisesQuestion) line = QuestionText(clueId);
                 else if (j.Accepts) line = $"\"'{Title(clueId)}'라… 그렇다면 납득이 갑니다.\"";
                 else line = $"\"'{Title(clueId)}'만으로는 받아들일 수 없습니다.\"";
                 pages.Add((JudgeName(j.JudgeId) + mark, line));
             }
             return pages;
+        }
+
+        private static string QuestionGroupKey(CardQuestion q) => q.PresenterId + "\u001f" + q.ClueId;
+
+        /// <summary>같은 제시자·같은 자료에 대한 미처리 의문을 한 명의 대표자로 묶는다.</summary>
+        private List<CardQuestion> UniqueOpenQuestionRepresentatives(bool includeDeferred)
+        {
+            if (S.MeetingResolver == null) return new List<CardQuestion>();
+            return S.MeetingResolver.Questions
+                .Where(q => !q.IsClosed && (includeDeferred || q.State == CardQuestionState.Open))
+                .GroupBy(QuestionGroupKey, StringComparer.Ordinal)
+                .Select(group => group.OrderBy(q => q.QuestionId, StringComparer.Ordinal).First())
+                .OrderBy(q => q.QuestionId, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private List<CardQuestion> QuestionGroup(CardQuestion question)
+        {
+            if (question == null || S.MeetingResolver == null) return new List<CardQuestion>();
+            return S.MeetingResolver.Questions
+                .Where(q => !q.IsClosed && q.State == question.State && QuestionGroupKey(q) == QuestionGroupKey(question))
+                .OrderBy(q => q.QuestionId, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private List<(string, Action)> QuestionChoices(CardQuestion question)
+        {
+            var s = S;
+            var group = QuestionGroup(question);
+            bool support = HasSupport(question.ClueId);
+            var choices = new List<(string, Action)>
+            {
+                (support ? "근거로 대응" : "대응(근거 없음)", () => ApplyQuestionGroup(question, id => s.RespondToQuestion(id, support))),
+                ("포기", () => ApplyQuestionGroup(question, id => s.GiveUpQuestion(id)))
+            };
+            if (group.Count > 0 && group.All(q => q.AdditionalVerificationsUsed < MeetingCardResolver.MaxAdditionalVerifications))
+                choices.Add(("추가 검증", () => ApplyQuestionGroup(question, id => s.VerifyQuestion(id, support)));
+            choices.Add(("보류", () => ApplyQuestionGroup(question, id => s.DeferQuestion(id)));
+            return choices;
+        }
+
+        private void ApplyQuestionGroup(CardQuestion question, Func<string, GameActionResult> action)
+        {
+            var group = QuestionGroup(question);
+            if (group.Count == 0)
+            {
+                ShowNextOpenQuestionDialogue();
+                return;
+            }
+
+            GameActionResult lastResult = null;
+            foreach (var q in group)
+            {
+                lastResult = action(q.QuestionId);
+                if (lastResult == null || !lastResult.Success || S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver)
+                    break;
+            }
+
+            if (lastResult != null) Do(lastResult);
+            if (S.State.CurrentPhase == GamePhase.Meeting && !S.IsGameOver) ShowNextOpenQuestionDialogue();
+        }
+
+        private void ShowNextOpenQuestionDialogue()
+        {
+            if (S.State.CurrentPhase != GamePhase.Meeting || S.MeetingResolver == null) return;
+            var question = UniqueOpenQuestionRepresentatives(includeDeferred: false).FirstOrDefault();
+            if (question == null) return;
+            _g.ShowDialogue(
+                new List<(string, string)> { (JudgeName(question.JudgeId) + "  ?", QuestionText(question.ClueId)) },
+                QuestionChoices(question));
         }
 
         /// <summary>의문의 내용: 제시된 자료가 말하는 시각·장소를 짚어 그 근거를 묻는다.</summary>
@@ -527,11 +605,5 @@ namespace CaseFileOmission.Playtest
             _ => o.ToString()
         };
 
-        private static string StateName(CardQuestionState st) => st switch
-        {
-            CardQuestionState.Open => "열림",
-            CardQuestionState.Deferred => "보류",
-            _ => st.ToString()
-        };
     }
 }
