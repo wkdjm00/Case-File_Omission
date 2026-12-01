@@ -99,6 +99,10 @@ namespace CaseFileOmission.UI
         private float _idleTimer;
         private bool _choosing;
         private int _lineStartFrame;
+        private int _choicesShownFrame = -1;
+
+        /// <summary>통화 중 선택지를 눌러야 다음 단계로 진행할 수 있는 상태인지.</summary>
+        public bool IsWaitingForChoice => _choosing;
 
         public bool IsShowingLine => _typing != null;
 
@@ -149,13 +153,15 @@ namespace CaseFileOmission.UI
             _playerText.gameObject.SetActive(false);
             ClearChoices();
             _choosing = true;
+            _choicesShownFrame = Time.frameCount;
             if (!string.IsNullOrEmpty(prompt)) _choiceButtons.Add(CreatePromptRow(prompt));
             for (int i = 0; i < choices.Count; i++)
             {
                 int index = i;
                 _choiceButtons.Add(CreateChoiceButton(choices[i], () =>
                 {
-                    if (!_choosing) return;
+                    // 직전 대사를 넘긴 클릭이 같은 프레임에 선택지로 전파되는 것을 막는다.
+                    if (!_choosing || Time.frameCount <= _choicesShownFrame) return;
                     _choosing = false;
                     ClearChoices();
                     onChosen?.Invoke(index);
@@ -190,6 +196,15 @@ namespace CaseFileOmission.UI
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
+            // 선택지를 기다리는 동안 화면의 다른 곳을 클릭해도 통화 단계는 진행하지 않는다.
+            if (_choosing)
+            {
+                _wave.Update(dt);
+                UpdateWaveBars();
+                UpdateCallerPosition();
+                return;
+            }
+
             if (_typing != null)
             {
                 int before = _typing.VisibleCount;
