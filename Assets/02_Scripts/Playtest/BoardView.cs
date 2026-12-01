@@ -86,9 +86,9 @@ namespace CaseFileOmission.Playtest
     }
 
     /// <summary>
-    /// 3D 사건 현장 게임판(09 TEMP_LAYOUT_V1). 8개 방의 바닥·벽(공유 벽은 한 번만)·문 개구부·계단·소품·조사 지점을 만들고,
-    /// 게임 상태의 인물 위치를 말로 보여 준다. 좌표·크기·외형은 TempLayoutV1/배치 데이터에서만 읽어 교체할 수 있게 한다.
-    /// 벽은 판을 내려다보기 쉽게 낮게(시각 높이) 그리며, 공간 데이터상의 방 높이는 TempLayoutV1.RoomHeight(3 m)다.
+    /// 3D 사건 현장 게임판. 방의 가구·소품 배치는 Rooms 폴더의 프리팹이 직접 정의한다.
+    /// 방 사이 배치는 고정 좌표를 사용하고, 실행 중 방 안 오브젝트의 위치나 크기를 다시 변형하지 않는다.
+    /// 게임 상태의 인물 위치는 말로 표시한다.
     /// </summary>
     public sealed class BoardView : MonoBehaviour
     {
@@ -200,15 +200,15 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 의뢰가 바뀌면 그 의뢰의 무작위 배치(의뢰 ID 시드)로 집을 다시 짓는다(사용자 지정 2026-12-01).
-        /// 같은 의뢰는 같은 배치라 저장·불러오기 뒤에도 같은 집이 나온다. 말은 새 자리로 다시 놓는다.
+        /// 방 사이 배치는 고정 좌표를 사용한다. 방 안의 오브젝트 배치는 Rooms 폴더의 프리팹에서 직접 편집한다.
+        /// 계약이 바뀌어도 방 배치 데이터는 다시 무작위 생성하지 않는다.
         /// </summary>
         private void EnsureLayoutFor(GameSession s)
         {
             string cid = s.CurrentContract?.ContractId ?? s.LastContract?.ContractId;
             if (cid == null || cid == _layoutContractId) return;
             _layoutContractId = cid;
-            TempLayoutV1.Use(RandomHouseLayout.Generate(GameSession.StableSeed("house:" + cid)));
+            TempLayoutV1.ResetToV1();
             if (_house != null) Destroy(_house.gameObject);
             _floors.Clear();
             _floorColors.Clear();
@@ -229,12 +229,11 @@ namespace CaseFileOmission.Playtest
             floor.transform.SetParent(parent, false);
             floor.transform.position = new Vector3(passage.CenterX, -0.05f, passage.CenterZ);
 
-            // 통로 좌표는 벽 두께만큼 방 끝에서 떨어져 계산된다. 그 값 그대로 바닥을 만들면
-            // 출입구마다 벽 두께(양쪽 약 0.2 m)만큼 바닥이 끊기므로, 시각 바닥만 벽 두께를 덮어 방 바닥과 겹친다.
+            // 방 바닥은 네 변을 벽 중심선까지 연장한다. 통로도 같은 기준을 사용해
+            // 출입구와 벽 아래에 얇은 틈이 남지 않도록 정확히 맞춘다.
             float wallThickness = TempLayoutV1.WallThickness;
-            bool runsAlongX = passage.Width >= passage.Depth;
-            float visualWidth = passage.Width + (runsAlongX ? wallThickness * 2f + 0.04f : 0f);
-            float visualDepth = passage.Depth + (runsAlongX ? 0f : wallThickness * 2f + 0.04f);
+            float visualWidth = passage.Width + wallThickness;
+            float visualDepth = passage.Depth + wallThickness;
             floor.transform.localScale = new Vector3(visualWidth, 0.1f, visualDepth);
             Destroy(floor.GetComponent<Collider>());
             var renderer = floor.GetComponent<Renderer>();
@@ -244,9 +243,13 @@ namespace CaseFileOmission.Playtest
             if (src != null && src.GetComponent<Renderer>() != null)
             {
                 var size = MeshSize(src);
+                var shell = hall.Prefab.transform.Find("Shell");
+                var shellScale = shell != null ? shell.lossyScale : Vector3.one;
+                float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
+                float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
                 var mat = new Material(src.GetComponent<Renderer>().sharedMaterial);
                 var tiling = mat.mainTextureScale;
-                mat.mainTextureScale = new Vector2(tiling.x * visualWidth / Mathf.Max(0.1f, size.x), tiling.y * visualDepth / Mathf.Max(0.1f, size.z));
+                mat.mainTextureScale = new Vector2(tiling.x * visualWidth / Mathf.Max(0.1f, sourceWidth), tiling.y * visualDepth / Mathf.Max(0.1f, sourceDepth));
                 renderer.material = mat;
             }
         }
@@ -260,7 +263,10 @@ namespace CaseFileOmission.Playtest
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "Floor";
             floor.transform.SetParent(root, false);
-            floor.transform.localScale = new Vector3(room.Width, 0.1f, room.Depth);
+            // 바닥 네 변을 벽 두께의 절반만큼 연장한다. 인접한 방 바닥은 벽 중심선에서 만나므로
+            // 문 개구부 아래까지 하나의 연속된 바닥처럼 이어진다.
+            float floorExpand = TempLayoutV1.WallThickness;
+            floor.transform.localScale = new Vector3(room.Width + floorExpand, 0.1f, room.Depth + floorExpand);
             floor.transform.localPosition = new Vector3(0, -0.05f, 0);
             floor.AddComponent<RoomFloorMarker>().RoomId = room.RoomId;
             var renderer = floor.GetComponent<Renderer>();
@@ -278,9 +284,13 @@ namespace CaseFileOmission.Playtest
                 // 프리팹 바닥 재질을 판 바닥(방 전체 크기)에 옮기고, 무늬 크기가 프리팹과 같게 반복 횟수를 늘린다.
                 var src = prefabFloor.GetComponent<Renderer>();
                 var size = MeshSize(prefabFloor);
+                var shell = prefabFloor.parent;
+                var shellScale = shell != null ? shell.lossyScale : Vector3.one;
+                float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
+                float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
                 var mat = new Material(src.sharedMaterial);
                 var tiling = mat.mainTextureScale;
-                mat.mainTextureScale = new Vector2(tiling.x * room.Width / Mathf.Max(0.1f, size.x), tiling.y * room.Depth / Mathf.Max(0.1f, size.z));
+                mat.mainTextureScale = new Vector2(tiling.x * room.Width / Mathf.Max(0.1f, sourceWidth), tiling.y * room.Depth / Mathf.Max(0.1f, sourceDepth));
                 renderer.material = mat;
                 color = mat.color;
             }
@@ -298,8 +308,9 @@ namespace CaseFileOmission.Playtest
         private bool HasRoomPrefab(string roomId) => RoomPrefabs.Exists(r => r != null && r.RoomId == roomId && r.Prefab != null);
 
         /// <summary>
-        /// 방 배치 프리팹을 방 가운데에 놓는다. 판을 내려다보는 카메라를 막지 않게 프리팹의 벽·천장(외형과 충돌체)은 끄고,
-        /// 바닥은 판 바닥이 대신한다(재질만 옮김). 가구 충돌체는 남겨 플레이어가 가구를 지나가지 못하게 한다. 반환값은 프리팹 바닥(없으면 null).
+        /// Rooms 폴더의 방 프리팹을 방 가운데에 둔다.
+        /// 프리팹 자체에 보드 크기·가구 위치·가구 크기를 저장하므로 실행 중에는 가구를 재배치하거나 축소하지 않는다.
+        /// 카메라를 가리는 Shell 외형은 보드의 낮은 벽·연속 바닥으로 대체하지만 프리팹 재질은 그대로 참조한다.
         /// </summary>
         private Transform PlaceRoomPrefab(Transform roomRoot, RoomRect room)
         {
@@ -312,33 +323,17 @@ namespace CaseFileOmission.Playtest
 
             Transform floor = null;
             var shell = inst.transform.Find("Shell");
-            var floorSize = new Vector2(room.Width, room.Depth);
             if (shell != null)
                 foreach (Transform t in shell)
                 {
-                    if (t.name == "Floor")
-                    {
-                        floor = t;
-                        var fs = MeshSize(t);
-                        if (fs.x > 0.1f && fs.z > 0.1f) floorSize = new Vector2(fs.x, fs.z);
-                    }
-                    t.gameObject.SetActive(false); // 바닥·천장·벽 외형
+                    if (t.name == "Floor") floor = t;
+                    t.gameObject.SetActive(false);
                 }
             var colliders = inst.transform.Find("Colliders");
             if (colliders != null)
                 foreach (Transform t in colliders)
                     if (t.name == "Floor" || t.name == "Ceiling" || t.name.StartsWith("Wall_")) t.gameObject.SetActive(false);
 
-            // 사용자 지정 2026-12-01(1안): 가구·소품은 말(1 m = 사람 약 1.7 m) 비율로 줄이고(FurnitureScale),
-            // 놓인 자리는 프리팹 바닥 크기 → 게임판 방 크기로 늘려 방 전체에 퍼지게 한다(벽에 붙은 것은 벽에 붙은 채로).
-            float sx = room.Width / Mathf.Max(0.1f, floorSize.x), sz = room.Depth / Mathf.Max(0.1f, floorSize.y);
-            foreach (Transform top in inst.transform)
-            {
-                if (top == shell) continue;
-                bool group = top.name == "Furniture" || top.name == "Props" || top.name == "Decor" || top.name == "Lights" || top.name == "Colliders";
-                if (group) foreach (Transform item in top) Respread(item, sx, sz);
-                else Respread(top, sx, sz);
-            }
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
         }
 
@@ -350,29 +345,17 @@ namespace CaseFileOmission.Playtest
             return Vector3.Scale(mf.sharedMesh.bounds.size, t.lossyScale);
         }
 
-        [Tooltip("방 배치 프리팹 가구·소품 크기 배율(말 1 m가 사람 1.7 m에 해당하도록 약 0.6)")]
-        public float FurnitureScale = 0.6f;
-
-        private void Respread(Transform item, float sx, float sz)
-        {
-            var p = item.localPosition;
-            item.localPosition = new Vector3(p.x * sx, p.y * FurnitureScale, p.z * sz);
-            item.localScale *= FurnitureScale;
-            var light = item.GetComponent<Light>();
-            if (light != null) light.range *= FurnitureScale;
-        }
-
         /// <summary>방마다 네 변의 벽을 모아 같은 선 위의 벽은 합치고(공유 벽 1회 생성), 문 폭만큼 비운다.</summary>
         private void BuildWalls(Transform parent)
         {
             float t = TempLayoutV1.WallThickness;
             // key: (세로벽이면 'X', 가로벽이면 'Z') + 좌표 + 벽지를 가져올 방(통로는 현관 홀)
-            var lines = new Dictionary<(char, float, string), List<(float from, float to)>>();
+            var lines = new Dictionary<(char axis, float coord), List<(float from, float to, string owner)>>();
             void Add(char axis, float coord, float from, float to, string owner)
             {
-                var key = (axis, Mathf.Round(coord * 100f) / 100f, owner);
-                if (!lines.TryGetValue(key, out var list)) lines[key] = list = new List<(float, float)>();
-                list.Add((from, to));
+                var key = (axis, Mathf.Round(coord * 100f) / 100f);
+                if (!lines.TryGetValue(key, out var list)) lines[key] = list = new List<(float, float, string)>();
+                list.Add((from, to, owner));
             }
 
             foreach (var r in TempLayoutV1.Rooms)
@@ -410,8 +393,9 @@ namespace CaseFileOmission.Playtest
 
             foreach (var pair in lines)
             {
-                var (axis, coord, owner) = pair.Key;
-                var merged = Merge(pair.Value);
+                var (axis, coord) = pair.Key;
+                string owner = pair.Value[0].owner;
+                var merged = Merge(pair.Value.Select(s => (from: s.from, to: s.to)).ToList());
                 foreach (var o in openings)
                 {
                     bool onLine = axis == 'X' ? Mathf.Abs(o.x - coord) <= t * 0.5f + 0.01f
@@ -424,17 +408,18 @@ namespace CaseFileOmission.Playtest
                 // 방 프리팹 벽의 재질(아래 징두리판 1 : 위 벽지 2)을 판의 낮은 벽에 입힌다. 프리팹이 없으면 단색.
                 var (wainscot, wallpaper) = WallMaterials(owner);
                 float lower = WallVisualHeight / 3f;
+                const float floorOverlap = 0.002f;
                 foreach (var (from, to) in merged)
                 {
                     if (to - from < 0.01f) continue;
                     float mid = (from + to) * 0.5f, len = to - from;
                     if (wainscot == null || wallpaper == null)
                     {
-                        WallPiece(wallsRoot, $"Wall_{axis}{coord:0.00}", axis, coord, mid, len, 0, WallVisualHeight, wallMat, 1f);
+                        WallPiece(wallsRoot, $"Wall_{axis}{coord:0.00}", axis, coord, mid, len, -floorOverlap, WallVisualHeight + floorOverlap, wallMat, 1f);
                         continue;
                     }
-                    // 무늬 한 칸 = 징두리판 높이(정사각), 벽지 1×2 칸
-                    WallPiece(wallsRoot, $"Wall_{axis}{coord:0.00}_Wainscot", axis, coord, mid, len, 0, lower, wainscot, len / lower);
+                    // 벽 하단은 바닥 안으로 2 mm 넣어 빛샘을 방지한다.
+                    WallPiece(wallsRoot, $"Wall_{axis}{coord:0.00}_Wainscot", axis, coord, mid, len, -floorOverlap, lower + floorOverlap, wainscot, len / lower);
                     WallPiece(wallsRoot, $"Wall_{axis}{coord:0.00}_Wallpaper", axis, coord, mid, len, lower, WallVisualHeight - lower, wallpaper, len / lower);
                 }
             }
