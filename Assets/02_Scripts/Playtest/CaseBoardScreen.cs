@@ -205,7 +205,8 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
-        private static readonly Vector2 NoteSize = new Vector2(170, 196);
+        // 사건보드 카드 비율은 회의 준비의 카드 선택 UI와 동일하게 유지한다.
+        private static readonly Vector2 NoteSize = new Vector2(135, 215);
 
         /// <summary>압정이 꽂힌 자리(판 가운데 기준): 종이 위쪽 가운데에서 조금 아래, 종이 기울기만큼 돌린다.</summary>
         private static Vector2 PinPosition(CaseBoardItem item, Vector2 boardSize)
@@ -215,20 +216,38 @@ namespace CaseFileOmission.Playtest
             return center + (Vector2)(Quaternion.Euler(0, 0, item.RotationDegrees) * local);
         }
 
-        /// <summary>판에 붙인 종이 한 장: 단서 그림(있으면) + 제목. 고른 종이는 붉은 테두리.</summary>
+        /// <summary>사건보드 카드: 회의 준비에서 고르는 카드와 같은 앞면·그림·내용·제목 배치를 쓴다.</summary>
         private RectTransform PaperNote(RectTransform parent, CaseBoardItem item, FieldArt art)
         {
             var size = _boardArea.rect.size;
             var paperColor = item.BoardDecorationOnly ? new Color(0.92f, 0.90f, 0.82f) : CardColor(item.ItemId);
-            var card = Ui.Panel(parent, "Card_" + item.ItemId, paperColor);
+            var card = Ui.Rect(parent, "Card_" + item.ItemId);
             card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
             card.sizeDelta = NoteSize;
             card.anchoredPosition = new Vector2((item.X - 0.5f) * size.x, (item.Y - 0.5f) * size.y);
             card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
-            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -5);
+
+            Graphic background;
+            if (art.CardSheet != null)
+            {
+                var back = card.gameObject.AddComponent<RawImage>();
+                back.texture = art.CardSheet;
+                back.uvRect = MeetingScreen.CardFrontUv;
+                background = back;
+            }
+            else
+            {
+                var image = card.gameObject.AddComponent<Image>();
+                image.color = paperColor;
+                background = image;
+            }
+            background.raycastTarget = true;
+            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -6);
             bool selected = item.ItemId == _selected || item.ItemId == _linkFrom;
 
             Texture2D tex = null;
+            string titleText = item.BoardDecorationOnly ? "관련 없는 메모지" : ShortTitle(item.ItemId);
+            string bodyText = item.BoardDecorationOnly ? "장식용 메모 — 단서 아님" : PlaytestTexts.MaterialBody(S, item.ItemId);
             if (!item.BoardDecorationOnly)
             {
                 var m = PlaytestTexts.FindMaterial(S, item.ItemId);
@@ -237,8 +256,7 @@ namespace CaseFileOmission.Playtest
             }
             if (tex != null)
             {
-                // 비율 맞춤(FitInParent)은 자기 앵커를 부모 전체로 바꾸므로 그림 칸 상자 안에 한 겹 더 둔다.
-                var window = Ui.Anchor(Ui.Rect(card, "PictureWindow"), 0.08f, 0.30f, 0.92f, 0.86f);
+                var window = Ui.Anchor(Ui.Rect(card, "PictureWindow"), 0.13f, 0.45f, 0.87f, 0.91f);
                 var pic = Ui.Stretch(Ui.Rect(window, "Picture"));
                 var ri = pic.gameObject.AddComponent<RawImage>();
                 ri.texture = tex;
@@ -247,12 +265,22 @@ namespace CaseFileOmission.Playtest
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
                 fit.aspectRatio = (float)tex.width / tex.height;
             }
-            var label = Ui.Label(card, item.BoardDecorationOnly ? "(관련 없는 메모지)" : ShortTitle(item.ItemId), 14, new Color(0.1f, 0.08f, 0.06f), TextAnchor.MiddleCenter);
-            if (tex != null) Ui.Anchor(label.rectTransform, 0.04f, 0.02f, 0.96f, 0.30f);
-            else Ui.Stretch(label.rectTransform, 8, 8, 8, 24);
+
+            if (bodyText.Length > 68) bodyText = bodyText.Substring(0, 65) + "…";
+            var body = Ui.Label(card, bodyText, 11, new Color(0.15f, 0.11f, 0.08f), TextAnchor.MiddleCenter);
+            Ui.Anchor(body.rectTransform, 0.13f, 0.21f, 0.87f, 0.39f);
+            body.enableAutoSizing = true;
+            body.fontSizeMin = 8;
+            body.fontSizeMax = 12;
+            body.overflowMode = TMPro.TextOverflowModes.Truncate;
+
+            var label = Ui.Label(card, titleText, 13, new Color(0.12f, 0.08f, 0.05f), TextAnchor.MiddleCenter);
+            Ui.Anchor(label.rectTransform, 0.14f, 0.08f, 0.86f, 0.17f);
             label.enableAutoSizing = true;
-            label.fontSizeMin = 10;
-            label.fontSizeMax = 15;
+            label.fontSizeMin = 8;
+            label.fontSizeMax = 14;
+            label.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            label.overflowMode = TMPro.TextOverflowModes.Ellipsis;
 
             if (selected)
             {
