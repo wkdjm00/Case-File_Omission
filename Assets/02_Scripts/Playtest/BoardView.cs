@@ -92,8 +92,8 @@ namespace CaseFileOmission.Playtest
     /// </summary>
     public sealed class BoardView : MonoBehaviour
     {
-        /// <summary>벽 높이(시각). 말 1 m가 사람 1.7 m에 해당하므로 1.8 m ≈ 사람 기준 3.1 m 벽. 무작위 배치 현장에서 벽 경계가 분명하게 보이도록 높였다.</summary>
-        public const float WallVisualHeight = 1.8f;
+        /// <summary>벽 높이(시각). 말 1 m가 사람 1.7 m에 해당하므로 2.2 m ≈ 사람 기준 3.7 m 벽. 방 내부가 더 분명히 구분되도록 높였다.</summary>
+        public const float WallVisualHeight = 2.2f;
         private const float PieceTargetHeight = 1.0f;
 
         public Font LabelFont;
