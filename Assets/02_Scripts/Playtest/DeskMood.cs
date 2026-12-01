@@ -133,7 +133,7 @@ namespace CaseFileOmission.Playtest
                 var w = window.bounds.center;
                 var inward = deskTop - w; inward.y = 0; inward.Normalize();
                 // 창틀 바로 안쪽에서 책상 쪽으로 부드럽게 뻗는 차가운 자연광. 넓은 내부 각도로 스포트라이트 경계가 두드러지지 않게 한다.
-                AddSpot(root, "WindowLight", w + inward * 0.8f + Vector3.up * 0.3f, deskTop, new Color(0.82f, 0.88f, 1f), 9f, 12f, 82f, LightShadows.None, 0.72f);
+                AddSpot(root, "WindowLight", w + inward * 0.35f + Vector3.up * 0.15f, deskTop, new Color(0.82f, 0.88f, 1f), 9f, 12f, 82f, LightShadows.None, 0.72f);
             }
 
             var lamp = Find(room, "DeskLamp");
