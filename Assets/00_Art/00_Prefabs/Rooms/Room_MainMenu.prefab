@@ -658,6 +658,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: Wall_Back_Right_3
       objectReference: {fileID: 0}
+    - target: {fileID: 1568885028875098663, guid: 90998e81a6644b34082fa01bb252ebed, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.5
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -1029,6 +1033,10 @@ PrefabInstance:
     - target: {fileID: 5538173530950689681, guid: 2bb9dbaa5d0ec0840a3e254ced7bb9fc, type: 3}
       propertyPath: m_Name
       value: Wall_Back_Left
+      objectReference: {fileID: 0}
+    - target: {fileID: 5156722554370079019, guid: 2bb9dbaa5d0ec0840a3e254ced7bb9fc, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.5
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -1962,6 +1970,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: Wall_Back_Window
       objectReference: {fileID: 0}
+    - target: {fileID: 2464208768260130562, guid: a64b294b898eab044aa0ff0437a18145, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.5
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -2147,6 +2159,10 @@ PrefabInstance:
     - target: {fileID: 1803474125423360802, guid: e5593209fa327024589add6d8301dc25, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1803474125423360802, guid: e5593209fa327024589add6d8301dc25, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.5
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
