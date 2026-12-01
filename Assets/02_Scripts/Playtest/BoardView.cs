@@ -187,6 +187,9 @@ namespace CaseFileOmission.Playtest
 
         private void BuildHouse()
         {
+            // 플레이테스트 보드는 무작위 방 배치를 사용하지 않는다. 방 사이 좌표는 고정하고,
+            // 방 내부 가구 배치는 Rooms 폴더의 보드 크기로 맞춘 프리팹에서 직접 편집한다.
+            TempLayoutV1.ResetToV1();
             _house = new GameObject("House_" + TempLayoutV1.Current.Name).transform;
             _house.SetParent(transform, false);
 
