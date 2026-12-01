@@ -381,10 +381,12 @@ namespace CaseFileOmission.Playtest
 
         private void BuildLogPanel()
         {
-            var panel = Ui.Anchor(Ui.Panel(_hudLayer, "Log", new Color(0, 0, 0, 0.6f)), 0.6f, 0.0f, 1f, 0.2f);
+            var panel = Ui.Anchor(Ui.Panel(_hudLayer, "Log", new Color(0, 0, 0, 0.68f)), 0.53f, 0.0f, 1f, 0.25f);
             _hiddenDuringDialogue.Add(panel.gameObject);
-            var t = Ui.Label(panel, "기록\n" + string.Join("\n", _log.AsEnumerable().Reverse().Take(7)), 17, Ui.DimTextColor);
-            Ui.Stretch(t.rectTransform, 10, 6, 10, 6);
+            var t = Ui.Label(panel, "기록\n" + string.Join("\n", _log.AsEnumerable().Reverse().Take(7)), 19, Ui.DimTextColor);
+            Ui.Stretch(t.rectTransform, 14, 10, 14, 10);
+            t.lineSpacing = 3f;
+            t.margin = new Vector4(2, 2, 2, 2);
         }
 
         // ───────────────────────── 조사 행동 ─────────────────────────
