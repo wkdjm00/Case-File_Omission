@@ -415,17 +415,44 @@ namespace CaseFileOmission.Playtest
             var pages = new List<(string, string)>();
             var r = s.LastCardResolution;
             if (r == null) return pages;
-            foreach (var j in r.Judgements.Where(j => j.Participated))
+
+            var reactions = r.Judgements
+                .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
+                .Select(j =>
+                {
+                    string mark = j.LieDetected ? "  ?" : "  !";
+                    string line;
+                    if (j.LieDetected) line = $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(clueId)}'의 내용을 바꿔 말하고 있지 않습니까?\"";
+                    else if (j.Accepts) line = $"\"'{Title(clueId)}'라… 그렇다면 납득이 갑니다.\"";
+                    else line = $"\"'{Title(clueId)}'만으로는 받아들일 수 없습니다.\"";
+                    return (Id: j.JudgeId, Mark: mark, Line: line);
+                })
+                .ToList();
+
+            // 서로 다른 대사부터 각각 보여 준다. 같은 대사가 여러 명에게서 나왔다면 마지막 한 장으로 묶는다.
+            var distinct = reactions.GroupBy(x => (x.Mark, x.Line))
+                .Select(g => new { g.Key.Mark, g.Key.Line, Ids = g.Select(x => x.Id).ToList() })
+                .ToList();
+            var repeated = distinct.Where(g => g.Ids.Count > 1).ToList();
+
+            foreach (var reaction in distinct.Where(g => g.Ids.Count == 1))
+                pages.Add((JudgeName(reaction.Ids[0]) + reaction.Mark, reaction.Line));
+
+            foreach (var reaction in distinct.Where(g => g.Ids.Count > 1))
+                pages.Add((string.Join(", ", reaction.Ids.Select(JudgeName)) + reaction.Mark, reaction.Line));
+
+            if (repeated.Count > 0)
             {
-                // 의문은 별도 대화 페이지 하나로 모아 그 페이지 안에 선택지를 붙인다.
-                if (j.RaisesQuestion && !j.LieDetected) continue;
-                string mark = j.LieDetected ? "  ?" : "  !";
-                string line;
-                if (j.LieDetected) line = $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(clueId)}'의 내용을 바꿔 말하고 있지 않습니까?\"";
-                else if (j.Accepts) line = $"\"'{Title(clueId)}'라… 그렇다면 납득이 갑니다.\"";
-                else line = $"\"'{Title(clueId)}'만으로는 받아들일 수 없습니다.\"";
-                pages.Add((JudgeName(j.JudgeId) + mark, line));
+                int repeatedPeople = repeated.Sum(g => g.Ids.Count);
+                int allPeople = reactions.Count;
+                int remaining = allPeople - distinct.Count(g => g.Ids.Count == 1);
+                if (remaining > 0)
+                {
+                    var names = repeated.SelectMany(g => g.Ids).Select(JudgeName).Distinct().ToList();
+                    pages.Add(("나머지 모두", $"같은 대사를 한 참가자: {string.Join(", ", names)}"));
+                }
             }
+
             return pages;
         }
 
@@ -520,13 +547,15 @@ namespace CaseFileOmission.Playtest
             var suspects = PlaytestTexts.AllContractNpcIds(s);
             // 사용자 확정 2026-11-20: 다른 참가자도 자기 차례에 카드를 낸다(가장 의심하는 인물에 관해 아는 정보 1장). 낸 카드는 그대로 보여 준다.
             var plays = s.LastParticipantPlays.Where(p => p.MaterialId != null).ToList();
+            var statements = new List<(string SpeakerId, string Line, string Mark)>();
             foreach (var p in plays)
             {
                 string target = p.TargetId == s.PlayerId ? "탐정" : PlaytestTexts.TempName(s, p.TargetId);
-                pages.Add((JudgeName(p.PresenterId) + "  !",
-                    $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\""
-                    + (p.AcceptedBy.Count > 0 ? $"\n(받아들인 사람: {string.Join(", ", p.AcceptedBy.Select(JudgeName))})" : "\n(아무도 받아들이지 않았다)")));
+                string line = $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\""
+                    + (p.AcceptedBy.Count > 0 ? $"\n(받아들인 사람: {string.Join(", ", p.AcceptedBy.Select(JudgeName))})" : "\n(아무도 받아들이지 않았다)");
+                statements.Add((p.PresenterId, line, "  !"));
             }
+
             foreach (var id in s.MeetingFlow.ParticipantIds.Where(p => p != s.PlayerId && plays.All(x => x.PresenterId != p)))
             {
                 var target = suspects.Where(x => x != id).OrderByDescending(x => s.Opinions.Get(id, x)).FirstOrDefault();
@@ -541,8 +570,20 @@ namespace CaseFileOmission.Playtest
                     < 80 => $"\"{name} 씨의 설명에는 모순이 있어요. 그때 정확히 어디 있었습니까?\"",
                     _ => $"\"{name} 씨, 당신이 한 일 아닙니까?\""
                 };
-                pages.Add((JudgeName(id) + "  !", line));
+                statements.Add((id, line, "  !"));
             }
+
+            var groups = statements.GroupBy(x => (x.Line, x.Mark))
+                .Select(g => new { g.Key.Line, g.Key.Mark, Speakers = g.Select(x => x.SpeakerId).Distinct().ToList() })
+                .ToList();
+
+            // 한 명만 다른 말을 한 경우 그 다른 말을 먼저 보여 준 뒤, 나머지의 공통 대사는 한 번만 표시한다.
+            foreach (var group in groups.Where(g => g.Speakers.Count == 1))
+                pages.Add((JudgeName(group.Speakers[0]) + group.Mark, group.Line));
+
+            foreach (var group in groups.Where(g => g.Speakers.Count > 1))
+                pages.Add(("나머지 모두" + group.Mark, group.Line));
+
             return pages;
         }
 
