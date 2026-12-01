@@ -185,11 +185,11 @@ namespace CaseFileOmission.Playtest
             _piecesRoot.SetParent(transform, false);
         }
 
-        private void BuildHouse()
+        private void BuildHouse(HouseLayout layout = null)
         {
-            // 플레이테스트 보드는 무작위 방 배치를 사용하지 않는다. 방 사이 좌표는 고정하고,
-            // 방 내부 가구 배치는 Rooms 폴더의 보드 크기로 맞춘 프리팹에서 직접 편집한다.
-            TempLayoutV1.ResetToV1();
+            // 계약 수락 전에는 기본 배치, 실제 계약에는 EnsureLayoutFor가 전달한 랜덤 배치를 사용한다.
+            // 가구·조명·프리팹은 그대로 두고 방 크기와 벽·바닥을 선택된 레이아웃에 맞춘다.
+            TempLayoutV1.Use(layout ?? TempLayoutV1.CreateV1());
             _house = new GameObject("House_" + TempLayoutV1.Current.Name).transform;
             _house.SetParent(transform, false);
 
@@ -212,12 +212,12 @@ namespace CaseFileOmission.Playtest
             string cid = s.CurrentContract?.ContractId ?? s.LastContract?.ContractId;
             if (cid == null || cid == _layoutContractId) return;
             _layoutContractId = cid;
-            TempLayoutV1.ResetToV1();
+            var layout = RandomHouseLayout.Generate(GameSession.StableSeed("house-layout:" + cid));
             if (_house != null) Destroy(_house.gameObject);
             _floors.Clear();
             _floorColors.Clear();
             _interactionPoints.Clear();
-            BuildHouse();
+            BuildHouse(layout);
             foreach (var p in _pieces.Values) if (p != null) Destroy(p.gameObject);
             _pieces.Clear();
             foreach (var t in _objectMarkers.Values) if (t != null) Destroy(t.gameObject);

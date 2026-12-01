@@ -8,19 +8,19 @@ namespace CaseFileOmission.Rooms
     /// 무작위 방 배치(사용자 지정 2026-12-01: 계단 제거, 방 무작위 배치, 방 사이 공간은 복도로 연결).
     /// 방을 격자 칸에 하나씩 놓되, 연결된 두 방(<see cref="HouseLayoutFactory.Connections"/>)은 반드시 옆 칸에 놓고
     /// 두 방 벽 사이를 폭 <see cref="PassageWidth"/>의 통로로 잇는다. 연결 그래프가 나무 모양이라 통로끼리 엇갈리지 않는다.
-    /// 통로는 어느 방에도 속하지 않는 이동 공간이고(방 판정은 방 안으로 들어설 때 바뀐다), 방 크기와 방향은 원본 프리팹 기준을 유지한다.
+    /// 통로는 어느 방에도 속하지 않는 이동 공간이다. 격자 간격은 가장 큰 방 크기에 맞춰 자동 계산한다.
     /// 같은 시드는 같은 배치를 만든다(의뢰 ID로 시드를 정하면 저장·불러오기 후에도 같은 집).
     /// </summary>
     public static class RandomHouseLayout
     {
         /// <summary>통로 폭: 말 두 개가 나란히 지나갈 수 있게(원문 복도 폭 2.2 m).</summary>
         public const float PassageWidth = 2.2f;
-        /// <summary>격자 칸 크기. 가장 큰 방(현관 홀 10 m) + 통로 최소 길이.</summary>
-        public const float CellSize = 14f;
+        /// <summary>격자 칸 크기: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기가 바뀌면 무작위 배치 간격도 자동으로 바뀐다.</summary>
+        public static float CellSize => TempLayoutV1.CreateV1().Rooms.Max(r => Math.Max(r.Width, r.Depth)) + PassageWidth + TempLayoutV1.WallThickness;
         private const int GridSize = 4;
 
         /// <summary>복도 노드(연결용 방)는 세 방과 이어지므로 무작위 배치에서는 정사각형 복도 홀로 쓴다.</summary>
-        private const float CorridorHallSize = 5f;
+        private const float CorridorHallSize = 4.5f;
 
         public static HouseLayout Generate(int seed)
         {

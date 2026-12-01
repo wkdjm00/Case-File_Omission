@@ -44,10 +44,8 @@ namespace CaseFileOmission.Rooms
     /// <summary>
     /// 09 2026-11-13 TEMP_LAYOUT_V1의 좌표·크기·거리 값. 공간 ID·연결 그래프(<see cref="HouseLayoutFactory"/>)와 분리한 교체 가능한 임시 기술값이다.
     ///
-    /// 원문 표의 좌표를 그대로 쓰면 주방(-2.0, -5.95)과 식료품 저장실(3.95, -5.95)이 현관 홀(z -5~5)과 겹친다.
-    /// 원문 지시("구현상 필요하면 벽 두께만큼 중심 좌표를 조정하되 겹치는 방을 만들지 않는다")에 따라 두 방을 남쪽으로 내려
-    /// 윗벽을 현관 홀 아랫벽 0.2 m 바깥(z -5.2)에 맞췄고, DOOR_04·DOOR_05의 Z도 두 방이 실제로 맞닿는 구간 가운데로 옮겼다.
-    /// 방 내부 유효 치수·공간 ID·연결 그래프는 원문 그대로다.
+    /// 2026-12-02: 현장 방의 빈 공간이 과도하게 넓어 보여 실제 프리팹 가구 배치에 맞춰 방을 축소했다.
+    /// 고정 배치는 벽 간격 0.2 m와 문 연결을 유지하며, 무작위 배치는 이 크기를 기준으로 격자 간격을 자동 계산한다.
     /// </summary>
     public static class TempLayoutV1
     {
@@ -91,25 +89,25 @@ namespace CaseFileOmission.Rooms
 
         private static readonly RoomRect[] V1Rooms =
         {
-            Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 10f, 10f),
-            Room(HouseLayoutFactory.Reception, -9.7f, 0f, 9f, 6f),
-            Room(HouseLayoutFactory.Dining, -9.7f, -5.95f, 8f, 5.5f),
-            Room(HouseLayoutFactory.Kitchen, -2.0f, -7.95f, 7f, 5.5f),          // 원문 Z -5.95 → 겹침 해소
-            Room(HouseLayoutFactory.PantryUtility, 3.95f, -7.45f, 4.5f, 4.5f),  // 원문 Z -5.95 → 겹침 해소
-            Room(HouseLayoutFactory.CorridorStairs, 0f, 11.2f, 2.2f, 12f),
-            Room(HouseLayoutFactory.Bedroom, -4.3f, 11.2f, 6f, 5f),
-            Room(HouseLayoutFactory.Study, 4.3f, 11.2f, 6f, 5f),
+            Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 8.5f, 8.5f),
+            Room(HouseLayoutFactory.Reception, -8.45f, 0f, 8f, 5.5f),
+            Room(HouseLayoutFactory.Dining, -8.45f, -5.45f, 7f, 5f),
+            Room(HouseLayoutFactory.Kitchen, -1.35f, -6.95f, 6.8f, 5f),
+            Room(HouseLayoutFactory.PantryUtility, 4.35f, -6.95f, 4.2f, 4.2f),
+            Room(HouseLayoutFactory.CorridorStairs, 0f, 7.45f, 2.2f, 6f),
+            Room(HouseLayoutFactory.Bedroom, -4.05f, 7.45f, 5.5f, 4.5f),
+            Room(HouseLayoutFactory.Study, 4.2f, 7.45f, 5.8f, 4.8f),
         };
 
         private static readonly DoorLayout[] V1Doors =
         {
-            Door("DOOR_01", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception, -5.1f, 0f),
-            Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 5.1f),
-            Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -9.7f, -3.1f),
-            Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -5.6f, -6.95f),       // 원문 Z -5.95
-            Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 1.6f, -7.45f), // 원문 Z -5.95
-            Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -1.2f, 11.2f),
-            Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 1.2f, 11.2f),
+            Door("DOOR_01", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception, -4.35f, 0f),
+            Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 4.35f),
+            Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -8.45f, -2.85f),
+            Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -4.85f, -6.2f),
+            Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 2.15f, -6.95f),
+            Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -1.2f, 7.45f),
+            Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 1.2f, 7.45f),
         };
 
         public static RoomRect GetRoom(string roomId) => Rooms.FirstOrDefault(r => r.RoomId == roomId);

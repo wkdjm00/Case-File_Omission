@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using CaseFileOmission.Rooms;
 using NUnit.Framework;
@@ -35,8 +36,8 @@ namespace CaseFileOmission.Tests
                     var actual = layout.Rooms.Single(r => r.RoomId == id);
                     if (id == HouseLayoutFactory.CorridorStairs)
                     {
-                        Assert.AreEqual(5f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
-                        Assert.AreEqual(5f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
+                        Assert.AreEqual(4.5f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
+                        Assert.AreEqual(4.5f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
                     }
                     else
                     {
@@ -44,6 +45,25 @@ namespace CaseFileOmission.Tests
                         Assert.AreEqual(expected.Depth, actual.Depth, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
                     }
                 }
+            }
+        }
+
+        [Test]
+        public void AuthoredRooms_AreMoreCompact_AndRandomGridAdaptsToLargestRoom()
+        {
+            var authored = TempLayoutV1.CreateV1();
+            Assert.AreEqual(8.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
+            Assert.AreEqual(8f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
+            float largest = authored.Rooms.Max(r => Math.Max(r.Width, r.Depth));
+            Assert.AreEqual(largest + RandomHouseLayout.PassageWidth + TempLayoutV1.WallThickness,
+                RandomHouseLayout.CellSize, 0.001f);
+
+            var randomLayout = RandomHouseLayout.Generate(71);
+            foreach (var room in authored.Rooms)
+            {
+                var randomRoom = randomLayout.Rooms.Single(r => r.RoomId == room.RoomId);
+                Assert.AreEqual(room.Width, randomRoom.Width, 0.001f, room.RoomId + " 너비");
+                Assert.AreEqual(room.Depth, randomRoom.Depth, 0.001f, room.RoomId + " 깊이");
             }
         }
 
