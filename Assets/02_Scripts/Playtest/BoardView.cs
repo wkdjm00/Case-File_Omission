@@ -102,6 +102,22 @@ namespace CaseFileOmission.Playtest
         public GameObject VictimPrefab;
         public List<PropPlacement> Props = new List<PropPlacement>();
 
+        /// <summary>얼굴 오브젝트 스프라이트 시트(가로로 프레임이 늘어선 한 장). 얼굴 이름은 PlaytestTexts.FaceObject/PoliceFaceObject와 같다.</summary>
+        [Serializable]
+        public sealed class FaceSheet
+        {
+            public string Face;
+            public Texture2D Sheet;
+            public int Frames = 8;
+        }
+
+        [Tooltip("NPC·경찰 머리 자리에 띄우는 얼굴 오브젝트 스프라이트(8프레임). 없는 얼굴은 임시 도형으로 대신한다.")]
+        public List<FaceSheet> FaceSheets = new List<FaceSheet>();
+        [Tooltip("얼굴 스프라이트 한 칸의 가로 크기(월드 단위)")]
+        public float FaceSpriteSize = 0.4f;
+        [Tooltip("얼굴 스프라이트 초당 프레임")]
+        public float FaceSpriteFps = 8f;
+
         private readonly Dictionary<string, PieceView> _pieces = new Dictionary<string, PieceView>();
         /// <summary>피해자로 공개된 인물에게 한 번 고른 몸체. 다른 인물의 역할 공개로 몸체가 바뀌지 않게 의뢰 동안 유지한다.</summary>
         private readonly Dictionary<string, string> _victimBodies = new Dictionary<string, string>();
@@ -808,6 +824,24 @@ namespace CaseFileOmission.Playtest
         private void AttachFace(PieceView piece, string face)
         {
             if (string.IsNullOrEmpty(face)) return;
+            var sheet = FaceSheets.Find(f => f != null && f.Face == face && f.Sheet != null);
+            if (sheet != null)
+            {
+                // 사용자 제공 스프라이트(2026-12-01): 머리 자리에 카메라를 보는 그림을 띄우고 8프레임을 돌린다.
+                var go = new GameObject("FaceObject_" + face);
+                go.transform.SetParent(piece.transform.GetChild(0), false);
+                // 프레임 위아래에 투명 여백이 있어 가운데를 반 칸보다 낮게 둬야 그림이 몸 위에 붙어 보인다.
+                go.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.8f + FaceSpriteSize * 0.3f, 0);
+                var sr = go.AddComponent<SpriteRenderer>();
+                var frames = FaceFrames(sheet);
+                sr.sprite = frames[0];
+                go.AddComponent<FaceCamera>();
+                var flip = go.AddComponent<FaceFlipbook>();
+                flip.Frames = frames;
+                flip.Fps = FaceSpriteFps;
+                flip.Offset = GameSession.StableSeed("face-frame:" + piece.OccupantId) % Mathf.Max(1, frames.Length);
+                return;
+            }
             var head = GameObject.CreatePrimitive(FaceShape(face));
             head.name = "FaceObject_" + face;
             Destroy(head.GetComponent<Collider>());
@@ -816,6 +850,22 @@ namespace CaseFileOmission.Playtest
             head.transform.localScale = Vector3.one * 0.22f;
             head.GetComponent<Renderer>().material = MakeMaterial(FaceColor(face));
             // 오브젝트 이름은 판 위에 띄우지 않는다(좁은 방에서 인물 이름표와 겹침). 말을 클릭한 행동 아이콘 창에 표시한다.
+        }
+
+        private readonly Dictionary<Texture2D, Sprite[]> _faceFrames = new Dictionary<Texture2D, Sprite[]>();
+
+        /// <summary>가로 시트를 같은 폭 프레임으로 자른다(시트마다 한 번). 한 칸 폭이 FaceSpriteSize가 되게 픽셀당 단위를 정한다.</summary>
+        private Sprite[] FaceFrames(FaceSheet sheet)
+        {
+            if (_faceFrames.TryGetValue(sheet.Sheet, out var cached)) return cached;
+            var tex = sheet.Sheet;
+            int n = Mathf.Max(1, sheet.Frames);
+            float w = tex.width / (float)n;
+            var frames = new Sprite[n];
+            for (int i = 0; i < n; i++)
+                frames[i] = Sprite.Create(tex, new Rect(i * w, 0, w, tex.height), new Vector2(0.5f, 0.5f), w / FaceSpriteSize);
+            _faceFrames[tex] = frames;
+            return frames;
         }
 
         private static PrimitiveType FaceShape(string face) => face switch
@@ -913,6 +963,24 @@ namespace CaseFileOmission.Playtest
             }
             var m = new Material(_baseMaterial) { color = color };
             return m;
+        }
+    }
+
+    /// <summary>얼굴 오브젝트 스프라이트의 프레임을 일정 속도로 돌린다(인물마다 시작 프레임이 다르다).</summary>
+    public sealed class FaceFlipbook : MonoBehaviour
+    {
+        public Sprite[] Frames;
+        public float Fps = 8f;
+        public int Offset;
+        private SpriteRenderer _renderer;
+
+        private void Awake() => _renderer = GetComponent<SpriteRenderer>();
+
+        private void Update()
+        {
+            if (Frames == null || Frames.Length == 0 || _renderer == null) return;
+            int i = ((int)(Time.time * Fps) + Offset) % Frames.Length;
+            _renderer.sprite = Frames[i];
         }
     }
 

@@ -48,7 +48,7 @@ namespace CaseFileOmission.Playtest
         private readonly List<GameObject> _hiddenDuringDialogue = new List<GameObject>();
         private PhoneController _phone;
         private readonly List<string> _log = new List<string>();
-        private Text _toastText;
+        private TMPro.TMP_Text _toastText;
         private float _toastUntil;
         private int _seed;
         private bool _debugVisible;
@@ -64,7 +64,8 @@ namespace CaseFileOmission.Playtest
         private CaseBoardScreen _caseBoard;
         private MeetingScreen _meeting;
         private FinalReportScreen _finalReport;
-
+        private TitleScreen _title;
+        private SettingsScreen _settings;
 
         private void Awake()
         {
@@ -85,6 +86,9 @@ namespace CaseFileOmission.Playtest
             _caseBoard = new CaseBoardScreen(this);
             _meeting = new MeetingScreen(this);
             _finalReport = new FinalReportScreen(this);
+            _title = new TitleScreen(Art);
+            _settings = new SettingsScreen();
+            _settings.ApplySaved();
         }
 
         private void Start() => ShowTitle();
@@ -148,35 +152,35 @@ namespace CaseFileOmission.Playtest
             Current = View.Title;
             ClearLayers();
             MainCamera.transform.SetPositionAndRotation(_boardCamPos, _boardCamRot);
-            var body = Ui.Window(_hudLayer, "사건기록: 누락 — P0 테스트 플레이", null, out _, 0.3f, 0.25f, 0.7f, 0.75f);
-            Ui.Vertical(body, 12, 16);
-            Ui.Line(body, "임시 UI·임시 배치로 의뢰 1건의 전체 흐름을 테스트하는 빌드입니다.\n같은 시드는 같은 의뢰(고정 테스트 사건)를 만듭니다.", 21, Ui.DimTextColor);
-            var seed = Ui.Input(body, "시드(정수)", DefaultSeed.ToString());
-            Ui.Button(body, "새 테스트 세션 시작", () =>
+            // 사용자 시안(2026-12-01) 타이틀: 새 게임 · 이어하기(가장 최근 저장) · 설정 · 게임 종료.
+            _title.Show(_hudLayer, new[]
             {
-                _seed = int.TryParse(seed.text, out int v) ? v : DefaultSeed;
-                Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
-                Session.StartNewGame();
-                Session.CompletePrologue();
-                _resultShownFor = null;
-                Log($"새 세션 시작(시드 {_seed}). 조카의 일기·사망 관련 보고서 확보.");
-                GoDesk();
-                AutoSave(); // 06: 새 게임 시작 직후 자동 저장
-            }, true, 56, Ui.AccentColor);
-            Ui.Button(body, "고정 테스트 사건 TEST_TEMP_CASE_001 (폭행 신고 → 실종)", () =>
-            {
-                _seed = ContractContent.TestFixtureCase001.Seed;
-                Session = new GameSession(new GameSessionConfig { Random = new System.Random(_seed), AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
-                Session.StartNewGame();
-                Session.CompletePrologue();
-                Session.OfferFixture(ContractContent.TestFixtureCase001.Build(), Police.PoliceRoster.PoliceC);
-                _resultShownFor = null;
-                Log("고정 테스트 사건 TEST_TEMP_CASE_001 준비 — 전화를 받아 수락하세요.");
-                GoDesk();
-                AutoSave();
-            }, true, 50).gameObject.SetActive(Debug.isDebugBuild); // AI 계약: 고정 테스트 의뢰는 에디터·개발 빌드에서만
-            Ui.Button(body, "불러오기", () => OpenSlots(saving: false), AnySave);
-            Ui.Line(body, "조작(현장): WASD 이동 · 마우스로 카메라 회전(Alt 누르는 동안 커서) · 휠로 거리 · 가까이 가서 E로 조사·대화 · Tab 조사 메뉴 / 책상: 물건 클릭 · F1 개발용 패널 · F5 저장 · F9 불러오기", 18, Ui.DimTextColor);
+                new TitleScreen.Item { Label = "새 게임", Run = () => StartNewSession(Environment.TickCount & int.MaxValue) },
+                new TitleScreen.Item { Label = "이어하기", Run = LoadGame, Enabled = AnySave },
+                new TitleScreen.Item { Label = "설정", Run = () => _settings.Open(_modalLayer) },
+                new TitleScreen.Item { Label = "게임 종료", Run = QuitGame }
+            });
+        }
+
+        private void StartNewSession(int seed)
+        {
+            _seed = seed;
+            Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
+            Session.StartNewGame();
+            Session.CompletePrologue();
+            _resultShownFor = null;
+            Log($"새 세션 시작(시드 {_seed}). 조카의 일기·사망 관련 보고서 확보.");
+            GoDesk();
+            AutoSave(); // 06: 새 게임 시작 직후 자동 저장
+        }
+
+        private static void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         public void GoDesk()
@@ -331,7 +335,7 @@ namespace CaseFileOmission.Playtest
             bool ringing = Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer;
             Ui.Button(panel, ringing ? "전화기 (벨이 울린다!)" : "전화기", () => Interact(DeskObjectKind.Telephone), true, 44, ringing ? Ui.AccentColor : (Color?)null);
             Ui.Button(panel, "컴퓨터", () => Interact(DeskObjectKind.Computer));
-            Ui.Button(panel, "의뢰 보고서", () => Interact(DeskObjectKind.Report), Session.CurrentContract != null);
+            Ui.Button(panel, "의뢰 보고서", () => Interact(DeskObjectKind.Report), Session.CurrentContract != null || Session.LastContract != null);
             Ui.Button(panel, "사건보드", () => Interact(DeskObjectKind.CaseBoard), Session.CurrentContract != null);
             Ui.Button(panel, "타자기 — 최종 보고서(UI-404)", () => Interact(DeskObjectKind.Typewriter));
             Ui.Button(panel, RebelVisitDue ? "사무실을 나선다" : "현장으로 이동", () => Interact(DeskObjectKind.ToScene), Session.State.CurrentPhase == GamePhase.Investigation || RebelVisitDue);
@@ -464,8 +468,9 @@ namespace CaseFileOmission.Playtest
                 case DeskObjectKind.Telephone: StartPhoneCall(); break;
                 case DeskObjectKind.Computer: OpenWindow(_computer.Open); break;
                 case DeskObjectKind.Report:
-                    if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
-                    else OpenWindow(_report.Open);
+                    // 보고서 뭉치 → 보고서 목록(UI 시안 1). 진행 중 의뢰의 서류철을 누르면 보고서가 열린다.
+                    if (Session.CurrentContract == null && Session.LastContract == null) Toast("보고서가 없습니다.");
+                    else OpenWindow(_report.OpenList);
                     break;
                 case DeskObjectKind.CaseBoard:
                     if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
@@ -869,6 +874,7 @@ namespace CaseFileOmission.Playtest
         private void Update()
         {
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
+            if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(Keyboard.current);
             if (Session == null) return;
 
             var kb = Keyboard.current;

@@ -15,13 +15,13 @@ namespace CaseFileOmission.Playtest
     {
         public RectTransform Area;
         public RectTransform Paper;
-        public Text PaperText;
+        public TMPro.TMP_Text PaperText;
         public Font Font;
 
         private sealed class Word
         {
             public RectTransform Rect;
-            public Text Text;
+            public TMPro.TMP_Text Text;
             public Vector2 Velocity;
             public string Value;
         }
@@ -45,10 +45,12 @@ namespace CaseFileOmission.Playtest
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(320, 34);
                 rt.anchoredPosition = new Vector2((float)(random.NextDouble() - 0.5) * size.x * 0.9f, (float)(random.NextDouble() - 0.5) * size.y * 0.9f);
-                var text = go.AddComponent<Text>();
-                text.font = Font;
+                var text = go.AddComponent<TMPro.TextMeshProUGUI>();
+                var tmpFont = Ui.TmpFont(Font);
+                if (tmpFont != null) text.font = tmpFont;
                 text.fontSize = 22;
-                text.alignment = TextAnchor.MiddleCenter;
+                text.alignment = TMPro.TextAlignmentOptions.Center;
+                text.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
                 text.color = new Color(0.75f, 0.12f, 0.1f);
                 text.raycastTarget = false;
                 text.text = value;

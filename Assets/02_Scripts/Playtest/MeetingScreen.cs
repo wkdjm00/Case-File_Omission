@@ -186,7 +186,7 @@ namespace CaseFileOmission.Playtest
                 string cid = id;
                 var btn = Ui.Button(cards, $"{PlaytestTexts.MaterialTitle(s, cid)}\n\n{Shorten(PlaytestTexts.MaterialBody(s, cid), 60)}", () => { _selectedCard = cid; Rebuild(); },
                     true, 220, cid == _selectedCard ? Ui.AccentColor : new Color(0.85f, 0.82f, 0.7f), 15);
-                btn.GetComponentInChildren<Text>().color = cid == _selectedCard ? Ui.TextColor : new Color(0.1f, 0.08f, 0.05f);
+                btn.GetComponentInChildren<TMPro.TMP_Text>().color = cid == _selectedCard ? Ui.TextColor : new Color(0.1f, 0.08f, 0.05f);
             }
 
             var controls = Ui.Anchor(Ui.Rect(hand, "Controls"), 0.63f, 0, 1, 1);

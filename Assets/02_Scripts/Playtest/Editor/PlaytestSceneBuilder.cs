@@ -60,6 +60,7 @@ namespace CaseFileOmission.Playtest.Editor
             board.NpcBodyPrefabs = Enumerable.Range(0, 5).Select(i => Load($"{Pieces}NPC_Body_0{i}.prefab")).ToArray();
             board.VictimPrefab = Load(Pieces + "Victim.prefab");
             board.Props = BuildProps();
+            board.FaceSheets = LoadFaceSheets();
             game.Board = board;
 
             var desk = new GameObject("Desk_UI-003").AddComponent<DeskView>();
@@ -78,6 +79,7 @@ namespace CaseFileOmission.Playtest.Editor
         private const string InteractionUi = "Assets/00_Art/02_Textures/UI/Interaction/";
         private const string ComputerUi = "Assets/00_Art/02_Textures/UI/Computer/";
         private const string ReportUi = "Assets/00_Art/02_Textures/UI/Report/";
+        private const string TitleUi = "Assets/00_Art/02_Textures/UI/Title/";
 
         /// <summary>현장 HUD·상태 아이콘·접근 안내에 쓰는 임시 UI 이미지(09 시안). 메뉴 Case File > 현장 UI 이미지 연결로 열린 씬에도 다시 연결할 수 있다.</summary>
         public static FieldArt LoadFieldArt()
@@ -103,9 +105,44 @@ namespace CaseFileOmission.Playtest.Editor
                 ReportDetail = T(ReportUi + "보고서_단서설명.png"),
                 ReportPhoto = T(ReportUi + "보고서_단서이미지.png"),
                 ReportWriting = T(ReportUi + "보고서_보고서작성하는곳.png"),
+                ReportFolder = T(ReportUi + "보고서_목록.png"),
+                BoardHud = T("Assets/00_Art/02_Textures/UI/Game_Board/게임보드_UI.png"),
+                BoardHourglass = T("Assets/00_Art/02_Textures/UI/Game_Board/게임보드_모래시계.png"),
+                StatusBubble = T(InteractionUi + "NPC_상태아이콘_말풍선.png"),
+                TitleBackground = T(TitleUi + "타이틀_배경.png"),
+                TitleArrow = T(TitleUi + "타이틀_화살표.png"),
+                TitleButtons = Enumerable.Range(1, 4).Select(i => T($"{TitleUi}타이틀_버튼_{i:00}_선택.png")).ToArray(),
+                TitleButtonsOff = Enumerable.Range(1, 4).Select(i => T($"{TitleUi}타이틀_버튼_{i:00}_선택X.png")).ToArray(),
                 ClueImages = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/00_Art/02_Textures/Clue" })
-                    .Select(g => T(AssetDatabase.GUIDToAssetPath(g))).Where(t => t != null).ToArray()
+                    .Select(g => T(AssetDatabase.GUIDToAssetPath(g))).Where(t => t != null).ToArray(),
+                ComputerBackground = T(ComputerUi + "컴퓨터_화면.png"),
+                ComputerOverlay = T(ComputerUi + "컴퓨터_레이어.png"),
+                ComputerWindow = AssetDatabase.LoadAssetAtPath<Sprite>(ComputerUi + "컴퓨터_창_UI.png"),
+                ComputerSearch = AssetDatabase.LoadAssetAtPath<Sprite>(ComputerUi + "컴퓨터_검색_UI.png"),
+                ComputerIconFolder = T(ComputerUi + "컴퓨터_아이콘_폴더.png"),
+                ComputerIconDocument = T(ComputerUi + "컴퓨터_아이콘_문서.png"),
+                ComputerIconPerson = T(ComputerUi + "컴퓨터_아이콘_인물정보.png"),
+                ComputerIconMainCase = T(ComputerUi + "컴퓨터_아이콘_메인사건폴더.png")
             };
+        }
+
+        private const string FaceHeads = "Assets/00_Art/02_Textures/Game_Piece/Heads/";
+
+        /// <summary>
+        /// 얼굴 오브젝트 스프라이트 시트(사용자 제공, 250×250 8프레임). 얼굴 이름은 PlaytestTexts.FaceObject/PoliceFaceObject와 같다.
+        /// </summary>
+        public static List<BoardView.FaceSheet> LoadFaceSheets()
+        {
+            var map = new (string face, string file)[]
+            {
+                ("눈알", "머리_01_눈"), ("자물쇠", "머리_02_자물쇠"), ("자석", "머리_03_자석"), ("깨진 거울", "머리_04_깨진거울"),
+                ("생선", "머리_05_생선뼈"), ("꼭두각시 조종 손잡이와 줄", "머리_06_꼭두각시"), ("돋보기", "머리_07_돋보기"),
+                ("수첩", "머리_08_수첩"), ("철제 덫", "머리_09_덫"), ("왕관", "머리_10_왕관"), ("나침반", "머리_11_나침반"),
+                ("입", "머리_12_입"), ("조개껍데기", "머리_13_조개눈"), ("파리지옥", "머리_14_파리지옥"),
+                ("한쪽만 촛농이 흘러내린 양초", "머리_15_양초")
+            };
+            return map.Select(m => new BoardView.FaceSheet { Face = m.face, Sheet = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceHeads + m.file + ".png"), Frames = 8 })
+                .Where(f => f.Sheet != null).ToList();
         }
 
         [MenuItem("Case File/현장 UI 이미지 연결 (열린 P0 씬)")]
@@ -116,6 +153,12 @@ namespace CaseFileOmission.Playtest.Editor
             Undo.RecordObject(game, "현장 UI 이미지 연결");
             game.Art = LoadFieldArt();
             EditorUtility.SetDirty(game);
+            if (game.Board != null)
+            {
+                Undo.RecordObject(game.Board, "얼굴 오브젝트 스프라이트 연결");
+                game.Board.FaceSheets = LoadFaceSheets();
+                EditorUtility.SetDirty(game.Board);
+            }
             EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
         }
 

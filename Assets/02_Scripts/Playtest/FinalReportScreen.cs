@@ -72,7 +72,7 @@ namespace CaseFileOmission.Playtest
             var paperRect = Ui.Anchor(Ui.Rect(paperArea, "Paper"), 0, 0, 1, 0.97f);
             var content = Ui.Scroll(paperRect, new Color(0.93f, 0.9f, 0.82f));
             var paperText = Ui.Line(content, "", 21, new Color(0.1f, 0.08f, 0.06f));
-            paperText.supportRichText = false;
+            paperText.richText = false;
             var scroll = paperRect.GetComponent<ScrollRect>();
 
             _typewriter = paperText.gameObject.AddComponent<TypewriterText>();

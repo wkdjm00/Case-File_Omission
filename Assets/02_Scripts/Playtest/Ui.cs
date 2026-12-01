@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -7,7 +8,7 @@ using UnityEngine.UI;
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// 임시 UI 부품(09 「테스트 빌드용 임시 UI 구현 기준」). 기본 패널·버튼·텍스트·입력창·스크롤만 쓴다.
+    /// 임시 UI 부품(09 「테스트 빌드용 임시 UI 구현 기준」). 기본 패널·버튼·텍스트(TextMeshPro)·입력창·스크롤만 쓴다.
     /// 외형(색·크기·글꼴)은 여기 한 곳에 모아 두어 최종 스킨으로 바꿀 때 화면 코드를 고치지 않게 한다.
     /// </summary>
     public static class Ui
@@ -56,24 +57,81 @@ namespace CaseFileOmission.Playtest
             return rt;
         }
 
-        public static Text Label(Transform parent, string text, int size = 22, Color? color = null, TextAnchor align = TextAnchor.UpperLeft)
+        private static readonly Dictionary<Font, TMP_FontAsset> TmpFonts = new Dictionary<Font, TMP_FontAsset>();
+
+        /// <summary>
+        /// 글꼴(Font)로 만든 동적 SDF 글꼴. 기본 Text는 게임 창이 작으면 작게 그린 뒤 늘려 글자가 깨지므로
+        /// 모든 화면 글자를 TextMeshPro로 그린다(사용자 지정 2026-12-01). 같은 글꼴은 한 번만 만든다.
+        /// </summary>
+        public static TMP_FontAsset TmpFont(Font font)
+        {
+            if (font == null) return null;
+            if (TmpFonts.TryGetValue(font, out var asset) && asset != null) return asset;
+            asset = TMP_FontAsset.CreateFontAsset(font);
+            if (asset != null)
+            {
+                asset.isMultiAtlasTexturesEnabled = true;
+                // 기본 Text는 없는 글자(✕·▶·◆ 등)를 OS 글꼴로 대신 그렸지만 TextMeshPro는 대체 글꼴을 직접 지정해야 한다.
+                asset.fallbackFontAssetTable = SystemFallbacks();
+            }
+            TmpFonts[font] = asset;
+            return asset;
+        }
+
+        private static List<TMP_FontAsset> _fallbacks;
+
+        /// <summary>기호·한글 대체용 OS 글꼴(있는 것만). Windows 기준 — 다른 OS에서는 빈 목록일 수 있다.</summary>
+        private static List<TMP_FontAsset> SystemFallbacks()
+        {
+            if (_fallbacks != null) return _fallbacks;
+            _fallbacks = new List<TMP_FontAsset>();
+            foreach (var family in new[] { "Segoe UI Symbol", "Malgun Gothic", "Segoe UI" })
+            {
+                try
+                {
+                    var f = TMP_FontAsset.CreateFontAsset(family, "Regular");
+                    if (f == null) continue;
+                    f.isMultiAtlasTexturesEnabled = true;
+                    _fallbacks.Add(f);
+                }
+                catch (Exception) { /* 그 글꼴이 없는 시스템 */ }
+            }
+            return _fallbacks;
+        }
+
+        public static TextAlignmentOptions Align(TextAnchor a) => a switch
+        {
+            TextAnchor.UpperLeft => TextAlignmentOptions.TopLeft,
+            TextAnchor.UpperCenter => TextAlignmentOptions.Top,
+            TextAnchor.UpperRight => TextAlignmentOptions.TopRight,
+            TextAnchor.MiddleLeft => TextAlignmentOptions.Left,
+            TextAnchor.MiddleCenter => TextAlignmentOptions.Center,
+            TextAnchor.MiddleRight => TextAlignmentOptions.Right,
+            TextAnchor.LowerLeft => TextAlignmentOptions.BottomLeft,
+            TextAnchor.LowerCenter => TextAlignmentOptions.Bottom,
+            _ => TextAlignmentOptions.BottomRight
+        };
+
+        /// <summary>글자 하나(TextMeshPro). 가로는 줄바꿈, 세로는 넘쳐도 그린다.</summary>
+        public static TextMeshProUGUI Label(Transform parent, string text, int size = 22, Color? color = null, TextAnchor align = TextAnchor.UpperLeft)
         {
             var rt = Rect(parent, "Text");
-            var t = rt.gameObject.AddComponent<Text>();
-            t.font = Font;
+            var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
+            var font = TmpFont(Font);
+            if (font != null) t.font = font;
             t.fontSize = size;
             t.color = color ?? TextColor;
-            t.alignment = align;
+            t.alignment = Align(align);
             t.text = text;
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
-            t.supportRichText = true;
+            t.textWrappingMode = TextWrappingModes.Normal;
+            t.overflowMode = TextOverflowModes.Overflow;
+            t.richText = true;
             t.raycastTarget = false;
             return t;
         }
 
         /// <summary>레이아웃 그룹 안에서 쓰는 줄 텍스트(높이는 내용에 맞춘다).</summary>
-        public static Text Line(Transform parent, string text, int size = 22, Color? color = null)
+        public static TextMeshProUGUI Line(Transform parent, string text, int size = 22, Color? color = null)
         {
             var t = Label(parent, text, size, color);
             var fitter = t.gameObject.AddComponent<ContentSizeFitter>();
@@ -160,7 +218,7 @@ namespace CaseFileOmission.Playtest
             return content;
         }
 
-        public static InputField Input(Transform parent, string placeholder, string value = "", bool multiLine = false, float height = 44f)
+        public static TMP_InputField Input(Transform parent, string placeholder, string value = "", bool multiLine = false, float height = 44f)
         {
             var rt = Rect(parent, "Input");
             var img = rt.gameObject.AddComponent<Image>();
@@ -168,17 +226,35 @@ namespace CaseFileOmission.Playtest
             var le = rt.gameObject.AddComponent<LayoutElement>();
             le.minHeight = height;
             le.preferredHeight = height;
+            var input = InputOn(rt, placeholder, value, multiLine, 21, TextColor, DimTextColor, new Vector4(10, 6, 10, 6));
+            input.targetGraphic = img;
+            return input;
+        }
 
-            var text = Label(rt, "", 21);
-            text.supportRichText = false;
-            Stretch(text.rectTransform, 10, 6, 10, 6);
-            var ph = Label(rt, placeholder, 21, DimTextColor);
-            Stretch(ph.rectTransform, 10, 6, 10, 6);
+        /// <summary>
+        /// rt 위에 TextMeshPro 입력칸을 만든다(글자 영역 = rt 안쪽 padding만큼, 넘치는 글자는 잘라 보임).
+        /// padding: 왼쪽, 아래, 오른쪽, 위.
+        /// </summary>
+        public static TMP_InputField InputOn(RectTransform rt, string placeholder, string value, bool multiLine, int size, Color textColor, Color placeholderColor, Vector4 padding)
+        {
+            var area = Stretch(Rect(rt, "TextArea"), padding.x, padding.y, padding.z, padding.w);
+            area.gameObject.AddComponent<RectMask2D>();
+            var ph = Label(area, placeholder, size, placeholderColor, multiLine ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
+            Stretch(ph.rectTransform);
+            ph.textWrappingMode = multiLine ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+            var text = Label(area, "", size, textColor, multiLine ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft);
+            Stretch(text.rectTransform);
+            text.richText = false;
+            text.textWrappingMode = multiLine ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
 
-            var input = rt.gameObject.AddComponent<InputField>();
+            var input = rt.gameObject.AddComponent<TMP_InputField>();
+            input.textViewport = area;
             input.textComponent = text;
             input.placeholder = ph;
-            input.lineType = multiLine ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
+            input.fontAsset = text.font;
+            input.pointSize = size;
+            input.richText = false;
+            input.lineType = multiLine ? TMP_InputField.LineType.MultiLineNewline : TMP_InputField.LineType.SingleLine;
             input.text = value ?? "";
             return input;
         }

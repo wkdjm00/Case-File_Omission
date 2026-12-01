@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Core;
 using CaseFileOmission.Game;
 using CaseFileOmission.Police;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,19 +16,44 @@ namespace CaseFileOmission.Playtest
     [Serializable]
     public sealed class FieldArt
     {
-        [Tooltip("NPC 머리 위 상태 아이콘: !, ?, 대화, 땀방울, 눈, 소리")]
+        [Tooltip("NPC 머리 위 상태 아이콘: 00 느낌표(주의·발견·경계), 01 물음표(의문·혼란), 02 대화(대화 가능·대화 중), 03 땀방울(긴장·당황), 04 눈(주시), 05 발언(말할 내용·발언 중)")]
         public Texture2D StatusExclaim, StatusQuestion, StatusTalk, StatusSweat, StatusEye, StatusSound;
+        [Tooltip("상태 아이콘 뒤에 까는 아이콘 전용 말풍선")]
+        public Texture2D StatusBubble;
         [Tooltip("접근 안내: E+대화 / E+조사")]
         public Texture2D PromptTalk, PromptInvestigate;
         [Tooltip("이름 띠: 인물 / 물건")]
         public Texture2D PersonNamePlate, ItemNamePlate;
-        [Tooltip("의심도 목록 초상(TEST_TEMP: 인물 코드 해시로 고른다)")]
+        [Tooltip("컴퓨터 인물 정보 초상(0번 = 실루엣, TEST_TEMP: 인물 코드 해시로 고른다)")]
         public Texture2D[] Portraits = Array.Empty<Texture2D>();
 
         [Header("의뢰 보고서(임시 시안)")]
         public Texture2D ReportCover, ReportListPaper, ReportItem, ReportItemSelected, ReportDetail, ReportPhoto, ReportWriting;
+        [Tooltip("보고서 목록(메인 책상 보고서 뭉치)의 서류철")]
+        public Texture2D ReportFolder;
+
+        [Header("게임보드 HUD")]
+        [Tooltip("신뢰도·의심도·시계·잔여시간을 한 판에 담은 HUD 바탕")]
+        public Texture2D BoardHud;
+        [Tooltip("HUD 오른쪽 위 모래시계 아이콘")]
+        public Texture2D BoardHourglass;
+
+        [Header("타이틀 화면")]
+        public Texture2D TitleBackground;
+        [Tooltip("고른 버튼 왼쪽에 붙는 붉은 화살표")]
+        public Texture2D TitleArrow;
+        [Tooltip("버튼 4개(새 게임·이어하기·설정·게임 종료): 고른 상태 / 안 고른 상태")]
+        public Texture2D[] TitleButtons = Array.Empty<Texture2D>(), TitleButtonsOff = Array.Empty<Texture2D>();
         [Tooltip("단서 이미지(02_Textures/Clue). 자료 이름에 이미지 이름이 들어 있으면 그 이미지, 없으면 자료 종류별 대표 이미지(TEST_TEMP)")]
         public Texture2D[] ClueImages = Array.Empty<Texture2D>();
+
+        [Header("컴퓨터 화면")]
+        [Tooltip("배경 / 맨 앞 화면 질감 레이어")]
+        public Texture2D ComputerBackground, ComputerOverlay;
+        [Tooltip("창 틀·검색창(9분할 스프라이트)")]
+        public Sprite ComputerWindow, ComputerSearch;
+        [Tooltip("아이콘: 폴더 / 문서 / 인물 정보 / 메인 사건 폴더")]
+        public Texture2D ComputerIconFolder, ComputerIconDocument, ComputerIconPerson, ComputerIconMainCase;
 
         /// <summary>자료에 붙일 단서 이미지. 이름이 겹치는 이미지 → 종류별 대표 이미지 순으로 고른다(TEST_TEMP).</summary>
         public Texture2D ClueImageFor(string title, Evidence.ClueFormat format)
@@ -51,7 +77,7 @@ namespace CaseFileOmission.Playtest
 
     /// <summary>
     /// 09 「2026-11-16 — 3D 사건 현장 게임보드 HUD 및 NPC 상태 표시」의 임시 구현.
-    /// HUD(왼쪽 조직 신뢰도 원형 게이지·중앙 인물별 의심도 목록·오른쪽 연도/월일/현재 시각·하단 잔여시간),
+    /// HUD(UI 시안 4: 왼쪽 위 한 판 — 조직 신뢰도 원형 게이지·인물별 의심도 목록·연도/월일/현재 시각·잔여시간),
     /// NPC 머리 위 상태 아이콘, 접근 시 이름·상호작용 안내, 화면 아래 NPC 대화창을 그린다.
     /// 표시만 하며 게임 상태는 바꾸지 않는다(선택지 동작은 호출자가 넘긴다).
     /// </summary>
@@ -71,10 +97,10 @@ namespace CaseFileOmission.Playtest
         private readonly List<RawImage> _icons = new List<RawImage>();
         private RectTransform _prompt;
         private RawImage _promptImage;
-        private Text _promptCaption;
+        private TMP_Text _promptCaption;
 
         private static Sprite _ring, _disc;
-        private static Texture2D _gradient, _hourglass;
+        private static Texture2D _gradient;
 
         public FieldHud(FieldArt art, RectTransform worldLayer, RectTransform dialogueLayer)
         {
@@ -97,26 +123,50 @@ namespace CaseFileOmission.Playtest
 
         // ───────────────────────── HUD ─────────────────────────
 
-        /// <summary>현장 HUD를 그린다. 값은 모두 실제 게임 데이터에서 읽는다.</summary>
-        /// <param name="onClock">시계(모래시계) 패널을 눌렀을 때 — 시간 보내기·조사 끝내기 선택지(사용자 지정 2026-11-20).</param>
+        /// <summary>HUD 바탕 이미지(게임보드_UI.png)의 그림 영역(알파 경계). 이미지를 바꾸면 다시 잰다.</summary>
+        private static readonly Rect BoardHudUv = new Rect(0.043f, 0.076f, 0.914f, 0.850f);
+
+        /// <summary>
+        /// 현장 HUD를 그린다(UI 시안 4 — 한 판으로 통합). 왼쪽 종이 = 조직 신뢰도, 가운데 칠판 = 의심도 목록,
+        /// 오른쪽 위 = 모래시계·작은 연도·월/일, 오른쪽 아래 꼬리표 = 현재 시각, 아래 찢어진 종이 = 잔여시간. 값은 모두 실제 게임 데이터에서 읽는다.
+        /// </summary>
+        /// <param name="onClock">시계(모래시계) 영역을 눌렀을 때 — 시간 보내기·조사 끝내기 선택지(사용자 지정 2026-11-20).</param>
         public void BuildHud(RectTransform parent, GameSession s, System.Action onClock = null)
         {
-            BuildTrust(parent, s);
-            BuildSuspicionList(parent, s);
-            BuildClock(parent, s, onClock);
-            BuildRemaining(parent, s);
+            // 화면 왼쪽 위, 그림 비율(1257:653) 유지.
+            var panel = Ui.Rect(parent, "BoardHud");
+            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0, 1);
+            panel.sizeDelta = new Vector2(660, 343);
+            panel.anchoredPosition = new Vector2(10, -8);
+            if (_art.BoardHud != null)
+            {
+                var bg = panel.gameObject.AddComponent<RawImage>();
+                bg.texture = _art.BoardHud;
+                bg.uvRect = BoardHudUv;
+                bg.raycastTarget = false;
+            }
+            else panel.gameObject.AddComponent<Image>().color = new Color(0.08f, 0.07f, 0.06f, 0.82f);
+
+            BuildTrust(panel, s);
+            BuildSuspicionList(panel, s);
+            BuildClock(panel, s, onClock);
+            BuildRemaining(panel, s);
         }
 
-        /// <summary>왼쪽 세로형 종이 패널: 고정 조직 문양 + 바깥 원형 테두리가 시계 방향으로 채워지는 신뢰도 게이지.</summary>
-        private void BuildTrust(RectTransform parent, GameSession s)
-        {
-            var panel = Ui.Anchor(Ui.Panel(parent, "OrgTrust", PaperColor), 0.006f, 0.50f, 0.096f, 0.94f);
-            var title = Ui.Label(panel, "조직 신뢰도", 22, InkColor, TextAnchor.MiddleCenter);
-            Ui.Anchor(title.rectTransform, 0, 0.84f, 1, 0.98f);
+        /// <summary>HUD 그림 안 영역(왼쪽에서 x, 위에서 y — 그림 크기 기준 0~1).</summary>
+        private static RectTransform Area(RectTransform panel, string name, float x0, float top0, float x1, float top1) =>
+            Ui.Anchor(Ui.Rect(panel, name), x0, 1 - top1, x1, 1 - top0);
 
-            var gauge = Ui.Rect(panel, "Gauge");
+        /// <summary>왼쪽 세로형 종이: 고정 조직 문양 + 바깥 원형 테두리가 시계 방향으로 채워지는 신뢰도 게이지.</summary>
+        private void BuildTrust(RectTransform panel, GameSession s)
+        {
+            var paper = Area(panel, "OrgTrust", 0.021f, 0.095f, 0.203f, 0.784f);
+            var title = Ui.Label(paper, "조직 신뢰도", 20, InkColor, TextAnchor.MiddleCenter);
+            Ui.Anchor(title.rectTransform, 0, 0.80f, 1, 0.95f);
+
+            var gauge = Ui.Rect(paper, "Gauge");
             gauge.anchorMin = gauge.anchorMax = new Vector2(0.5f, 0.52f);
-            gauge.sizeDelta = new Vector2(140, 140);
+            gauge.sizeDelta = new Vector2(96, 96);
             var back = gauge.gameObject.AddComponent<Image>();
             back.sprite = Ring;
             back.color = new Color(0.35f, 0.30f, 0.26f, 0.35f);
@@ -132,32 +182,32 @@ namespace CaseFileOmission.Playtest
             // 조직 문양: 정식 문양이 없어 임시 원판 + 글자(TEST_TEMP). 게이지와 달리 값에 따라 바뀌지 않는다.
             var emblem = Ui.Rect(gauge, "Emblem");
             emblem.anchorMin = emblem.anchorMax = new Vector2(0.5f, 0.5f);
-            emblem.sizeDelta = new Vector2(96, 96);
+            emblem.sizeDelta = new Vector2(64, 64);
             var disc = emblem.gameObject.AddComponent<Image>();
             disc.sprite = Disc;
             disc.color = new Color(0.20f, 0.15f, 0.12f, 1f);
-            var mark = Ui.Label(emblem, "◆", 44, PaperColor, TextAnchor.MiddleCenter);
+            var mark = Ui.Label(emblem, "◆", 30, PaperColor, TextAnchor.MiddleCenter);
             Ui.Stretch(mark.rectTransform);
 
-            var value = Ui.Label(panel, $"{s.Organization.Trust:0} / 100", 22, InkColor, TextAnchor.MiddleCenter);
-            Ui.Anchor(value.rectTransform, 0, 0.06f, 1, 0.22f);
+            var value = Ui.Label(paper, $"{s.Organization.Trust:0} / 100", 20, InkColor, TextAnchor.MiddleCenter);
+            Ui.Anchor(value.rectTransform, 0, 0.12f, 1, 0.26f);
         }
 
-        /// <summary>중앙 「의심도」 목록: 인물별 한 줄(왼쪽 얼굴 초상, 오른쪽 가로 게이지와 수치). 약 3명이 보이고 목록 전체를 위아래로 드래그해 스크롤한다.</summary>
-        private void BuildSuspicionList(RectTransform parent, GameSession s)
+        /// <summary>가운데 칠판 「의심도」 목록: 인물별 한 줄(이름, 가로 게이지, 수치/100 — 초상 없음, 사용자 지정 2026-12-01). 약 3명이 보이고 목록 전체를 위아래로 드래그해 스크롤한다.</summary>
+        private void BuildSuspicionList(RectTransform panel, GameSession s)
         {
-            var panel = Ui.Anchor(Ui.Panel(parent, "Suspicion", new Color(0.08f, 0.07f, 0.06f, 0.82f)), 0.37f, 0.785f, 0.63f, 0.99f);
-            var title = Ui.Label(panel, "의심도", 22, Ui.TextColor, TextAnchor.MiddleCenter);
-            Ui.Anchor(title.rectTransform, 0, 0.83f, 1, 1);
-            var area = Ui.Anchor(Ui.Rect(panel, "List"), 0.02f, 0.03f, 0.98f, 0.83f);
+            var title = Ui.Label(panel, "의심도", 24, Ui.TextColor, TextAnchor.MiddleLeft);
+            Ui.Anchor(title.rectTransform, 0.245f, 1 - 0.32f, 0.70f, 1 - 0.12f);
+            // 아래 찢어진 종이(잔여시간)와 겹치지 않게 그 위까지만 — 약 3명이 보인다.
+            var area = Area(panel, "Suspicion", 0.228f, 0.365f, 0.728f, 0.745f);
             var content = Ui.Scroll(area, new Color(0, 0, 0, 0));
             var scroll = area.GetComponent<ScrollRect>();
             scroll.movementType = ScrollRect.MovementType.Clamped;
             content.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(4, 4, 2, 2);
-            content.GetComponent<VerticalLayoutGroup>().spacing = 3;
+            content.GetComponent<VerticalLayoutGroup>().spacing = 2;
 
             foreach (var (id, value) in SuspicionRows(s))
-                SuspicionRow(content, id, value);
+                SuspicionRow(content, id == s.HandlerPoliceId ? PlaytestTexts.PoliceName(id) : PlaytestTexts.TempName(s, id), value);
         }
 
         /// <summary>
@@ -177,81 +227,87 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private void SuspicionRow(RectTransform content, string id, float value)
+        private void SuspicionRow(RectTransform content, string name, float value)
         {
-            var row = Ui.Rect(content, "Row:" + id);
+            var row = Ui.Rect(content, "Row:" + name);
             var le = row.gameObject.AddComponent<LayoutElement>();
-            le.minHeight = le.preferredHeight = 50;
+            le.minHeight = le.preferredHeight = 38;
 
-            var portrait = Ui.Rect(row, "Portrait");
-            portrait.anchorMin = new Vector2(0, 0.5f);
-            portrait.anchorMax = new Vector2(0, 0.5f);
-            portrait.pivot = new Vector2(0, 0.5f);
-            portrait.sizeDelta = new Vector2(46, 46);
-            portrait.anchoredPosition = new Vector2(2, 0);
-            var img = portrait.gameObject.AddComponent<RawImage>();
-            img.texture = Portrait(id);
-            img.raycastTarget = false;
-            if (img.texture == null) img.color = new Color(0.4f, 0.4f, 0.4f);
+            // 게이지 위 왼쪽 이름, 오른쪽 끝 「68 / 100」(시안 4).
+            var label = Ui.Label(row, name, 16, Ui.TextColor, TextAnchor.UpperLeft);
+            label.rectTransform.anchorMin = new Vector2(0, 0.5f);
+            label.rectTransform.anchorMax = new Vector2(0.7f, 1);
+            label.rectTransform.offsetMin = new Vector2(6, 0);
+            label.rectTransform.offsetMax = new Vector2(0, -2);
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var number = Ui.Label(row, $"{value:0} / 100", 15, Ui.TextColor, TextAnchor.UpperRight);
+            number.rectTransform.anchorMin = new Vector2(0.7f, 0.5f);
+            number.rectTransform.anchorMax = new Vector2(1, 1);
+            number.rectTransform.offsetMin = Vector2.zero;
+            number.rectTransform.offsetMax = new Vector2(-6, -2);
 
             var bar = Ui.Panel(row, "Bar", new Color(0.22f, 0.20f, 0.18f, 1f));
-            bar.anchorMin = new Vector2(0, 0.5f);
-            bar.anchorMax = new Vector2(1, 0.5f);
-            bar.offsetMin = new Vector2(58, -9);
-            bar.offsetMax = new Vector2(-62, 9);
+            bar.anchorMin = new Vector2(0, 0.30f);
+            bar.anchorMax = new Vector2(1, 0.30f);
+            bar.offsetMin = new Vector2(6, -4);
+            bar.offsetMax = new Vector2(-6, 4);
             bar.GetComponent<Image>().raycastTarget = false;
-            var fill = Ui.Panel(bar, "Fill", Color.Lerp(new Color(0.75f, 0.65f, 0.35f), new Color(0.75f, 0.12f, 0.10f), value / 100f));
+            var fill = Ui.Panel(bar, "Fill", Color.Lerp(new Color(0.75f, 0.65f, 0.35f), new Color(0.78f, 0.25f, 0.18f), value / 100f));
             fill.anchorMin = Vector2.zero;
             fill.anchorMax = new Vector2(Mathf.Clamp01(value / 100f), 1);
             fill.offsetMin = fill.offsetMax = Vector2.zero;
             fill.GetComponent<Image>().raycastTarget = false;
-
-            var text = Ui.Label(row, $"{value:0}", 22, Ui.TextColor, TextAnchor.MiddleRight);
-            text.rectTransform.anchorMin = new Vector2(1, 0);
-            text.rectTransform.anchorMax = new Vector2(1, 1);
-            text.rectTransform.pivot = new Vector2(1, 0.5f);
-            text.rectTransform.sizeDelta = new Vector2(56, 0);
-            text.rectTransform.anchoredPosition = new Vector2(-4, 0);
         }
 
-        private Texture2D Portrait(string id)
-        {
-            var list = _art.Portraits;
-            if (list == null || list.Length == 0) return null;
-            return list[GameSession.StableSeed("portrait:" + id) % list.Length];
-        }
-
-        /// <summary>오른쪽 세로 영역: 위 모래시계+작은 연도, 가운데 월/일, 아래 현재 시각.</summary>
-        private static void BuildClock(RectTransform parent, GameSession s, System.Action onClock)
+        /// <summary>오른쪽: 위 모래시계, 그 아래 작은 연도, 테이프 아래 칸에 월/일, 아래 꼬리표에 현재 시각.</summary>
+        private void BuildClock(RectTransform panel, GameSession s, System.Action onClock)
         {
             var date = WorldDate(s);
-            var panel = Ui.Anchor(Ui.Panel(parent, "Clock", PaperColor), 0.895f, 0.66f, 0.994f, 0.94f);
+            var column = Area(panel, "Clock", 0.75f, 0.10f, 0.952f, 0.80f);
             if (onClock != null)
-                panel.gameObject.AddComponent<Button>().onClick.AddListener(() => onClock());
+            {
+                column.gameObject.AddComponent<Image>().color = Color.clear;
+                column.gameObject.AddComponent<Button>().onClick.AddListener(() => onClock());
+            }
 
-            var icon = Ui.Rect(panel, "Hourglass");
-            icon.anchorMin = icon.anchorMax = new Vector2(0.28f, 0.86f);
-            icon.sizeDelta = new Vector2(30, 42);
-            var raw = icon.gameObject.AddComponent<RawImage>();
-            raw.texture = Hourglass;
-            raw.color = InkColor;
-            raw.raycastTarget = false;
-            var year = Ui.Label(panel, date.Year.ToString(), 22, InkColor, TextAnchor.MiddleLeft);
-            Ui.Anchor(year.rectTransform, 0.46f, 0.76f, 1, 0.96f);
+            // 모래시계 이미지(사용자 제공 2026-12-01, 원본 색 그대로), 그림 비율 유지.
+            var tex = _art.BoardHourglass;
+            if (tex != null)
+            {
+                var icon = Ui.Rect(column, "Hourglass");
+                icon.anchorMin = icon.anchorMax = new Vector2(0.5f, 0.75f);
+                const float h = 62;
+                icon.sizeDelta = new Vector2(h * tex.width / tex.height, h);
+                var raw = icon.gameObject.AddComponent<RawImage>();
+                raw.texture = tex;
+                raw.raycastTarget = false;
+            }
 
-            var day = Ui.Label(panel, $"{date.Month}월 {date.Day}일", 33, InkColor, TextAnchor.MiddleCenter);
-            Ui.Anchor(day.rectTransform, 0, 0.40f, 1, 0.72f);
+            var year = Ui.Label(column, date.Year.ToString(), 16, new Color(0.75f, 0.72f, 0.64f), TextAnchor.MiddleCenter);
+            Ui.Anchor(year.rectTransform, 0, 0.43f, 1, 0.56f);
 
-            var time = Ui.Label(panel, date.ToString("HH:mm"), 33, new Color(0.45f, 0.10f, 0.08f), TextAnchor.MiddleCenter);
-            Ui.Anchor(time.rectTransform, 0, 0.06f, 1, 0.38f);
+            var day = Ui.Label(column, $"{date.Month}월 {date.Day}일", 24, Ui.TextColor, TextAnchor.MiddleCenter);
+            Ui.Anchor(day.rectTransform, 0, 0.02f, 0.9f, 0.30f);
+
+            // 꼬리표 검은 칸(그림 기준 위에서 .773~.985) 가운데에 시각이 오게 한다.
+            var tag = Area(panel, "Time", 0.69f, 0.775f, 0.95f, 0.955f);
+            tag.localRotation = Quaternion.Euler(0, 0, 3f);
+            var time = Ui.Label(tag, date.ToString("HH:mm"), 26, Ui.TextColor, TextAnchor.MiddleCenter);
+            Ui.Stretch(time.rectTransform);
+            if (onClock != null)
+            {
+                tag.gameObject.AddComponent<Image>().color = Color.clear;
+                tag.gameObject.AddComponent<Button>().onClick.AddListener(() => onClock());
+            }
         }
 
-        /// <summary>하단 가운데: 잔여시간(이번 조사 시간대의 남은 조사 예산). 현재 시각과 별도 영역.</summary>
-        private static void BuildRemaining(RectTransform parent, GameSession s)
+        /// <summary>아래 찢어진 종이: 잔여시간(이번 조사 시간대의 남은 조사 예산). 현재 시각과 별도 영역.</summary>
+        private static void BuildRemaining(RectTransform panel, GameSession s)
         {
             int minutes = s.State.RemainingTimeSlots * GameStateController.SlotMinutes;
-            var panel = Ui.Anchor(Ui.Panel(parent, "Remaining", new Color(0.08f, 0.07f, 0.06f, 0.82f)), 0.42f, 0.008f, 0.58f, 0.06f);
-            var t = Ui.Label(panel, $"잔여시간  {minutes / 60}시간 {minutes % 60:00}분", 22, Ui.TextColor, TextAnchor.MiddleCenter);
+            var paper = Area(panel, "Remaining", 0.395f, 0.755f, 0.64f, 0.95f);
+            var t = Ui.Label(paper, $"잔여시간\n{minutes / 60}시간 {minutes % 60:00}분", 18, InkColor, TextAnchor.MiddleCenter);
             Ui.Stretch(t.rectTransform);
         }
 
@@ -285,7 +341,7 @@ namespace CaseFileOmission.Playtest
                 plate.gameObject.SetActive(shown);
                 if (!shown) continue;
                 plate.GetComponent<RawImage>().texture = names[i].IsPerson ? _art.PersonNamePlate : _art.ItemNamePlate;
-                plate.GetComponentInChildren<Text>().text = names[i].Name;
+                plate.GetComponentInChildren<TMP_Text>().text = names[i].Name;
             }
             for (int i = names.Count; i < _plates.Count; i++) _plates[i].gameObject.SetActive(false);
 
@@ -302,17 +358,18 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < statusIcons.Count; i++)
             {
                 var icon = Icon(i);
-                bool shown = statusIcons[i].tex != null && Place(cam, (RectTransform)icon.transform, statusIcons[i].pos + Vector3.up * 1.6f);
-                icon.gameObject.SetActive(shown);
+                var bubble = (RectTransform)icon.transform.parent;
+                bool shown = statusIcons[i].tex != null && Place(cam, bubble, statusIcons[i].pos + Vector3.up * 1.6f);
+                bubble.gameObject.SetActive(shown);
                 icon.texture = statusIcons[i].tex;
             }
-            for (int i = statusIcons.Count; i < _icons.Count; i++) _icons[i].gameObject.SetActive(false);
+            for (int i = statusIcons.Count; i < _icons.Count; i++) _icons[i].transform.parent.gameObject.SetActive(false);
         }
 
         public void HideWorldUi()
         {
             foreach (var p in _plates) p.gameObject.SetActive(false);
-            foreach (var i in _icons) i.gameObject.SetActive(false);
+            foreach (var i in _icons) i.transform.parent.gameObject.SetActive(false);
             if (_prompt != null) _prompt.gameObject.SetActive(false);
         }
 
@@ -358,16 +415,31 @@ namespace CaseFileOmission.Playtest
             _promptCaption.rectTransform.pivot = new Vector2(0.5f, 1);
             _promptCaption.rectTransform.sizeDelta = new Vector2(0, 30);
             _promptCaption.rectTransform.anchoredPosition = new Vector2(0, -2);
-            _promptCaption.gameObject.AddComponent<Outline>().effectColor = Color.black;
+            // 밝은 바닥 위에서도 읽히게 검은 외곽선(TextMeshPro 재질 외곽선).
+            _promptCaption.outlineWidth = 0.25f;
+            _promptCaption.outlineColor = Color.black;
         }
 
         private RawImage Icon(int index)
         {
+            // 아이콘 전용 말풍선(사용자 지정 2026-12-01)을 머리 위에 그리고, 그 위에 상태 아이콘을 얹는다.
+            // 말풍선 그림의 알파 경계 uv(0.026, 0.088, 0.951, 0.800) — 가로세로 약 1.19:1.
             while (_icons.Count <= index)
             {
-                var rt = Ui.Rect(_worldLayer, "StatusIcon");
-                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(56, 56);
+                var bubble = Ui.Rect(_worldLayer, "StatusBubble");
+                bubble.anchorMin = bubble.anchorMax = new Vector2(0.5f, 0.5f);
+                bubble.pivot = new Vector2(0.5f, 0f); // 머리 위 지점에 말풍선 아래쪽이 닿게
+                bubble.sizeDelta = new Vector2(84, 71);
+                if (_art.StatusBubble != null)
+                {
+                    var bg = bubble.gameObject.AddComponent<RawImage>();
+                    bg.texture = _art.StatusBubble;
+                    bg.uvRect = new Rect(0.026f, 0.088f, 0.951f, 0.800f);
+                    bg.raycastTarget = false;
+                }
+                var rt = Ui.Rect(bubble, "StatusIcon");
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.52f);
+                rt.sizeDelta = new Vector2(44, 44);
                 var raw = rt.gameObject.AddComponent<RawImage>();
                 raw.raycastTarget = false;
                 _icons.Add(raw);
@@ -378,35 +450,50 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── NPC 대화창 ─────────────────────────
 
         /// <summary>
-        /// 09 §3 NPC 대화창: 화면 아래 어두운 그라데이션에 NPC 이름과 현재 대화 내용을 보이고, 클릭으로 넘긴다.
-        /// 대화 내용이 끝나면 문구를 지우고 선택지를 보인다. 선택지를 고르면 창을 닫고 그 동작을 실행한다.
+        /// 09 §3 NPC 대화창(UI 시안 5·6): 화면 아래 진한 그라데이션 안에 이름(글자만) + 밑줄 + 대화 내용.
+        /// 대사는 클릭·E로 넘기고, 마지막 대사에서는 전화기처럼 대화 내용 자리에 그 대사와 「> 선택지」를 보인다(사용자 지정 2026-12-01).
+        /// 선택지를 고르면 창을 닫고 그 동작을 실행한다.
         /// </summary>
         public void ShowDialogue(string speaker, IList<string> lines, IList<(string label, Action act)> choices) =>
             ShowPages(lines.Select(l => (speaker, l)).ToList(), choices, speaker);
 
         /// <summary>
         /// 여러 화자의 대사를 한 장씩 보인다(회의 반응 등). 말하는 사람 이름 옆에 상태 표시(!·?)를 붙일 수 있다.
-        /// 마지막 장 뒤에 선택지가 있으면 선택지를, 없으면 창을 닫는다.
+        /// 마지막 장에 선택지가 있으면 함께 보이고, 없으면 넘길 때 창을 닫는다.
         /// </summary>
         public void ShowPages(IList<(string speaker, string line)> pages, IList<(string label, Action act)> choices, string choiceSpeaker = "", int index = 0)
         {
             Ui.Clear(_dialogueLayer);
             _advance = null;
-            var box = Ui.Anchor(Ui.Rect(_dialogueLayer, "Dialogue"), 0, 0, 1, 0.34f);
+            bool hasChoices = choices != null && choices.Count > 0;
+            if (index >= pages.Count && !hasChoices) { CloseDialogue(); return; }
+
+            var box = Ui.Anchor(Ui.Rect(_dialogueLayer, "Dialogue"), 0, 0, 1, 0.42f);
             var bg = box.gameObject.AddComponent<RawImage>();
             bg.texture = Gradient;
             bg.color = Color.white;
 
+            // 전화기처럼 이름·대사·선택지 모두 그라데이션의 진한 부분(아래 GradientSolid) 안에 둔다. 이름은 글자만(이미지 띠 없음).
             string speaker = index < pages.Count ? pages[index].speaker : choiceSpeaker;
-            var name = Ui.Label(box, speaker, 30, new Color(0.95f, 0.78f, 0.45f), TextAnchor.LowerLeft);
-            Ui.Anchor(name.rectTransform, 0.16f, 0.66f, 0.84f, 0.86f);
-
-            if (index < pages.Count)
+            if (!string.IsNullOrEmpty(speaker))
             {
-                var text = Ui.Label(box, pages[index].line, 26, Ui.TextColor, TextAnchor.UpperLeft);
-                Ui.Anchor(text.rectTransform, 0.16f, 0.08f, 0.84f, 0.62f);
+                var name = Ui.Label(box, speaker, 26, new Color(0.95f, 0.92f, 0.82f), TextAnchor.LowerLeft);
+                Ui.Anchor(name.rectTransform, 0.09f, 0.50f, 0.62f, 0.60f);
+                var rule = Ui.Panel(box, "NameRule", new Color(0.86f, 0.83f, 0.74f, 0.45f));
+                Ui.Anchor(rule, 0.08f, 0.485f, 0.40f, 0.485f);
+                rule.offsetMax = new Vector2(0, 2);
+                rule.GetComponent<Image>().raycastTarget = false;
+            }
+
+            // 대화 내용·선택지 자리(이름 밑줄 아래).
+            var area = Ui.Anchor(Ui.Rect(box, "Body"), 0.09f, 0.04f, 0.62f, 0.465f);
+            bool lastPage = index >= pages.Count - 1;
+            if (!lastPage || !hasChoices)
+            {
+                var text = Ui.Label(area, pages[index].line, 24, Ui.TextColor, TextAnchor.UpperLeft);
+                Ui.Stretch(text.rectTransform);
                 var hint = Ui.Label(box, "클릭 또는 E로 계속 ▼", 18, Ui.DimTextColor, TextAnchor.LowerRight);
-                Ui.Anchor(hint.rectTransform, 0.6f, 0.03f, 0.84f, 0.12f);
+                Ui.Anchor(hint.rectTransform, 0.40f, 0.03f, 0.62f, 0.12f);
                 // 대사는 자동으로 넘기지 않는다 — 클릭이나 E로만 진행한다.
                 _advance = () => ShowPages(pages, choices, choiceSpeaker, index + 1);
                 var click = box.gameObject.AddComponent<Button>();
@@ -415,14 +502,37 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
-            if (choices == null || choices.Count == 0) { CloseDialogue(); return; }
-            var list = Ui.Anchor(Ui.Rect(box, "Choices"), 0.30f, 0.06f, 0.70f, 0.64f);
-            Ui.Vertical(list, 6, 4);
+            // 전화기 선택지처럼(PhoneCallUI): 대화 내용 자리에 마지막 대사를 질문 줄로 두고, 그 아래 「> 선택지」를 글자만 쌓는다.
+            var list = Ui.Stretch(Ui.Rect(area, "Choices"));
+            var v = Ui.Vertical(list, 2, 0);
+            v.childAlignment = TextAnchor.UpperLeft;
+            if (index < pages.Count) Ui.Line(list, pages[index].line, 22, Ui.DimTextColor);
+            int size = choices.Count > 6 ? 21 : 24;
             foreach (var (label, act) in choices)
             {
                 var a = act;
-                Ui.Button(list, label, () => { Ui.Clear(_dialogueLayer); a?.Invoke(); }, true, 44, new Color(0.12f, 0.11f, 0.10f, 0.92f), 22);
+                ChoiceLine(list, label, size, () => { Ui.Clear(_dialogueLayer); a?.Invoke(); });
             }
+        }
+
+        /// <summary>전화기 선택지와 같은 모양: 상자 없이 「> 글자」, 마우스를 올리면 밝아진다.</summary>
+        private static void ChoiceLine(RectTransform parent, string label, int size, UnityEngine.Events.UnityAction onClick)
+        {
+            var rt = Ui.Rect(parent, "Choice:" + label);
+            rt.gameObject.AddComponent<LayoutElement>().minHeight = size + 10;
+            rt.gameObject.AddComponent<Image>().color = Color.clear; // 클릭 영역
+            var text = Ui.Label(rt, "> " + label, size, Color.white, TextAnchor.MiddleLeft);
+            Ui.Stretch(text.rectTransform);
+            var button = rt.gameObject.AddComponent<Button>();
+            button.targetGraphic = text;
+            var colors = button.colors;
+            colors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1f);
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = new Color(0.6f, 0.6f, 0.6f, 1f);
+            colors.selectedColor = colors.normalColor;
+            colors.fadeDuration = 0.06f;
+            button.colors = colors;
+            button.onClick.AddListener(onClick);
         }
 
         public void CloseDialogue()
@@ -454,40 +564,22 @@ namespace CaseFileOmission.Playtest
             return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
         }
 
-        /// <summary>위로 갈수록 투명해지는 검은 그라데이션(대화창 바탕).</summary>
+        /// <summary>대화창 바탕에서 진한 채로 두는 아래쪽 비율. 이름·대사는 이 안에 놓는다.</summary>
+        private const float GradientSolid = 0.62f;
+
+        /// <summary>검은 그라데이션(대화창 바탕). 전화기 아래 그라데이션처럼 아래쪽은 진한 채로 두고 그 위로 서서히 투명해진다.</summary>
         private static Texture2D Gradient
         {
             get
             {
                 if (_gradient != null) return _gradient;
                 const int h = 64;
+                const float solid = GradientSolid, alpha = 0.96f;
                 _gradient = new Texture2D(1, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
                 for (int y = 0; y < h; y++)
-                    _gradient.SetPixel(0, y, new Color(0, 0, 0, Mathf.Lerp(0.92f, 0f, Mathf.Pow(y / (h - 1f), 1.4f))));
+                    _gradient.SetPixel(0, y, new Color(0, 0, 0, alpha * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(solid, 1f, y / (h - 1f))))));
                 _gradient.Apply();
                 return _gradient;
-            }
-        }
-
-        /// <summary>임시 모래시계 아이콘(위아래 삼각형). 정식 아이콘이 생기면 교체한다.</summary>
-        private static Texture2D Hourglass
-        {
-            get
-            {
-                if (_hourglass != null) return _hourglass;
-                const int w = 30, h = 42;
-                _hourglass = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-                for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    bool frame = y < 3 || y >= h - 3;
-                    float t = Mathf.Abs(y - (h - 1) * 0.5f) / ((h - 1) * 0.5f); // 가운데 0 → 위아래 1
-                    float half = 2f + t * (w * 0.5f - 4f);
-                    bool glass = Mathf.Abs(x - (w - 1) * 0.5f) <= half && y >= 3 && y < h - 3;
-                    _hourglass.SetPixel(x, y, frame || glass ? Color.white : new Color(1, 1, 1, 0));
-                }
-                _hourglass.Apply();
-                return _hourglass;
             }
         }
     }

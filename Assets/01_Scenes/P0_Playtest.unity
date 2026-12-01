@@ -160,6 +160,7 @@ MonoBehaviour:
     StatusSweat: {fileID: 2800000, guid: 2a8490a54c2ae3c40af09fe496bb8e3f, type: 3}
     StatusEye: {fileID: 2800000, guid: 6773e255a0b669a41860bc2f9c624266, type: 3}
     StatusSound: {fileID: 2800000, guid: eeddfb460647f924495715384e839b03, type: 3}
+    StatusBubble: {fileID: 2800000, guid: f5034c914001dff4bad55921b55dc5ac, type: 3}
     PromptTalk: {fileID: 2800000, guid: 83c1ef4a31686d245974d8bb3e402a7c, type: 3}
     PromptInvestigate: {fileID: 2800000, guid: e1494c94c1dd51a40800fd19ec846303, type: 3}
     PersonNamePlate: {fileID: 2800000, guid: 73e4d0079cd03e34dba57c45c41eb06e, type: 3}
@@ -182,6 +183,21 @@ MonoBehaviour:
     ReportDetail: {fileID: 2800000, guid: 2d96c3212025d4243b6264d4b18ed322, type: 3}
     ReportPhoto: {fileID: 2800000, guid: de48b4666a1581b4bb033e1b152c7fb1, type: 3}
     ReportWriting: {fileID: 2800000, guid: ea4f19fc18ab3a142839994e7fabd56f, type: 3}
+    ReportFolder: {fileID: 2800000, guid: 0f39aa8a25b3909419958bfa4fd68607, type: 3}
+    BoardHud: {fileID: 2800000, guid: 029ec63add197bb4eb4991fe4ad5767b, type: 3}
+    BoardHourglass: {fileID: 2800000, guid: 820f8d419502e8c42bfa0bf46ca61f1e, type: 3}
+    TitleBackground: {fileID: 2800000, guid: 8750e85bacaf97042a3cb93702631ce6, type: 3}
+    TitleArrow: {fileID: 2800000, guid: 48705ceed56100a49b64aa6c9619f315, type: 3}
+    TitleButtons:
+    - {fileID: 2800000, guid: 95527b12513724647a2bd31a8cb49a89, type: 3}
+    - {fileID: 2800000, guid: 0b954407d6f45eb47a2aa6b921c1fae1, type: 3}
+    - {fileID: 2800000, guid: 1332d2bfe5c95434cabbe057df355c1f, type: 3}
+    - {fileID: 2800000, guid: f7f1dc2966b99cc48b4ad9af26f6662f, type: 3}
+    TitleButtonsOff:
+    - {fileID: 2800000, guid: df375ae020e10fa4f8243f1e75152648, type: 3}
+    - {fileID: 2800000, guid: 523f10c9480958541b1ce7058d9479d4, type: 3}
+    - {fileID: 2800000, guid: 1fe1761a80447074ebe6558361c2505c, type: 3}
+    - {fileID: 2800000, guid: 0b27da2f0fb0df04580def5a588fb7da, type: 3}
     ClueImages:
     - {fileID: 2800000, guid: 8039d40dd16c1cc479b1d8ecf3d25b41, type: 3}
     - {fileID: 2800000, guid: dc2aa7a04493cb94ba5a97b7e896a0b3, type: 3}
@@ -221,6 +237,14 @@ MonoBehaviour:
     - {fileID: 2800000, guid: d4349b8c2adc8d645997cb258c77732d, type: 3}
     - {fileID: 2800000, guid: 7f391873aeb0b1a48a12a50f7dad42d1, type: 3}
     - {fileID: 2800000, guid: 26194bf0d4bc5554c92b272e56b5d6f6, type: 3}
+    ComputerBackground: {fileID: 2800000, guid: 164f7465011f03f429dbfdeef7e88a83, type: 3}
+    ComputerOverlay: {fileID: 2800000, guid: dfef6cae598e0784c8b036ae5e9793ac, type: 3}
+    ComputerWindow: {fileID: 21300000, guid: 87dab897ba9239f429d477dfd83754d7, type: 3}
+    ComputerSearch: {fileID: 21300000, guid: e3c901d9179ae4941b01911723fe9de3, type: 3}
+    ComputerIconFolder: {fileID: 2800000, guid: f23d9a6f7cd687042a728ec219cd6200, type: 3}
+    ComputerIconDocument: {fileID: 2800000, guid: 0001324c756472a4a8bbd8b05329e7b4, type: 3}
+    ComputerIconPerson: {fileID: 2800000, guid: 0f3c0c8f71d191249b4b2678446b10f5, type: 3}
+    ComputerIconMainCase: {fileID: 2800000, guid: 89406e45f8187ca4b847fd862c1b5703, type: 3}
   DefaultSeed: 7
 --- !u!4 &539845557
 Transform:
@@ -552,6 +576,54 @@ MonoBehaviour:
     LocalPosition: {x: -1.5, y: 0.05, z: 2.4}
     RotationY: 180
     Scale: 0.9
+  FaceSheets:
+  - Face: "\uB208\uC54C"
+    Sheet: {fileID: 2800000, guid: ba403ce9da2b3144ab8d075c83d75f3f, type: 3}
+    Frames: 8
+  - Face: "\uC790\uBB3C\uC1E0"
+    Sheet: {fileID: 2800000, guid: f9f421397c045c746a0072bd91d29200, type: 3}
+    Frames: 8
+  - Face: "\uC790\uC11D"
+    Sheet: {fileID: 2800000, guid: 242b18ff2cb2d4246a48f91e7ee7070c, type: 3}
+    Frames: 8
+  - Face: "\uAE68\uC9C4 \uAC70\uC6B8"
+    Sheet: {fileID: 2800000, guid: 5fe2013ec3e46494cbd158e01ba75863, type: 3}
+    Frames: 8
+  - Face: "\uC0DD\uC120"
+    Sheet: {fileID: 2800000, guid: 2ad0a320c8f39cb48a235f10492ad9be, type: 3}
+    Frames: 8
+  - Face: "\uAF2D\uB450\uAC01\uC2DC \uC870\uC885 \uC190\uC7A1\uC774\uC640 \uC904"
+    Sheet: {fileID: 2800000, guid: 111cac74aa4875f4491f5351558d0c08, type: 3}
+    Frames: 8
+  - Face: "\uB3CB\uBCF4\uAE30"
+    Sheet: {fileID: 2800000, guid: ad2372c9c8ec71748a5b46f174137e83, type: 3}
+    Frames: 8
+  - Face: "\uC218\uCCA9"
+    Sheet: {fileID: 2800000, guid: c8b6b1302b3a6894db9952c56965e72c, type: 3}
+    Frames: 8
+  - Face: "\uCCA0\uC81C \uB36B"
+    Sheet: {fileID: 2800000, guid: e1a3c2a6df2f1134fb065ebe513eb36a, type: 3}
+    Frames: 8
+  - Face: "\uC655\uAD00"
+    Sheet: {fileID: 2800000, guid: bbaeee7a866403f4bbf7a1d1b3007106, type: 3}
+    Frames: 8
+  - Face: "\uB098\uCE68\uBC18"
+    Sheet: {fileID: 2800000, guid: e8e229c023676074082c81ddd56808f2, type: 3}
+    Frames: 8
+  - Face: "\uC785"
+    Sheet: {fileID: 2800000, guid: a34ed32283016ed458d1842b231da4e3, type: 3}
+    Frames: 8
+  - Face: "\uC870\uAC1C\uAECD\uB370\uAE30"
+    Sheet: {fileID: 2800000, guid: 757b8413a360ade4aa0d74aa57c0146b, type: 3}
+    Frames: 8
+  - Face: "\uD30C\uB9AC\uC9C0\uC625"
+    Sheet: {fileID: 2800000, guid: 955a9b39823a67e4fa539ad82fb130c1, type: 3}
+    Frames: 8
+  - Face: "\uD55C\uCABD\uB9CC \uCD1B\uB18D\uC774 \uD758\uB7EC\uB0B4\uB9B0 \uC591\uCD08"
+    Sheet: {fileID: 2800000, guid: 6bb9b933e21f7bb4386849dc4772fb19, type: 3}
+    Frames: 8
+  FaceSpriteSize: 0.4
+  FaceSpriteFps: 8
 --- !u!4 &1613268543
 Transform:
   m_ObjectHideFlags: 0

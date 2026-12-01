@@ -1,9 +1,10 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.ContractContent;
 using CaseFileOmission.Game;
 using CaseFileOmission.MainCase;
 using CaseFileOmission.NPC;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -62,108 +63,313 @@ namespace CaseFileOmission.Playtest
             finally { Ui.Font = normal; }
         }
 
+        // ───────── 컴퓨터 화면 외형(09 컴퓨터 UI 배치 시안) ─────────
+        private static readonly Color CText = new Color(0.86f, 0.87f, 0.74f, 1f);
+        private static readonly Color CDim = new Color(0.55f, 0.57f, 0.48f, 1f);
+        private static readonly Color CWindowFill = new Color(0.03f, 0.05f, 0.045f, 0.82f);
+        private static readonly Color CSelected = new Color(0.82f, 0.84f, 0.70f, 0.16f);
+
+        private string _expandedField;
+
+        private FieldArt Art => _g.Art ?? new FieldArt();
+
         private void RebuildCore()
         {
             _g.CloseWindow();
-            var body = Ui.Window(_g.WindowLayer, "컴퓨터", () => { _g.CloseWindow(); _g.RefreshHud(); }, out _);
+            var screen = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Computer"));
+            var bg = Ui.Stretch(Ui.Rect(screen, "Background"));
+            if (Art.ComputerBackground != null) bg.gameObject.AddComponent<RawImage>().texture = Art.ComputerBackground;
+            else bg.gameObject.AddComponent<Image>().color = new Color(0.02f, 0.04f, 0.035f, 1f);
+
             var cases = BuildCases();
+            if (_selectedCase >= cases.Count) _selectedCase = -1;
 
-            // 메인 화면: 상단 검색창 + 사건 목록
-            var top = Ui.Anchor(Ui.Rect(body, "Search"), 0, 0.92f, 1, 1);
-            Ui.Horizontal(top, 8);
-            var search = Ui.Input(top, "ID 검색 (문서 ID·인물 ID)");
-            Ui.Button(top, "검색", () => Search(search.text, cases)).GetComponent<LayoutElement>().preferredWidth = 160;
+            if (_selectedCase < 0)
+                BuildCaseList(screen, cases);
+            else if (_openDocIds.Count >= 2)
+                for (int i = 0; i < 2; i++) BuildDocWindow(screen, cases, i, i == 0 ? 0.086f : 0.519f, 0.481f - 0.086f, i == 0 ? "자료 A" : "자료 B");
+            else
+                BuildCaseView(screen, cases);
 
-            var msg = Ui.Label(body, _message, 19, new Color(1f, 0.85f, 0.5f));
-            Ui.Anchor(msg.rectTransform, 0, 0.87f, 1, 0.915f);
+            if (!string.IsNullOrEmpty(_message))
+            {
+                var msg = Ui.Label(screen, _message, 22, CText, TextAnchor.MiddleCenter);
+                Ui.Anchor(msg.rectTransform, 0.1f, 0.04f, 0.9f, 0.11f);
+            }
 
-            var list = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Cases"), 0, 0, 0.17f, 0.86f));
-            Ui.Line(list, "사건 목록", 21);
+            // 맨 앞에 화면 질감 레이어(클릭은 통과)
+            if (Art.ComputerOverlay != null)
+            {
+                var overlay = Ui.Stretch(Ui.Rect(screen, "Overlay")).gameObject.AddComponent<RawImage>();
+                overlay.texture = Art.ComputerOverlay;
+                overlay.raycastTarget = false;
+            }
+        }
+
+        /// <summary>메인 사건 목록: 큰 창 하나(검색창 + 사건 폴더 목록). 창의 X는 컴퓨터를 끈다.</summary>
+        private void BuildCaseList(RectTransform screen, List<CaseEntry> cases)
+        {
+            var body = CWindow(screen, "메인 사건 목록", 0.086f, 0.125f, 0.914f, 0.87f, () => { _g.CloseWindow(); _g.RefreshHud(); });
+            var search = CSearch(body, "검색", q => Search(q, cases));
+            Ui.Anchor((RectTransform)search.transform, 0, 1, 1, 1).offsetMin = new Vector2(0, -52);
+            var list = Ui.Scroll(Ui.Stretch(Ui.Rect(body, "Cases"), 0, 0, 0, 64), Color.clear);
             for (int i = 0; i < cases.Count; i++)
             {
                 int index = i;
-                Ui.Button(list, cases[i].Name, () => { _selectedCase = index; _openDocIds.Clear(); _selectedPerson = null; _message = ""; Rebuild(); },
-                    true, 56, i == _selectedCase ? Ui.AccentColor : (Color?)null);
+                CItem(list, Art.ComputerIconMainCase ?? Art.ComputerIconFolder, cases[i].Name, false,
+                    () => { _selectedCase = index; _openDocIds.Clear(); _selectedPerson = null; _expandedField = null; _message = ""; Rebuild(); });
             }
+        }
 
-            if (_selectedCase < 0 || _selectedCase >= cases.Count) return;
+        /// <summary>사건을 고른 화면: 왼쪽 위 '메인 사건 목록' 아이콘, 보고서 폴더 창, 오른쪽에 자료 또는 인물 정보 창.</summary>
+        private void BuildCaseView(RectTransform screen, List<CaseEntry> cases)
+        {
             var selected = cases[_selectedCase];
+            UnityEngine.Events.UnityAction back = () => { _selectedCase = -1; _openDocIds.Clear(); _selectedPerson = null; _expandedField = null; _message = ""; Rebuild(); };
+            CDesktopIcon(screen, Art.ComputerIconMainCase ?? Art.ComputerIconFolder, "메인 사건 목록", 0.078f, 0.745f, 0.173f, 0.885f, back);
 
-            // 보고서 폴더 창
-            var folder = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Folder"), 0.175f, 0.45f, 0.36f, 0.86f));
-            Ui.Line(folder, "보고서 폴더", 21);
+            var folder = CWindow(screen, "보고서 폴더", 0.233f, 0.125f, 0.481f, 0.87f, back);
+            var footer = Ui.Label(folder, selected.Name, 18, CDim, TextAnchor.MiddleLeft);
+            Ui.Anchor(footer.rectTransform, 0, 0, 1, 0).offsetMax = new Vector2(0, 44);
+            var line = Ui.Panel(folder, "FooterLine", new Color(CText.r, CText.g, CText.b, 0.6f));
+            Ui.Anchor(line, 0, 0, 1, 0);
+            line.offsetMin = new Vector2(-6, 48); line.offsetMax = new Vector2(6, 50);
+            var list = Ui.Scroll(Ui.Stretch(Ui.Rect(folder, "Docs"), 0, 56, 0, 0), Color.clear);
             foreach (var doc in selected.Docs)
             {
                 var d = doc;
-                Ui.Button(folder, d.Title, () => OpenDoc(d.Id), true, 50, _openDocIds.Contains(d.Id) ? Ui.AccentColor : (Color?)null);
+                CItem(list, Art.ComputerIconDocument, d.Title, _openDocIds.Contains(d.Id), () => OpenDoc(d.Id));
             }
-
-            // 인물 정보 창(자료 내용과 분리)
-            BuildPersonWindow(Ui.Anchor(Ui.Panel(body, "Persons", Ui.SubPanelColor), 0.175f, 0f, 0.36f, 0.44f), selected);
-
-            // 자료 내용 창: 최대 2개 좌우 비교, 창마다 상단 검색 + 본문
-            for (int i = 0; i < 2; i++)
-            {
-                float minX = 0.365f + i * 0.318f;
-                var win = Ui.Anchor(Ui.Panel(body, "DocWindow" + i, Ui.SubPanelColor), minX, 0, minX + 0.313f, 0.86f);
-                if (i >= _openDocIds.Count)
-                {
-                    var empty = Ui.Label(win, i == 0 ? "보고서를 선택하면 자료 내용 창이 열립니다." : "두 번째 자료를 열면 나란히 비교합니다.", 19, Ui.DimTextColor, TextAnchor.MiddleCenter);
-                    Ui.Stretch(empty.rectTransform, 20, 20, 20, 20);
-                    continue;
-                }
-                int slot = i;
-                var doc = FindDoc(cases, _openDocIds[i]);
-                var wtop = Ui.Anchor(Ui.Rect(win, "Search"), 0, 0.92f, 1, 1);
-                Ui.Horizontal(wtop, 6, 4);
-                var wsearch = Ui.Input(wtop, "이 창에서 ID 검색");
-                Ui.Button(wtop, "열기", () => { var found = FindDoc(cases, wsearch.text.Trim()); if (found != null) { _openDocIds[slot] = found.Id; Rebuild(); } else { _message = "그 ID의 자료가 없습니다."; Rebuild(); } })
-                    .GetComponent<LayoutElement>().preferredWidth = 90;
-                Ui.Button(wtop, "닫기", () => { _openDocIds.RemoveAt(slot); Rebuild(); }).GetComponent<LayoutElement>().preferredWidth = 90;
-                var content = Ui.Scroll(Ui.Anchor(Ui.Rect(win, "Body"), 0, 0, 1, 0.91f));
-                Ui.Line(content, doc != null ? doc.Body : "(자료 없음)", 20);
-            }
-        }
-
-        private void BuildPersonWindow(RectTransform win, CaseEntry selected)
-        {
-            var content = Ui.Scroll(Ui.Stretch(Ui.Rect(win, "Scroll"), 2, 2, 2, 2));
-            Ui.Line(content, "인물 정보", 21);
-            if (selected.PersonIds.Count == 0) { Ui.Line(content, "(인물 자료 없음)", 18, Ui.DimTextColor); return; }
-
-            var row = Ui.Row(content, 40);
             foreach (var id in selected.PersonIds)
             {
                 string pid = id;
-                Ui.Button(row, IsUnlocked(pid) ? PlaytestTexts.TempName(S, pid) : "????????", () => { _selectedPerson = pid; Rebuild(); },
-                    true, 40, pid == _selectedPerson ? Ui.AccentColor : (Color?)null, 17);
+                CItem(list, Art.ComputerIconPerson, IsUnlocked(pid) ? PlaytestTexts.TempName(S, pid) : "????????", pid == _selectedPerson,
+                    () => { _selectedPerson = pid; _expandedField = null; Rebuild(); });
             }
-            if (_selectedPerson == null) return;
 
-            // 왼쪽 이미지(임시 사각형) + 오른쪽 이름·상세. 레이아웃 그룹 안이라 세로로 쌓는다.
-            var portrait = Ui.Panel(content, "Portrait", new Color(0.3f, 0.3f, 0.32f));
-            var le = portrait.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 70;
-            var ptext = Ui.Label(portrait, "[인물 사진 — 임시]", 16, Ui.DimTextColor, TextAnchor.MiddleCenter);
-            Ui.Stretch(ptext.rectTransform);
-
-            string person = _selectedPerson;
-            Ui.Line(content, "이름: " + (IsUnlocked(person) ? $"{PlaytestTexts.TempName(S, person)} ({PlaytestTexts.PersonCode(person)})" : "????????"), 19);
-            _personGuesses.TryGetValue(person, out var guess);
-            ChoiceRow(content, "직업", OccupationOptions, guess.occupation, v => SetGuess(person, v, null, null));
-            ChoiceRow(content, "사망 원인", CauseOptions, guess.cause, v => SetGuess(person, null, v, null));
-            ChoiceRow(content, "사망 요인/도구", ToolOptions, guess.tool, v => SetGuess(person, null, null, v));
+            if (_selectedPerson != null)
+                BuildPersonWindow(screen, selected);
+            else if (_openDocIds.Count == 1)
+                BuildDocWindow(screen, cases, 0, 0.519f, 0.481f - 0.086f, null);
+            else
+            {
+                var empty = CWindow(screen, "자료 제목", 0.519f, 0.125f, 0.914f, 0.87f, null);
+                var search = CSearch(empty, "[ID 검색]", q => Search(q, cases));
+                Ui.Anchor((RectTransform)search.transform, 0, 1, 1, 1).offsetMin = new Vector2(0, -52);
+                var hint = Ui.Label(empty, "보고서 폴더에서 자료를 고르거나 ID를 검색하세요.", 20, CDim, TextAnchor.MiddleCenter);
+                Ui.Stretch(hint.rectTransform, 20, 20, 20, 80);
+            }
         }
 
-        private void ChoiceRow(RectTransform parent, string label, string[] options, string current, System.Action<string> onPick)
+        /// <summary>자료 내용 창. 창 위 검색으로 이 창에 다른 자료를 열고, X로 닫는다.</summary>
+        private void BuildDocWindow(RectTransform screen, List<CaseEntry> cases, int slot, float minX, float width, string title)
         {
-            Ui.Line(parent, $"{label}: {current ?? "선택 안 함"}", 17, Ui.DimTextColor);
-            var row = Ui.Row(parent, 34);
+            var doc = FindDoc(cases, _openDocIds[slot]);
+            var win = CWindow(screen, title ?? (doc != null ? doc.Title : "자료"), minX, 0.125f, minX + width, 0.87f,
+                () => { _openDocIds.RemoveAt(slot); Rebuild(); });
+            var search = CSearch(win, "[ID 검색]", q =>
+            {
+                var found = FindDoc(cases, q);
+                if (found != null) { _openDocIds[slot] = found.Id; Rebuild(); }
+                else Search(q, cases);
+            });
+            Ui.Anchor((RectTransform)search.transform, 0, 1, 1, 1).offsetMin = new Vector2(0, -52);
+            var content = Ui.Scroll(Ui.Stretch(Ui.Rect(win, "Body"), 0, 0, 0, 64), Color.clear);
+            Ui.Line(content, doc != null ? doc.Body : "(자료 없음)", 22, CText);
+        }
+
+        /// <summary>인물 정보 창: 인물 이미지, 이름(ID 해금 전 ????????), 직업·사망 원인·사망 요인/도구 선택.</summary>
+        private void BuildPersonWindow(RectTransform screen, CaseEntry selected)
+        {
+            string person = _selectedPerson;
+            var win = CWindow(screen, "인물 정보", 0.519f, 0.125f, 0.914f, 0.87f, () => { _selectedPerson = null; _expandedField = null; Rebuild(); });
+            var content = Ui.Scroll(Ui.Stretch(Ui.Rect(win, "Scroll")), Color.clear);
+
+            var holder = Ui.Rect(content, "PortraitRow");
+            holder.gameObject.AddComponent<LayoutElement>().preferredHeight = 230;
+            var frame = Ui.Rect(holder, "Portrait");
+            frame.anchorMin = frame.anchorMax = new Vector2(0.5f, 1);
+            frame.pivot = new Vector2(0.5f, 1);
+            frame.sizeDelta = new Vector2(220, 220);
+            var portrait = frame.gameObject.AddComponent<RawImage>();
+            portrait.texture = PortraitFor(person);
+            portrait.raycastTarget = false;
+            CBorder(frame, 2);
+
+            Ui.Line(content, "이름: " + (IsUnlocked(person) ? $"{PlaytestTexts.TempName(S, person)} ({PlaytestTexts.PersonCode(person)})" : "????????"), 24, CText);
+            _personGuesses.TryGetValue(person, out var guess);
+            ChoiceRow(content, "occupation", "직업", OccupationOptions, guess.occupation, v => SetGuess(person, v, null, null));
+            ChoiceRow(content, "cause", "사망 원인", CauseOptions, guess.cause, v => SetGuess(person, null, v, null));
+            ChoiceRow(content, "tool", "사망 요인/도구", ToolOptions, guess.tool, v => SetGuess(person, null, null, v));
+        }
+
+        /// <summary>해금 전에는 실루엣(00), 해금 후에는 인물 코드로 고른 임시 초상(TEST_TEMP).</summary>
+        private Texture2D PortraitFor(string personId)
+        {
+            var portraits = Art.Portraits;
+            if (portraits == null || portraits.Length == 0) return null;
+            if (!IsUnlocked(personId) || portraits.Length == 1) return portraits[0];
+            return portraits[1 + (int)(GameSession.StableSeed(personId) % (portraits.Length - 1))];
+        }
+
+        /// <summary>"항목: 값"을 누르면 아래에 선택지 목록이 펼쳐진다.</summary>
+        private void ChoiceRow(RectTransform parent, string key, string label, string[] options, string current, System.Action<string> onPick)
+        {
+            bool open = _expandedField == key;
+            CTextButton(parent, $"{label}: {current ?? "선택"}", 24, open, () => { _expandedField = open ? null : key; Rebuild(); });
+            if (!open) return;
             foreach (var o in options)
             {
                 string v = o;
-                Ui.Button(row, o, () => onPick(v), true, 34, o == current ? Ui.AccentColor : (Color?)null, 14);
+                CTextButton(parent, "   " + o, 20, o == current, () => { _expandedField = null; onPick(v); });
             }
+        }
+
+        // ───────── 컴퓨터 화면 부품 ─────────
+
+        /// <summary>창 틀(9분할) + [제목] + 제목줄 X 버튼. 반환값은 본문 영역.</summary>
+        private RectTransform CWindow(RectTransform parent, string title, float minX, float minY, float maxX, float maxY, UnityEngine.Events.UnityAction onClose)
+        {
+            var root = Ui.Anchor(Ui.Rect(parent, "Window:" + title), minX, minY, maxX, maxY);
+            var fill = Ui.Stretch(Ui.Panel(root, "Fill", CWindowFill), 6, 6, 6, 6);
+            fill.GetComponent<Image>().raycastTarget = true;
+            var frame = Ui.Stretch(Ui.Rect(root, "Frame"));
+            var img = frame.gameObject.AddComponent<Image>();
+            if (Art.ComputerWindow != null)
+            {
+                img.sprite = Art.ComputerWindow;
+                img.type = Image.Type.Sliced;
+                img.pixelsPerUnitMultiplier = 1.25f;
+            }
+            else img.color = Color.clear;
+            img.raycastTarget = false;
+
+            // 도트 폰트가 위로 뜨는 만큼 아래로 내려 제목줄(위 선~아래 선) 가운데에 맞춘다.
+            var titleText = Ui.Label(root, $"[{title}]", 22, CText, TextAnchor.MiddleLeft);
+            Ui.Anchor(titleText.rectTransform, 0, 1, 1, 1);
+            titleText.rectTransform.offsetMin = new Vector2(22, -60);
+            titleText.rectTransform.offsetMax = new Vector2(-120, -12);
+
+            if (onClose != null)
+            {
+                var close = Ui.Rect(root, "Close");
+                close.anchorMin = close.anchorMax = close.pivot = new Vector2(1, 1);
+                close.sizeDelta = new Vector2(40, 40);
+                close.anchoredPosition = new Vector2(-8, -6);
+                var hit = close.gameObject.AddComponent<Image>();
+                hit.color = Color.clear;
+                close.gameObject.AddComponent<Button>().onClick.AddListener(onClose);
+            }
+
+            var body = Ui.Rect(root, "Body");
+            Ui.Stretch(body, 24, 20, 24, 62);
+            return body;
+        }
+
+        /// <summary>돋보기 검색창(9분할). Enter로 검색한다.</summary>
+        private TMP_InputField CSearch(RectTransform parent, string placeholder, System.Action<string> onSubmit)
+        {
+            var rt = Ui.Rect(parent, "Search");
+            var img = rt.gameObject.AddComponent<Image>();
+            if (Art.ComputerSearch != null)
+            {
+                img.sprite = Art.ComputerSearch;
+                img.type = Image.Type.Sliced;
+                img.pixelsPerUnitMultiplier = 5.6f;
+            }
+            else img.color = new Color(0, 0, 0, 0.4f);
+
+            var input = Ui.InputOn(rt, placeholder, "", false, 22, CText, CDim, new Vector4(48, 4, 14, 4));
+            input.targetGraphic = img;
+            input.transition = Selectable.Transition.None;
+            input.onEndEdit.AddListener(v =>
+            {
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+                    onSubmit(v.Trim());
+            });
+            return input;
+        }
+
+        /// <summary>목록 한 줄: 아이콘 + [이름]. 선택된 줄은 테두리와 옅은 바탕.</summary>
+        private void CItem(RectTransform list, Texture2D icon, string label, bool selected, UnityEngine.Events.UnityAction onClick)
+        {
+            var row = Ui.Rect(list, "Item:" + label);
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = 54;
+            var bg = row.gameObject.AddComponent<Image>();
+            bg.color = selected ? CSelected : Color.clear;
+            if (selected) CBorder(row, 2);
+            var button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = bg;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1, 1, 1, 1);
+            button.colors = colors;
+            button.onClick.AddListener(onClick);
+
+            if (icon != null)
+            {
+                var ic = Ui.Rect(row, "Icon");
+                ic.anchorMin = ic.anchorMax = new Vector2(0, 0.5f);
+                ic.sizeDelta = new Vector2(46, 46);
+                ic.anchoredPosition = new Vector2(32, 0);
+                var ri = ic.gameObject.AddComponent<RawImage>();
+                ri.texture = icon;
+                ri.raycastTarget = false;
+            }
+            var text = Ui.Label(row, $"[{label}]", 24, CText, TextAnchor.MiddleLeft);
+            Ui.Stretch(text.rectTransform, icon != null ? 68 : 12, 0, 8, 0);
+        }
+
+        /// <summary>바탕화면 아이콘(아이콘 + 아래 이름, 테두리).</summary>
+        private void CDesktopIcon(RectTransform parent, Texture2D icon, string label, float minX, float minY, float maxX, float maxY, UnityEngine.Events.UnityAction onClick)
+        {
+            var root = Ui.Anchor(Ui.Rect(parent, "Desktop:" + label), minX, minY, maxX, maxY);
+            var bg = root.gameObject.AddComponent<Image>();
+            bg.color = new Color(0, 0, 0, 0.01f);
+            CBorder(root, 2);
+            root.gameObject.AddComponent<Button>().onClick.AddListener(onClick);
+            if (icon != null)
+            {
+                var ic = Ui.Anchor(Ui.Rect(root, "Icon"), 0.2f, 0.35f, 0.8f, 0.95f);
+                var ri = ic.gameObject.AddComponent<RawImage>();
+                ri.texture = icon;
+                ri.raycastTarget = false;
+            }
+            var text = Ui.Label(root, label, 20, CText, TextAnchor.MiddleCenter);
+            Ui.Anchor(text.rectTransform, 0, 0.02f, 1, 0.34f);
+        }
+
+        /// <summary>글자만 있는 버튼(선택지 줄).</summary>
+        private void CTextButton(RectTransform parent, string label, int size, bool highlighted, UnityEngine.Events.UnityAction onClick)
+        {
+            var row = Ui.Rect(parent, "Choice:" + label);
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = size + 18;
+            var img = row.gameObject.AddComponent<Image>();
+            img.color = highlighted ? CSelected : Color.clear;
+            var button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = img;
+            button.onClick.AddListener(onClick);
+            var t = Ui.Label(row, label, size, CText, TextAnchor.MiddleLeft);
+            Ui.Stretch(t.rectTransform, 8, 0, 8, 0);
+        }
+
+        /// <summary>얇은 크림색 테두리(위·아래·왼쪽·오른쪽 4줄).</summary>
+        private static void CBorder(RectTransform target, float width)
+        {
+            void Edge(float minX, float minY, float maxX, float maxY, Vector2 offMin, Vector2 offMax)
+            {
+                var e = Ui.Panel(target, "Border", CText);
+                e.anchorMin = new Vector2(minX, minY);
+                e.anchorMax = new Vector2(maxX, maxY);
+                e.offsetMin = offMin;
+                e.offsetMax = offMax;
+                e.GetComponent<Image>().raycastTarget = false;
+            }
+            Edge(0, 1, 1, 1, new Vector2(0, -width), Vector2.zero);
+            Edge(0, 0, 1, 0, Vector2.zero, new Vector2(0, width));
+            Edge(0, 0, 0, 1, Vector2.zero, new Vector2(width, 0));
+            Edge(1, 0, 1, 1, new Vector2(-width, 0), Vector2.zero);
         }
 
         /// <summary>직업·사망 원인·도구를 실제 사건 데이터와 모두 일치시켜야 인물 ID를 해금한다.</summary>

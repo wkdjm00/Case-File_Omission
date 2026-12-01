@@ -16,7 +16,7 @@ namespace CaseFileOmission.Playtest
     /// </summary>
     public sealed class TypewriterText : MonoBehaviour
     {
-        public Text Target;
+        public TMPro.TMP_Text Target;
         public RectTransform Carriage;
         public string FullText = "";
         public int StartLength;
