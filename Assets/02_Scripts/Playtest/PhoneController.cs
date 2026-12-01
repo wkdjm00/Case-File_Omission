@@ -117,6 +117,8 @@ namespace CaseFileOmission.Playtest
 
         private void Next()
         {
+            // 통화 UI가 선택지를 표시 중이면 선택 버튼 외에는 다음 단계로 넘길 수 없다.
+            if (_ui != null && _ui.IsWaitingForChoice) return;
             _index++;
             if (_index >= _steps.Count)
             {
