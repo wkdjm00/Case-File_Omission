@@ -542,14 +542,14 @@ namespace CaseFileOmission.Playtest.Editor
                 roots.Add(prefabStage.prefabContentsRoot);
 
             var manager = SceneVisibilityManager.instance;
-            var visited = new HashSet<int>();
+            var visited = new HashSet<EntityId>();
             int changed = 0;
             foreach (var root in roots.Distinct())
             {
                 foreach (var item in root.GetComponentsInChildren<Transform>(true))
                 {
                     var go = item.gameObject;
-                    if (!visited.Add(go.GetInstanceID())) continue;
+                    if (!visited.Add(go.GetEntityId())) continue;
                     if (!TryGetRoomStructureLockTarget(item, out bool includeDescendants)) continue;
 
                     if (locked) manager.DisablePicking(go, includeDescendants);
