@@ -340,28 +340,65 @@ namespace CaseFileOmission.Playtest
         /// 차례를 넘기면 다음 참가자(NPC·경찰)가 차례대로 발언한다: 카드를 낸 사람은 그 자료를 가운데에 놓으며 말하고, 아니면 의견을 말한다.
         /// 발언이 끝나 차례가 다시 돌아오면, 지금 가능한 경우에만 결론 제안·회의 마치기를 선택지로 보인다.
         /// </summary>
+        /// <summary>
+        /// 플레이어가 차례를 끝내면 다른 참가자의 발언·새 카드·의문을 먼저 처리한다.
+        /// 모두 새 자료를 내지 않고 미처리 의문도 없을 때만 회의를 계속할지 묻는다.
+        /// </summary>
         private void EndTurn()
         {
             var s = S;
             var result = s.EndPlayerTurn();
-            if (result.Success)
-                foreach (var p in s.LastParticipantPlays.Where(p => p.MaterialId != null))
-                    _tableCards.Add((p.MaterialId, false));
+            var newCards = result.Success
+                ? s.LastParticipantPlays.Where(p => p.MaterialId != null).ToList()
+                : new List<GameSession.ParticipantCardPlay>();
+
+            foreach (var play in newCards)
+                _tableCards.Add((play.MaterialId, false));
+
             Do(result);
-            if (!result.Success || S.State.CurrentPhase != GamePhase.Meeting) return;
-            _g.ShowDialogue(TurnStatements(), RoundChoices());
+            if (!result.Success || S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver) return;
+
+            // 미처리 의문이 있으면 대화 선택지보다 먼저 대응한다.
+            if (UniqueOpenQuestionRepresentatives(includeDeferred: false).Count > 0)
+            {
+                ShowNextOpenQuestionDialogue();
+                return;
+            }
+
+            // NPC·경찰이 새 카드를 냈다면 그 발언을 먼저 읽힌다. 한 바퀴를 돌았다는 이유만으로
+            // 회의를 계속할지/끝낼지 묻지 않고, 플레이어 차례를 그대로 돌려준다.
+            if (newCards.Count > 0)
+            {
+                var statements = TurnStatements();
+                if (statements.Count > 0)
+                    _g.ShowDialogue(statements);
+                else
+                    Rebuild();
+                return;
+            }
+
+            // 이번 순환에서 다른 참가자 모두 새 자료를 내지 않았고 처리할 의문도 없을 때만 확인한다.
+            var prompt = new List<(string, string)>
+            {
+                ("회의", "오늘은 더 이상 새로 제시될 자료가 없는 것 같습니다. 회의를 계속 진행할까요?")
+            };
+            _g.ShowDialogue(prompt, RoundChoices());
         }
 
-        /// <summary>차례가 돌아왔을 때의 선택지. 결론 제안은 지목할 인물(보고서 가해자 문단)이 있고 열린 의문이 없을 때만.</summary>
+        /// <summary>추가 자료가 없을 때만 표시되는 회의 계속 여부. 결론 제안은 미처리 의문이 없을 때 가능하다.</summary>
         private List<(string, System.Action)> RoundChoices()
         {
             var s = S;
             var choices = new List<(string, System.Action)>();
-            bool openQuestions = s.MeetingResolver.Questions.Any(q => !q.IsClosed && q.State != CardQuestionState.Deferred);
+            bool openQuestions = UniqueOpenQuestionRepresentatives(includeDeferred: false).Count > 0;
             if (_accused != null && !openQuestions)
                 choices.Add(($"결론을 제안한다 — {PlaytestTexts.TempName(s, _accused)}{(s.IsSuicideClaim(_accused) ? "(자살)" : "")}", ProposeConclusion));
-            choices.Add(("회의를 마친다 (다음 조사 시간대로)", () => Do(s.LeaveMeeting())));
-            choices.Add(("회의를 계속한다", null));
+            choices.Add(("회의를 계속 진행한다", () =>
+            {
+                _message = "";
+                Rebuild();
+            }));
+            choices.Add(("오늘 회의를 마친다 (다음 조사 시간대로)", () => Do(s.LeaveMeeting())));
             return choices;
         }
 
