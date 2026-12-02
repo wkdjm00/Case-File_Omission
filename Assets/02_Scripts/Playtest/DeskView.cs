@@ -546,8 +546,9 @@ namespace CaseFileOmission.Playtest
                     float frameWidth = paperWidth * 1.08f;
                     float frameHeight = paperHeight * 1.08f;
                     float paperBackOffset = ProjectedHalfExtent(cameraDirection) + 0.012f;
+                    // 종이만 화면을 채우지 않도록 프레임을 아래로 내려 타자기 본체도 화면에 남긴다.
                     Vector3 frameCenter = bounds.center
-                        + up * (modelHeight * 0.5f + paperHeight * 0.5f)
+                        + up * (modelHeight * 0.28f + paperHeight * 0.5f)
                         - cameraDirection * paperBackOffset;
 
                     fov = 21f;
