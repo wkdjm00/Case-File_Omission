@@ -156,9 +156,14 @@ namespace CaseFileOmission.ContractContent
                                     ? " 한 번의 충돌 흔적이 아니라 같은 위치와 주변에 반복된 공격 흔적이 남아 있어, 여러 차례 공격으로 상해가 누적됐을 가능성이 있다."
                                     : "");
                 }
+                else if (m.MaterialId.Contains("discovery-testimony"))
+                {
+                    m.Title = $"{source}의 최초 발견 진술";
+                    m.Content = $"{source}: \"{aboutTime}쯤 {aboutRoom}에 들어와 사건이 벌어진 흔적을 처음 발견하고 신고했어요.\"";
+                }
                 else if (m.MaterialId.Contains("witness-testimony"))
                 {
-                    m.Title = $"{source}의 목격 진술";
+                    m.Title = $"{source}의 범행 목격 진술";
                     m.Content = $"{source}: \"{aboutTime}쯤 {aboutRoom}에서 {perp}이(가) {ActionPhrase(c.PrimaryCrimeType, victim)} 걸 봤어요.\"";
                 }
                 else if (m.MaterialId.Contains("presence-testimony") || m.MaterialId.Contains("false-alibi"))
