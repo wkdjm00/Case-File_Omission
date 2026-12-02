@@ -2856,11 +2856,13 @@ namespace CaseFileOmission.Playtest
             }
             CameraPose(me, out var pos, out var rot);
             var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
-            if (Board != null) pos = Board.ResolveCameraPosition(focus, pos);
             var t = MainCamera.transform;
             float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
-            t.position = Vector3.Lerp(t.position, pos, k);
-            t.rotation = Quaternion.LookRotation(me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f) - t.position);
+            var smoothedPosition = Vector3.Lerp(t.position, pos, k);
+            // 보간 중에도 벽을 통과하지 않도록 실제 카메라 위치를 한 번 더 제한한다.
+            if (Board != null) smoothedPosition = Board.ResolveCameraPosition(focus, smoothedPosition);
+            t.position = smoothedPosition;
+            t.rotation = Quaternion.LookRotation(focus - t.position);
             _boardCamPos = t.position;
             _boardCamRot = t.rotation;
         }
