@@ -1357,7 +1357,11 @@ namespace CaseFileOmission.Playtest
                             .ThenBy(roomId => roomId, StringComparer.Ordinal)
                             .FirstOrDefault();
 
-                        if (targetRoom == null) break;
+                        if (targetRoom == null)
+                        {
+                            AutoPlayTrace("NO_TARGET", "더 조사하거나 대화할 수 있는 대상 방이 없습니다. " + AutoPlaySnapshot());
+                            break;
+                        }
 
                         if (Session.PlayerRoom != targetRoom)
                         {
@@ -1365,6 +1369,7 @@ namespace CaseFileOmission.Playtest
                             if (path == null)
                             {
                                 visitedRooms.Add(targetRoom);
+                                AutoPlayTrace("PATH_MISSING", $"from={Session.PlayerRoom}; to={targetRoom}; 이동 경로가 없어 건너뜀. {AutoPlaySnapshot()}", true);
                                 continue;
                             }
 
@@ -1486,7 +1491,7 @@ namespace CaseFileOmission.Playtest
                     {
                         completionStatus = "조사와 회의 자동 진행 완료";
                         AutoPlayTrace("RUN_COMPLETE", $"조사 {completedBlocks}개 블록과 회의를 자동 진행했습니다. {AutoPlaySnapshot()}", true);
-                        Toast("자동 테스트 완료: 조사, 손패 선택, 회의까지 자동 진행했습니다. 진단 로그를 확인하세요.");
+                        Toast($"자동 테스트 완료: 행동 실패 {_autoPlayFailureCount}건, Unity 오류 {_autoPlayUnityErrorCount}건, 경고 {_autoPlayWarningCount}건. 진단 로그를 확인하세요.");
                     }
                     else
                     {
