@@ -70,6 +70,7 @@ namespace CaseFileOmission.Playtest.Editor
             desk.transform.position = DeskView.DeskOrigin;
             desk.CandlePrefab = Load(Candles + "SM_candle_14.prefab");
             desk.Telephone = PlaceTelephone(desk.transform);
+            desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
             desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
             game.Desk = desk;
 
@@ -251,6 +252,7 @@ namespace CaseFileOmission.Playtest.Editor
             {
                 Undo.RecordObject(game.Desk, "메인화면 배치 프리팹 연결");
                 game.Desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
+                game.Desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
                 EditorUtility.SetDirty(game.Desk);
             }
             game.MeetingLecternPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/00_Prefabs/Reception_RepeatedFurniture/Lectern.prefab");
