@@ -64,6 +64,7 @@ namespace CaseFileOmission.Playtest
         // 결과 화면용: 의뢰 시작 시점 값
         private float _trustAtStart, _handlerSuspicionAtStart;
         private string _resultShownFor;
+        private bool _meetingResultOpen;
 
         private ComputerScreen _computer;
         private ReportScreen _report;
@@ -276,6 +277,7 @@ namespace CaseFileOmission.Playtest
 
         public void CloseWindow()
         {
+            _finalReport?.DestroyVisual();
             Ui.Clear(WindowLayer);
             if (Stage != null) Stage.Hide();
         }
@@ -288,6 +290,8 @@ namespace CaseFileOmission.Playtest
 
         private void ClearLayers()
         {
+            _meetingResultOpen = false;
+            _finalReport?.DestroyVisual();
             Ui.Clear(_hudLayer);
             Ui.Clear(WindowLayer);
             Ui.Clear(_modalLayer);
@@ -828,31 +832,41 @@ namespace CaseFileOmission.Playtest
         public void ShowMeetingResult(string title, string details)
         {
             Ui.Clear(_modalLayer);
+            _meetingResultOpen = true;
+
             var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "MeetingResultOverlay"));
             var shade = overlay.gameObject.AddComponent<Image>();
             shade.color = new Color(0, 0, 0, 0.28f);
 
-            var paper = Ui.Anchor(Ui.Rect(overlay, "MeetingResultPaper"), 0.30f, 0.29f, 0.70f, 0.71f);
+            // 버튼 없이 회의장 위에 기록지 한 장만 띄운다.
+            var paper = Ui.Anchor(Ui.Rect(overlay, "MeetingResultPaper"), 0.27f, 0.22f, 0.73f, 0.78f);
             ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
-                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+                new Color(0.96f, 0.93f, 0.85f, 1f));
 
-            var heading = Ui.Label(paper, title, 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(heading.rectTransform, 0.08f, 0.78f, 0.92f, 0.92f);
+            var heading = Ui.Label(paper, title, 29, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.79f, 0.92f, 0.93f);
             var rule = Ui.Panel(paper, "ResultRule", ReportScreen.Ink);
-            Ui.Anchor(rule, 0.28f, 0.765f, 0.72f, 0.77f);
+            Ui.Anchor(rule, 0.28f, 0.775f, 0.72f, 0.78f);
 
-            var result = Ui.Label(paper, details, 20, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(result.rectTransform, 0.08f, 0.34f, 0.92f, 0.72f);
+            var result = Ui.Label(paper, details, 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(result.rectTransform, 0.08f, 0.35f, 0.92f, 0.73f);
             result.enableAutoSizing = true;
-            result.fontSizeMin = 16;
-            result.fontSizeMax = 20;
+            result.fontSizeMin = 19;
+            result.fontSizeMax = 25;
 
-            var button = Ui.Button(paper, "회의로 돌아가기", () =>
-            {
-                Ui.Clear(_modalLayer);
+            var hint = Ui.Label(paper, "클릭 또는 Enter로 회의로 돌아간다", 17, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(hint.rectTransform, 0.10f, 0.12f, 0.90f, 0.23f);
+        }
+
+        private void CloseMeetingResult()
+        {
+            if (!_meetingResultOpen) return;
+            _meetingResultOpen = false;
+            Ui.Clear(_modalLayer);
+            if (Current == View.Meeting && Session != null && Session.State.CurrentPhase == GamePhase.Meeting)
                 _meeting.Open();
-            }, true, 38, ReportScreen.InkRed, 16);
-            Ui.Anchor((RectTransform)button.transform, 0.27f, 0.10f, 0.73f, 0.22f);
+            else
+                RefreshHud();
         }
 
         private void ShowEnding()
@@ -1292,14 +1306,40 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             if (Session == null) return;
+
+            // 회의 결론 기록지는 버튼 없이 클릭 또는 Enter/Esc로 닫는다.
+            if (_meetingResultOpen)
+            {
+                bool dismiss = kb != null &&
+                    (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
+                     || kb.escapeKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
+                var resultMouse = Mouse.current;
+                if (!dismiss && resultMouse != null && resultMouse.leftButton.wasPressedThisFrame)
+                    dismiss = true;
+                if (dismiss) CloseMeetingResult();
+                return;
+            }
+
             if (kb != null)
             {
                 if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
                 if (kb.f5Key.wasPressedThisFrame) SaveGame();
                 if (kb.f9Key.wasPressedThisFrame && !_autoPlaySession && AnySave) LoadGame();
-                // 책상 버튼 목록이 없어져 타이틀로는 Esc(열린 창·통화·확대 시점이 없을 때만).
-                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_deskFocused && !_cameraMoving
-                    && WindowLayer.childCount == 0 && _modalLayer.childCount == 0) { ShowTitle(); return; }
+                // 최종 보고서 종이는 확대된 타자기 앞에서 Escape로 접는다.
+                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving)
+                {
+                    if (_finalReport != null && _finalReport.IsOpen)
+                    {
+                        _finalReport.Close();
+                        return;
+                    }
+
+                    if (!_deskFocused && WindowLayer.childCount == 0 && _modalLayer.childCount == 0)
+                    {
+                        ShowTitle();
+                        return;
+                    }
+                }
             }
 
             Desk.SetRinging(Current == View.Desk && !_phone.InCall && (Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver
