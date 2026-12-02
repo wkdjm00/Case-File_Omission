@@ -61,7 +61,18 @@ namespace CaseFileOmission.Playtest
             var held = S.Clues.GetHeldByPlayerClueIds(S.CurrentContract.ContractId);
             availableCount = held.Count;
             int required = Mathf.Min(CardPresentationLimits.PlayerNormalTurnLimit, held.Count);
-            var hand = held.Take(required).ToList();
+            string preferredTarget = S.CurrentContract.OrgCondition.Type == CaseFileOmission.Contracts.OrganizationConditionType.DesignateOfficialCulprit
+                ? S.CurrentContract.OrgCondition.TargetId
+                : S.CurrentContract.Truth.PerpetratorId;
+            var orderedHeld = held.OrderByDescending(id =>
+                {
+                    if (string.IsNullOrEmpty(preferredTarget)) return 0;
+                    var material = S.Materials.FirstOrDefault(m => m.MaterialId == id);
+                    return material != null && (material.SubjectNpcId == preferredTarget
+                        || (material.IdentifiesPerpetrator && preferredTarget == S.CurrentContract.Truth.PerpetratorId)) ? 1 : 0;
+                })
+                .ThenBy(id => id, StringComparer.Ordinal);
+            var hand = orderedHeld.Take(required).ToList();
             var result = S.StartMeeting(hand);
             if (!result.Success)
             {

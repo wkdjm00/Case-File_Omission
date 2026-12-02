@@ -1652,14 +1652,19 @@ namespace CaseFileOmission.Playtest
                        && Session.State.CurrentPhase == GamePhase.Investigation
                        && completedBlocks < AutoPlayMaxBlocks)
                 {
+                    visitedRooms.Clear();
+                    var attemptedRecoveryRoomsThisBlock = new HashSet<string>();
+                    AutoPlayTrace("BLOCK_BEGIN", $"block={completedBlocks + 1}/{AutoPlayMaxBlocks}; {AutoPlaySnapshot()}", true);
                     while (!Session.State.IsTimeBlockEnded && !Session.IsGameOver)
                     {
                         // 우선 새로운 방을 조사하고, 조사한 방에는 다시 방문해 남은 인물과 대화한다.
                         var targetRoom = Session.Rooms.AllRoomIds
                             .Where(roomId =>
                                 (Session.State.RemainingTimeSlots >= GameSession.InvestigateCost && !visitedRooms.Contains(roomId))
-                                || HasUntalkedNpcInRoom(roomId, talkedNpcIds))
-                            .OrderBy(roomId => visitedRooms.Contains(roomId) ? 1 : 0)
+                                || HasUntalkedNpcInRoom(roomId, talkedNpcIds)
+                                || (AutoPlayIsPendingRecoveryRoom(roomId) && !attemptedRecoveryRoomsThisBlock.Contains(roomId)))
+                            .OrderBy(roomId => AutoPlayIsPendingRecoveryRoom(roomId) && !attemptedRecoveryRoomsThisBlock.Contains(roomId)
+                                ? -1 : visitedRooms.Contains(roomId) ? 1 : 0)
                             .ThenBy(roomId => roomId, StringComparer.Ordinal)
                             .FirstOrDefault();
 
@@ -1699,6 +1704,14 @@ namespace CaseFileOmission.Playtest
                             }
                         }
 
+                        if (AutoPlayIsPendingRecoveryRoom(targetRoom)
+                            && attemptedRecoveryRoomsThisBlock.Add(targetRoom))
+                        {
+                            AutoPlayTryRecoverOrganizationTarget();
+                            if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded || Session.IsGameOver)
+                                break;
+                        }
+
                         if (!visitedRooms.Contains(targetRoom)
                             && Session.State.RemainingTimeSlots >= GameSession.InvestigateCost)
                         {
@@ -1708,6 +1721,9 @@ namespace CaseFileOmission.Playtest
                                 visitedRooms.Add(targetRoom);
                                 AfterStateChange(false);
                                 RecordAutoPlayAction("방 조사 " + targetRoom, true, "조사 성공");
+                                AutoPlayTryWriteContractReport();
+                                AutoPlayTryRecoverOrganizationTarget();
+                                AutoPlayTryConcealOrganizationTargets();
                             }
                             else if (Session.State.IsTimeBlockEnded)
                             {
@@ -1736,9 +1752,15 @@ namespace CaseFileOmission.Playtest
                             if (Session.State.RemainingTimeSlots < GameSession.TalkCost) break;
                             var result = Session.TalkTo(npc.NpcId);
                             talkedNpcIds.Add(npc.NpcId);
-                            if (result.Success) AfterStateChange(false);
+                            if (result.Success)
+                            {
+                                AfterStateChange(false);
+                                AutoPlayTryWriteContractReport();
+                            }
                             RecordAutoPlayAction("NPC 대화 " + npc.NpcId, result.Success,
                                 result.Success ? "대화 성공" : PlaytestTexts.Failure(result.Failure));
+                            AutoPlayTryRecoverOrganizationTarget();
+                            AutoPlayTryConcealOrganizationTargets();
                             yield return new WaitForSeconds(0.04f);
                             if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
                                 break;
@@ -1766,7 +1788,11 @@ namespace CaseFileOmission.Playtest
                     completedBlocks++;
                     int heldCount = Session.Clues.GetHeldByPlayerClueIds(Session.CurrentContract.ContractId).Count;
                     AutoPlayTrace("BLOCK_END", $"completedBlocks={completedBlocks}; heldClues={heldCount}; {AutoPlaySnapshot()}", true);
-                    if (heldCount >= 5 || completedBlocks >= AutoPlayMaxBlocks)
+                    AutoPlayTryWriteContractReport();
+                    AutoPlayTryConcealOrganizationTargets();
+                    AutoPlayTrace("ORG_OBJECTIVE_PROGRESS",
+                        $"goal={Session.CurrentContract.OrgCondition.Type}; recoveryHeld={AutoPlayRecoveryTargetHeld()}; concealTargetsSatisfied={AutoPlayConcealTargetsSatisfied()}; heldClues={heldCount}", true);
+                    if (completedBlocks >= AutoPlayMaxBlocks)
                         break;
 
                     var advance = Session.AdvanceToNextTimeBlock();
@@ -1781,6 +1807,8 @@ namespace CaseFileOmission.Playtest
                     && Session.State.CurrentPhase == GamePhase.Investigation
                     && Session.State.IsTimeBlockEnded)
                 {
+                    AutoPlayTryWriteContractReport();
+                    AutoPlayTryConcealOrganizationTargets();
                     yield return TemporaryAutoPlayMeetingWithAutomaticHand(true);
                     if (_autoPlayMeetingStartFailed)
                     {
@@ -1792,6 +1820,14 @@ namespace CaseFileOmission.Playtest
                         completionStatus = "조사/회의 중 게임 오버";
                         AutoPlayTrace("RUN_GAME_OVER", AutoPlaySnapshot(), true);
                         Toast("자동 테스트가 게임 오버 경로에 도달했습니다. 진단 로그를 확인하세요.");
+                    }
+                    else if (Session != null && Session.CurrentContract == null && Session.LastContract != null)
+                    {
+                        completionStatus = "의뢰 종료 및 결과 화면 표시";
+                        AutoPlayLogFinalContractResult();
+                        AutoPlayTrace("RUN_CONTRACT_RESULT_VISIBLE",
+                            "의뢰가 종료되어 책상 결과 창을 표시했습니다. 사용자가 확인할 수 있도록 결과 창은 자동으로 닫지 않습니다. " + AutoPlaySnapshot(), true);
+                        Toast("의뢰가 종료됐습니다. 책상 위 결과 창에서 조직 조건과 경찰 의심도를 확인하세요.");
                     }
                     else if (Session != null && Session.State.CurrentPhase == GamePhase.Investigation)
                     {
@@ -1863,6 +1899,13 @@ namespace CaseFileOmission.Playtest
                 {
                     completionStatus = "회의 중 게임 오버";
                     AutoPlayTrace("MEETING_GAME_OVER", AutoPlaySnapshot(), true);
+                }
+                else if (Session != null && Session.CurrentContract == null && Session.LastContract != null)
+                {
+                    completionStatus = "의뢰 종료 및 결과 화면 표시";
+                    AutoPlayLogFinalContractResult();
+                    AutoPlayTrace("MEETING_RESULT_VISIBLE", "의뢰 결과 창을 책상에 표시했습니다. " + AutoPlaySnapshot(), true);
+                    Toast("의뢰 결과 창을 열었습니다. 조직 조건 달성 여부를 확인하세요.");
                 }
                 else if (Session != null && Session.State.CurrentPhase == GamePhase.Investigation)
                 {
@@ -1971,25 +2014,36 @@ namespace CaseFileOmission.Playtest
                     yield return new WaitForSeconds(0.06f);
                 }
 
-                if (session != null && !session.IsGameOver && session.State.CurrentPhase == GamePhase.Meeting)
+                if (session != null && !session.IsGameOver
+                    && session.State.CurrentPhase == GamePhase.Meeting && session.CurrentContract != null)
                 {
-                    var leave = session.LeaveMeeting();
-                    if (leave.Success)
+                    AutoPlayTryConcludeMeeting(session);
+
+                    // 결론 판정에서 예외 등이 나면 테스트를 UI 상태에 두지 않고 기존 회의 종료 흐름으로 복구한다.
+                    if (Session == session && !session.IsGameOver && session.CurrentContract != null
+                        && session.State.CurrentPhase == GamePhase.Meeting)
                     {
-                        RecordAutoPlayAction("회의 종료 및 다음 조사 단계 진입", true, "회의 종료");
-                        AfterStateChange(false);
-                        Toast("임시 회의 자동 진행 완료. 다음 조사 시간대로 돌아왔습니다.");
-                    }
-                    else
-                    {
-                        RecordAutoPlayAction("회의 종료", false, PlaytestTexts.Failure(leave.Failure));
-                        Toast("자동 회의를 마치지 못했습니다: " + PlaytestTexts.Failure(leave.Failure));
+                        var leave = session.LeaveMeeting();
+                        if (leave.Success)
+                        {
+                            RecordAutoPlayAction("회의 종료 및 다음 조사 단계 진입", true, "결론이 확정되지 않아 기존 회의 종료 규칙 사용");
+                            AfterStateChange(false);
+                            Toast("회의 결론이 확정되지 않아 다음 조사 시간대로 돌아왔습니다.");
+                        }
+                        else
+                        {
+                            RecordAutoPlayAction("회의 종료", false, PlaytestTexts.Failure(leave.Failure));
+                            Toast("자동 회의를 마치지 못했습니다: " + PlaytestTexts.Failure(leave.Failure));
+                        }
                     }
                 }
+
+                if (session != null && session.CurrentContract == null && session.LastContract != null)
+                    AutoPlayLogFinalContractResult();
                 else if (session != null && session.IsGameOver)
-                    Toast("임시 자동 회의가 게임 오버 경로에서 끝났습니다.");
-                else
-                    Toast("임시 자동 회의가 종료되었습니다.");
+                    Toast("임시 회의 자동 진행 중 게임 오버 경로에 도달했습니다.");
+                else if (session != null && session.CurrentContract != null)
+                    Toast("임시 회의 자동 진행이 종료되었습니다.");
             }
             finally
             {
