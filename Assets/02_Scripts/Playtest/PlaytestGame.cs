@@ -731,15 +731,30 @@ namespace CaseFileOmission.Playtest
                 pages.Add((speaker == "나" ? "플레이어" : "반란 세력 연락책", line));
             PlayStory(pages, () =>
             {
-                var modal = Ui.Anchor(Ui.Panel(_modalLayer, "RebelChoice"), 0.32f, 0.38f, 0.68f, 0.62f);
-                Ui.Vertical(modal, 12, 18);
-                Ui.Button(modal, $"[{EndingScripts.JoinChoice}]", () => { Ui.Clear(_modalLayer); Session.DecideRebelRecruitment(true); AfterStateChange(); }, true, 52, Ui.AccentColor);
-                Ui.Button(modal, $"[{EndingScripts.DeclineChoice}]", () =>
+                Ui.Clear(_modalLayer);
+                var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "RebelChoicePaperOverlay"));
+                var shade = overlay.gameObject.AddComponent<Image>();
+                shade.color = new Color(0, 0, 0, 0.42f);
+                var paper = Ui.Anchor(Ui.Rect(overlay, "RebelChoicePaper"), 0.27f, 0.27f, 0.73f, 0.73f);
+                ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                    new Color(0.93f, 0.90f, 0.82f, 0.98f));
+
+                var heading = Ui.Label(paper, "선택", 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
+                Ui.Anchor(heading.rectTransform, 0.08f, 0.78f, 0.92f, 0.93f);
+                var choices = Ui.Anchor(Ui.Rect(paper, "RebelChoices"), 0.08f, 0.13f, 0.92f, 0.74f);
+                Ui.Vertical(choices, 10, 8);
+                Ui.Button(choices, $"[{EndingScripts.JoinChoice}]", () =>
+                {
+                    Ui.Clear(_modalLayer);
+                    Session.DecideRebelRecruitment(true);
+                    AfterStateChange();
+                }, true, 46, ReportScreen.InkRed, 15);
+                Ui.Button(choices, $"[{EndingScripts.DeclineChoice}]", () =>
                 {
                     Ui.Clear(_modalLayer);
                     PlayStory(new List<(string, string)> { ("반란 세력 연락책", EndingScripts.ContactDeclineLine), ("", "(연락책이 자리를 떠난다.)") },
                         () => { Session.DecideRebelRecruitment(false); AfterStateChange(); });
-                }, true, 52);
+                }, true, 46, ReportScreen.InkRed, 15);
             });
         }
 
