@@ -49,7 +49,7 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void AuthoredRooms_UseFullFurnitureDimensions_AndRandomGridAdaptsToLargestRoom()
+        public void AuthoredRooms_UseFullFurnitureDimensions_AndSpacingMetricAdaptsToLargestRoom()
         {
             var authored = TempLayoutV1.CreateV1();
             Assert.AreEqual(12.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
@@ -79,6 +79,37 @@ namespace CaseFileOmission.Tests
             bool anyDifferent = Enumerable.Range(1, 20).Any(seed =>
                 RandomHouseLayout.Generate(seed).Rooms.Zip(a.Rooms, (x, y) => x.CenterX != y.CenterX || x.CenterZ != y.CenterZ).Any(d => d));
             Assert.IsTrue(anyDifferent, "시드가 다르면 방 위치가 달라져야 한다.");
+        }
+
+        [Test]
+        public void Generate_UsesReferenceInspiredRoomWings()
+        {
+            for (int seed = 0; seed < 8; seed++)
+            {
+                var layout = RandomHouseLayout.Generate(seed);
+                RoomRect Get(string id) => layout.Rooms.Single(r => r.RoomId == id);
+
+                var hall = Get(HouseLayoutFactory.EntranceHall);
+                var reception = Get(HouseLayoutFactory.Reception);
+                var dining = Get(HouseLayoutFactory.Dining);
+                var kitchen = Get(HouseLayoutFactory.Kitchen);
+                var pantry = Get(HouseLayoutFactory.PantryUtility);
+                var corridor = Get(HouseLayoutFactory.CorridorStairs);
+                var bedroom = Get(HouseLayoutFactory.Bedroom);
+                var study = Get(HouseLayoutFactory.Study);
+
+                Assert.AreEqual(0f, hall.CenterX, 0.001f, "현관 홀은 중심 기준점");
+                Assert.AreEqual(0f, hall.CenterZ, 0.001f, "현관 홀은 중심 기준점");
+                Assert.Less(Math.Abs(reception.CenterZ - hall.CenterZ), 1f, "응접실은 현관 홀의 옆 날개");
+                Assert.Less(Math.Abs(dining.CenterX - reception.CenterX), 1f, "식당은 응접실의 아래/위 날개");
+                Assert.Less(Math.Abs(kitchen.CenterZ - dining.CenterZ), 1f, "주방은 식당 옆");
+                Assert.Less(Math.Abs(pantry.CenterZ - kitchen.CenterZ), 1f, "식료품 창고는 주방 옆");
+                Assert.Less(Math.Abs(corridor.CenterX), 1f, "복도 홀은 현관 홀의 위/아래");
+                Assert.Less(Math.Abs(bedroom.CenterZ - corridor.CenterZ), 1f, "침실은 복도 홀의 옆");
+                Assert.Less(Math.Abs(study.CenterZ - corridor.CenterZ), 1f, "서재는 복도 홀의 옆");
+                Assert.AreEqual(6.3f, corridor.Width, 0.001f);
+                Assert.AreEqual(6.3f, corridor.Depth, 0.001f);
+            }
         }
 
         [Test]
