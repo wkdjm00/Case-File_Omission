@@ -304,7 +304,7 @@ namespace CaseFileOmission.Playtest
 
         private Vector3 ThreadWorldPosition(CaseBoardItem item)
         {
-            var basePosition = WorldAt(item.X, item.Y, PaperPlaneOffset + 0.006f);
+            var basePosition = WorldAt(item.X, item.Y, 0f);
             float halfHeight = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * 0.5f;
             var rotatedTop = Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * (halfHeight - 0.025f));
             return basePosition + rotatedTop;
@@ -383,12 +383,21 @@ namespace CaseFileOmission.Playtest
             float x = rt.anchoredPosition.x / Mathf.Max(1f, rect.width) + 0.5f;
             float y = rt.anchoredPosition.y / Mathf.Max(1f, rect.height) + 0.5f;
             _state.Move(card.ItemId, x, y);
+
+            // 가장자리 밖으로 종이가 빠지지 않게 보드 상태 좌표로 바로 맞추고,
+            // 이 프레임에 연결선과 실제 3D 압정도 함께 움직인다.
+            var item = _state.Get(card.ItemId);
+            if (item != null) rt.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             UpdatePinsAndThreads();
         }
 
         private void OnDropped(BoardCardDrag card, PointerEventData e)
         {
             OnDragging(card, e);
+            var item = _state?.Get(card.ItemId);
+            var rt = card != null ? card.transform as RectTransform : null;
+            if (item != null && rt != null)
+                rt.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             UpdatePinsAndThreads();
         }
 
