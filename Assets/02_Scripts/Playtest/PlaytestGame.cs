@@ -83,6 +83,7 @@ namespace CaseFileOmission.Playtest
         private const int AutoPlayMaxBlocks = 3;
         private const int AutoPlayMaxContractCycles = 4;
         private const int AutoPlayMaxMeetingSteps = 48;
+        private const int FinalReportTestSeed = 20261202;
 
         // 자동 플레이 진단 로그. 테스트 실행 중에만 Unity 오류와 경고를 수집한다.
         private StreamWriter _autoPlayLogWriter;
@@ -1003,6 +1004,131 @@ namespace CaseFileOmission.Playtest
                 Toast("메인 사건 단서를 모두 지급했습니다: " + StageName(s.MainCase.CurrentStage));
                 AfterStateChange();
             });
+            Ui.Button(content, "최종 보고서 UI 테스트 세션 시작 (저장 슬롯 미사용)", () => StartFinalReportTestSession(false));
+            Ui.Button(content, "최종 보고서 자동 완성 → 수화기·엔딩 테스트 (저장 슬롯 미사용)", () => StartFinalReportTestSession(true));
+        }
+
+        /// <summary>
+        /// 최종 보고서·후속 엔딩 전용 격리 테스트 세션. 자동/수동 저장 슬롯을 읽거나 덮어쓰지 않는다.
+        /// F10은 보고서 UI 직접 입력, Shift+F10은 보고서 빈칸 자동 완성 후 수화기 선택 테스트용.
+        /// </summary>
+        private void StartFinalReportTestSession(bool autoCompleteReport)
+        {
+            if (_autoPlayRoutine != null)
+            {
+                StopCoroutine(_autoPlayRoutine);
+                _autoPlayRoutine = null;
+            }
+            if (_autoPlayDiagnosticsActive)
+                EndAutoPlayDiagnostics("최종 보고서 테스트 세션으로 전환");
+
+            _autoPlaySession = true; // AutoSave/SaveGame 슬롯 변경 방지
+            _seed = FinalReportTestSeed;
+            _resultShownFor = null;
+            _endingShown = null;
+            _debugVisible = false;
+            _deskFocused = false;
+
+            try
+            {
+                Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = null });
+                Session.StartNewGame();
+                Session.CompletePrologue();
+
+                // 최종 보고서 UI에 필요한 모든 메인 사건 단서를 TEST_TEMP 세션에만 지급한다.
+                foreach (var field in typeof(MainCaseClueNames).GetFields()
+                    .Where(f => f.IsLiteral && f.FieldType == typeof(string)))
+                {
+                    Session.MainCase.AcquireClue((string)field.GetRawConstantValue());
+                }
+
+                while (Session.MainCase.TryAdvanceStage()) { }
+                // 테스트 모드에서만 최종 보고서 진입 조건을 확실히 맞춘다. 정식 게임 진행 규칙은 변경하지 않는다.
+                if (Session.MainCase.CurrentStage != MainCaseTruthStage.DesignerTruth)
+                    Session.MainCase.RestoreStage(MainCaseTruthStage.DesignerTruth);
+                Session.PostReport.RestoreStages(PhoneCallStage.NotReached, RebelRecruitmentStage.NotOffered);
+
+                GoDesk();
+
+                if (autoCompleteReport)
+                {
+                    if (!AutoCompleteFinalReportForTest(out string failure))
+                        throw new InvalidOperationException("최종 보고서 자동 완성 실패: " + failure);
+                    Log("개발 테스트: 최종 보고서 자동 완성 및 수화기 질문 대기 상태 진입.");
+                }
+                else
+                {
+                    Log("개발 테스트: 최종 보고서 직접 입력 모드.");
+                }
+
+                FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
+                Toast(autoCompleteReport
+                    ? "테스트 보고서를 자동 완성했습니다. 보고서 화면을 닫고 책상 수화기를 눌러 엔딩을 확인하세요."
+                    : "최종 보고서 UI 테스트입니다. 표시된 단서 이름을 입력해 빈칸·타자기 연출을 확인하세요.");
+            }
+            catch (Exception ex)
+            {
+                // 실패해도 격리 세션 상태를 유지해 이후 자동 저장이 실제 슬롯에 쓰이지 않게 한다.
+                _autoPlaySession = true;
+                Debug.LogException(ex);
+                Toast("최종 보고서 테스트 준비 실패: " + ex.Message);
+            }
+        }
+
+        /// <summary>정식 WriteFinalReport 판정 API를 사용해 빈칸을 자동 입력한다. UI·저장·엔딩 규칙은 우회하지 않는다.</summary>
+        private bool AutoCompleteFinalReportForTest(out string failureReason)
+        {
+            failureReason = null;
+            var report = Session?.FinalReport?.Report;
+            if (report == null)
+            {
+                failureReason = "최종 보고서 상태가 없습니다.";
+                return false;
+            }
+
+            const int maxAttempts = 64;
+            int attempts = 0;
+            while (!report.IsComplete && attempts++ < maxAttempts)
+            {
+                var currentGroup = report.CurrentGroupBlankIndices;
+                if (currentGroup == null || currentGroup.Count == 0)
+                    break;
+
+                string clueName = null;
+                foreach (int index in currentGroup)
+                {
+                    var blank = report.Blanks[index];
+                    clueName = blank.AcceptedClueNames.FirstOrDefault(name => !blank.CollectedClueNames.Contains(name));
+                    if (!string.IsNullOrEmpty(clueName)) break;
+                }
+
+                if (string.IsNullOrEmpty(clueName))
+                {
+                    failureReason = "현재 빈칸 묶음에서 아직 입력하지 않은 정답 단서를 찾지 못했습니다.";
+                    return false;
+                }
+
+                var outcome = Session.WriteFinalReport(clueName);
+                if (outcome != FillBlankOutcome.Filled && outcome != FillBlankOutcome.PartiallyFilled)
+                {
+                    failureReason = $"단서 '{clueName}' 입력이 {outcome}으로 판정됐습니다.";
+                    return false;
+                }
+            }
+
+            if (!report.IsComplete)
+            {
+                failureReason = $"최대 시도 {maxAttempts}회 안에 모든 빈칸이 완성되지 않았습니다. 완료={report.Blanks.Count(b => b.IsFilled)}/{report.Blanks.Count}.";
+                return false;
+            }
+
+            if (Session.PostReport.PhoneStage != PhoneCallStage.AwaitingAnswer)
+            {
+                failureReason = $"보고서는 완성됐지만 수화기 단계가 예상 상태가 아닙니다: {Session.PostReport.PhoneStage}.";
+                return false;
+            }
+
+            return true;
         }
 
         // ───────────────────────── 입력 ─────────────────────────
@@ -1018,6 +1144,19 @@ namespace CaseFileOmission.Playtest
             if (kb != null && kb.f8Key.wasPressedThisFrame)
             {
                 HandleTemporaryAutoPlayHotkey();
+                return;
+            }
+            if (kb != null && kb.f10Key.wasPressedThisFrame)
+            {
+                if (Current == View.Title)
+                {
+                    bool autoComplete = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+                    StartFinalReportTestSession(autoComplete);
+                }
+                else
+                {
+                    Toast("최종 보고서 테스트는 타이틀 화면에서 F10 또는 Shift+F10으로 시작하세요.");
+                }
                 return;
             }
             if (Session == null) return;
