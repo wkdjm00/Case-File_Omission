@@ -185,6 +185,19 @@ namespace CaseFileOmission.Playtest
             _canvasRect.localScale = Vector3.one * scale;
 
             _cardsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "CluePapers"));
+
+            // 보드 모델 가장자리에 작은 서류 탭을 붙인다. 별도 보드 UI를 열지 않고 이 탭 또는 키보드 Tab으로 보고서를 펼친다.
+            var reportTab = Ui.Anchor(Ui.Rect(_canvasRect, "PhysicalReportTab"), 0.018f, 0.015f, 0.17f, 0.105f);
+            var tabImage = reportTab.gameObject.AddComponent<Image>();
+            tabImage.color = new Color(0.91f, 0.86f, 0.75f, 0.98f);
+            tabImage.raycastTarget = true;
+            reportTab.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1f, -2f);
+            var tabText = Ui.Label(reportTab, "보고서", 20, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Stretch(tabText.rectTransform);
+            var tabButton = reportTab.gameObject.AddComponent<Button>();
+            tabButton.transition = Selectable.Transition.None;
+            tabButton.targetGraphic = tabImage;
+            tabButton.onClick.AddListener(() => _g.Report.OpenBoardTab());
         }
 
         private void RebuildItems()
