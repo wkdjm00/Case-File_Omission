@@ -1,27 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaseFileOmission.ContractContent;
 using CaseFileOmission.Game;
 using CaseFileOmission.Reports;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
 {
     /// <summary>실제 사건보드 표면 위의 자료 카드 드래그. 드래그 중 압정과 붉은 실도 같이 이동한다.</summary>
-    public sealed class BoardCardDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler
+    public sealed class BoardCardDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         public string ItemId;
         public Action<BoardCardDrag, PointerEventData> Dragged;
         public Action<BoardCardDrag, PointerEventData> Dropped;
-        public Action<BoardCardDrag> Clicked;
-        private bool _dragging;
 
         public void OnBeginDrag(PointerEventData e)
         {
-            _dragging = true;
             transform.SetAsLastSibling();
         }
 
@@ -37,21 +34,15 @@ namespace CaseFileOmission.Playtest
 
         public void OnEndDrag(PointerEventData e)
         {
-            _dragging = false;
             Dropped?.Invoke(this, e);
         }
 
-        public void OnPointerClick(PointerEventData e)
-        {
-            if (!_dragging && !e.dragging)
-                Clicked?.Invoke(this);
-        }
     }
 
     /// <summary>
     /// UI-003 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
     /// 기존 보고서 화면의 선택된 단서 사진을 위로 끌어 보드에 놓으면 해당 위치에 종이가 생긴다.
-    /// Shift-클릭으로 두 종이를 선택하면 모델 위 압정 사이에 붉은 실을 잇거나 제거한다.
+    /// 자료의 사건·정보·반박 관계를 감지해 모델 위 압정 사이에 붉은 실을 자동으로 잇는다.
     /// </summary>
     public sealed class CaseBoardScreen
     {
@@ -70,7 +61,6 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, RectTransform> _cards = new Dictionary<string, RectTransform>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _pins = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
-        private string _threadFrom;
         private Material _threadMaterial;
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
@@ -98,9 +88,11 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
+            bool linksAdded = AutoConnectRelatedItems();
             BuildWorldCanvas();
             RebuildItems();
-            _g.Toast("Tab: 기존 보고서 열기 · Shift-클릭 두 번: 붉은 실 연결 · Esc: 책상으로");
+            if (linksAdded) _g.SaveCheckpoint();
+            _g.Toast("Tab: 기존 보고서 열기 · 관련 단서의 붉은 실은 자동 연결 · Esc: 책상으로");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
@@ -113,7 +105,6 @@ namespace CaseFileOmission.Playtest
             _canvasRect = null;
             _cardsLayer = null;
             _state = null;
-            _threadFrom = null;
         }
 
         /// <summary>보고서 탭에서 위쪽 보드로 끌어온 단서를 실제 보드 면의 해당 좌표에 놓는다.</summary>
@@ -150,6 +141,7 @@ namespace CaseFileOmission.Playtest
             if (item == null || !_state.Move(itemId, x, y))
                 return false;
 
+            AutoConnectRelatedItems();
             RebuildItems();
             _g.SaveCheckpoint();
             return true;
@@ -282,7 +274,6 @@ namespace CaseFileOmission.Playtest
             drag.ItemId = item.ItemId;
             drag.Dragged = OnDragging;
             drag.Dropped = OnDropped;
-            drag.Clicked = OnClicked;
             return card;
         }
 
@@ -402,47 +393,61 @@ namespace CaseFileOmission.Playtest
             _g.SaveCheckpoint();
         }
 
-        private void OnClicked(BoardCardDrag card)
+        /// <summary>
+        /// 보드에 올라온 단서 사이에 근거가 명시된 관계가 있으면 붉은 실을 자동으로 연결한다.
+        /// 같은 사건 ID, 공유하는 주장 정보 ID, 또는 반박 자료 관계만 사용한다.
+        /// </summary>
+        private bool AutoConnectRelatedItems()
         {
-            var keyboard = Keyboard.current;
-            bool shift = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            if (!shift)
+            if (_state == null || S == null) return false;
+
+            var visible = _state.VisibleItems
+                .Where(item => item != null && !item.BoardDecorationOnly)
+                .ToList();
+            var materials = new Dictionary<string, EvidenceMaterial>(StringComparer.Ordinal);
+            foreach (var item in visible)
             {
-                _threadFrom = null;
-                return;
+                var material = PlaytestTexts.FindMaterial(S, item.ItemId);
+                if (material != null)
+                    materials[item.ItemId] = material;
             }
 
-            if (_threadFrom == null)
-            {
-                _threadFrom = card.ItemId;
-                _g.Toast("다른 단서 종이를 Shift-클릭하면 붉은 실로 연결합니다.");
-                return;
-            }
-
-            if (_threadFrom == card.ItemId)
-            {
-                _threadFrom = null;
-                return;
-            }
-
-            bool exists = _state.Links.Any(l => l.Connects(_threadFrom, card.ItemId));
             bool changed = false;
-            if (exists)
+            for (int i = 0; i < visible.Count; i++)
             {
-                changed = _state.Disconnect(_threadFrom, card.ItemId);
-            }
-            else if (_state.Connect(_threadFrom, card.ItemId))
-            {
-                changed = true;
-            }
-            else
-            {
-                _g.Toast("이 두 자료는 연결할 수 없습니다.");
+                var aItem = visible[i];
+                if (!materials.TryGetValue(aItem.ItemId, out var a)) continue;
+
+                for (int j = i + 1; j < visible.Count; j++)
+                {
+                    var bItem = visible[j];
+                    if (!materials.TryGetValue(bItem.ItemId, out var b)) continue;
+                    if (!AreMaterialsRelated(a, b)) continue;
+                    if (_state.Connect(aItem.ItemId, bItem.ItemId))
+                        changed = true;
+                }
             }
 
-            _threadFrom = null;
-            RebuildItems();
-            if (changed) _g.SaveCheckpoint();
+            return changed;
+        }
+
+        private static bool AreMaterialsRelated(EvidenceMaterial a, EvidenceMaterial b)
+        {
+            if (a == null || b == null) return false;
+
+            // 직접 지정한 반박·검증 관계는 가장 강한 연결 근거다.
+            if (a.RebuttedByMaterialIds.Contains(b.MaterialId, StringComparer.Ordinal)
+                || b.RebuttedByMaterialIds.Contains(a.MaterialId, StringComparer.Ordinal))
+                return true;
+
+            // 같은 사건을 직접 다루거나 동일한 사실 정보를 뒷받침하는 자료끼리 연결한다.
+            if (!string.IsNullOrEmpty(a.AboutEventId)
+                && string.Equals(a.AboutEventId, b.AboutEventId, StringComparison.Ordinal))
+                return true;
+
+            return a.StatedInfoIds.Any(info =>
+                !string.IsNullOrEmpty(info)
+                && b.StatedInfoIds.Contains(info, StringComparer.Ordinal));
         }
 
         private void UpdatePinsAndThreads()
