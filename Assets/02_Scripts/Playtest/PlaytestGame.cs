@@ -888,10 +888,14 @@ namespace CaseFileOmission.Playtest
 
             var result = Ui.Label(
                 paper,
-                details,
+                "",
                 27,
                 new Color(0.045f, 0.025f, 0.012f, 1f),
                 TextAnchor.MiddleCenter);
+            var typewriter = result.gameObject.AddComponent<TypewriterText>();
+            typewriter.Target = result;
+            typewriter.FullText = details;
+            typewriter.StartLength = 0;
             Ui.Anchor(result.rectTransform, 0.12f, 0.28f, 0.88f, 0.79f);
             result.enableAutoSizing = false;
             result.fontSize = 27;
