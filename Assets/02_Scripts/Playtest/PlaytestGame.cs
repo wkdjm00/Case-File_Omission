@@ -1050,11 +1050,13 @@ namespace CaseFileOmission.Playtest
 
                 GoDesk();
 
+                string autoCompleteFailure = null;
                 if (autoCompleteReport)
                 {
-                    if (!AutoCompleteFinalReportForTest(out string failure))
-                        throw new InvalidOperationException("최종 보고서 자동 완성 실패: " + failure);
-                    Log("개발 테스트: 최종 보고서 자동 완성 및 수화기 질문 대기 상태 진입.");
+                    if (!AutoCompleteFinalReportForTest(out autoCompleteFailure))
+                        Log("개발 테스트 보고서 자동 완성 실패: " + autoCompleteFailure);
+                    else
+                        Log("개발 테스트: 최종 보고서 자동 완성 및 수화기 질문 대기 상태 진입.");
                 }
                 else
                 {
@@ -1063,7 +1065,9 @@ namespace CaseFileOmission.Playtest
 
                 FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
                 Toast(autoCompleteReport
-                    ? "테스트 보고서를 자동 완성했습니다. 보고서 화면을 닫고 책상 수화기를 눌러 엔딩을 확인하세요."
+                    ? (autoCompleteFailure == null
+                        ? "테스트 보고서를 자동 완성했습니다. 보고서 화면을 닫고 책상 수화기를 눌러 엔딩을 확인하세요."
+                        : "자동 완성은 실패했지만 보고서 화면을 열었습니다. 직접 입력을 확인하세요: " + autoCompleteFailure)
                     : "최종 보고서 UI 테스트입니다. 표시된 단서 이름을 입력해 빈칸·타자기 연출을 확인하세요.");
             }
             catch (Exception ex)
