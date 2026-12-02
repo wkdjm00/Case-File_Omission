@@ -1163,7 +1163,7 @@ namespace CaseFileOmission.Playtest
                 && Session.Occupancy.GetRoom(n.NpcId) == roomId);
         }
 
-        private void CloseDialogueForAutoPlay()
+        public void CloseDialogueForAutoPlay()
         {
             _field?.CloseDialogue();
             foreach (var go in _hiddenDuringDialogue)
