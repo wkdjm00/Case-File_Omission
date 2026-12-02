@@ -256,37 +256,53 @@ namespace CaseFileOmission.Playtest
 
         private GameObject ReplaceGameBoardModel(Transform existing)
         {
-            if (existing == null || FoldingGameBoardPrefab == null || GameBoardUnfoldClip == null)
-                return existing != null ? existing.gameObject : null;
+            if (existing == null) return null;
 
-            // 애니메이션 클립의 루트 상대 경로가 유지되도록 FBX 자체의 계층 구조는 변경하지 않는다.
+            // 프리팹에 이미 교체된 리그가 있으면 그대로 사용한다. 기존 정적 GameBoard에는 보통 Animator·SkinnedMeshRenderer가 없다.
+            bool alreadyRigged = existing.GetComponentInChildren<Animator>(true) != null
+                || existing.GetComponentInChildren<SkinnedMeshRenderer>(true) != null;
+            if (alreadyRigged)
+            {
+                ApplyGameBoardMaterial(existing.gameObject);
+                InitializeGameBoardAnimation(existing.gameObject);
+                _foldingBoardRoot = existing.gameObject;
+                return existing.gameObject;
+            }
+
+            if (FoldingGameBoardPrefab == null)
+            {
+                Debug.LogWarning("[P0] 접이식 게임보드 FBX를 찾지 못해 기존 GameBoard를 유지합니다.");
+                return existing.gameObject;
+            }
+
+            // 애니메이션 클립이 누락되었더라도 새 리그를 교체해 두고, 재생 여부는 HasGameBoardUnfoldAnimation으로 판단한다.
+            // FBX 계층을 그대로 보존해야 클립 안의 본 경로가 유지된다.
             var parent = existing.parent;
             var position = existing.localPosition;
             var rotation = existing.localRotation;
             var scale = existing.localScale;
-            existing.name = "GameBoard_Legacy";
-            existing.gameObject.SetActive(false);
-
             var replacement = Instantiate(FoldingGameBoardPrefab, parent, false);
             replacement.name = "GameBoard";
             replacement.transform.localPosition = position;
             replacement.transform.localRotation = rotation;
             replacement.transform.localScale = scale;
 
-            if (GameBoardMaterial != null)
-            {
-                foreach (var renderer in replacement.GetComponentsInChildren<Renderer>(true))
-                {
-                    var materials = renderer.sharedMaterials;
-                    for (int i = 0; i < materials.Length; i++) materials[i] = GameBoardMaterial;
-                    renderer.sharedMaterials = materials;
-                }
-            }
-
+            ApplyGameBoardMaterial(replacement);
             InitializeGameBoardAnimation(replacement);
             _foldingBoardRoot = replacement;
             Destroy(existing.gameObject);
             return replacement;
+        }
+
+        private void ApplyGameBoardMaterial(GameObject model)
+        {
+            if (model == null || GameBoardMaterial == null) return;
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++) materials[i] = GameBoardMaterial;
+                renderer.sharedMaterials = materials;
+            }
         }
 
         private void InitializeGameBoardAnimation(GameObject model)
