@@ -587,7 +587,6 @@ namespace CaseFileOmission.Playtest
         private List<(string, string)> ReactionLines(string clueId)
         {
             var s = S;
-            var pages = new List<(string, string)>();
             var resolution = s.LastCardResolution;
             if (resolution == null) return pages;
 
@@ -604,7 +603,9 @@ namespace CaseFileOmission.Playtest
                 })
                 .ToList();
 
-            return GroupRepeatedStatements(reactions, JudgeName);
+            return GroupRepeatedStatements(
+                reactions.Select(x => (SpeakerId: x.SpeakerId, Line: x.Line, Mark: x.Mark)),
+                JudgeName);
         }
 
         /// <summary>동일한 문장과 표식은 한 번만 표시하고, 화자 표기는 모두/나머지 모두로 묶는다.</summary>
@@ -746,7 +747,6 @@ namespace CaseFileOmission.Playtest
         private List<(string, string)> TurnStatements()
         {
             var s = S;
-            var pages = new List<(string, string)>();
             var suspects = PlaytestTexts.AllContractNpcIds(s);
             var statements = new List<(string SpeakerId, string Line, string Mark)>();
 
