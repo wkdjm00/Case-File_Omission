@@ -373,8 +373,9 @@ namespace CaseFileOmission.Playtest
             if (targets.Count > 0 && targets.All(target =>
                     report.GetOrAddSlot(target.Index).Status == ReportSlotStatus.Completed))
             {
-                var finished = Ui.Label(scroll, "조사 결과 보고서", 23, Ink, TextAnchor.MiddleCenter);
+                var finished = Ui.Line(scroll, "조사 결과 보고서", 23, Ink);
                 finished.fontStyle = FontStyles.Bold;
+                finished.alignment = TextAlignmentOptions.Center;
                 Ui.Line(scroll, $"사건: {PlaytestTexts.Crime(c.PoliceCrimeType)} 사건", 17, Ink);
                 Ui.Line(scroll, $"사건 발생일: {c.IncidentDate}", 16, InkDim);
                 Ui.Line(scroll, "작성 상태: 모든 항목 확인 완료", 16, InkGreen);
@@ -386,7 +387,7 @@ namespace CaseFileOmission.Playtest
                     Ui.Vertical(section, 5, 9);
                     Border(section, InkDim);
 
-                    var sectionHeading = Ui.Line(section, target.Category, 21, Ink);
+                    var sectionHeading = Ui.Line(section, $"{target.Category}", 21, Ink);
                     sectionHeading.fontStyle = FontStyles.Bold;
                     Ui.Line(section, target.CommonText, 17, Ink);
                     Ui.Line(section, "확인된 내용", 16, InkDim);
