@@ -49,6 +49,7 @@ namespace CaseFileOmission.Playtest
         public View Current { get; private set; } = View.Title;
         public RectTransform WindowLayer { get; private set; }
         public CaseBoardScreen CaseBoard => _caseBoard;
+        public ReportScreen Report => _report;
 
         private RectTransform _hudLayer, _modalLayer, _toastLayer, _debugLayer, _worldLayer, _dialogueLayer;
         private FieldHud _field;
