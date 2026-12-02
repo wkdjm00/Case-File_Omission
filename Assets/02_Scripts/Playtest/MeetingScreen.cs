@@ -192,8 +192,13 @@ namespace CaseFileOmission.Playtest
                 Ui.Stretch(t.rectTransform);
             }
 
-            // 왼쪽: 지난 제시 결과·의문
-            var log = Ui.Scroll(Ui.Anchor(Ui.Rect(body, "Resolution"), 0, 0.31f, 0.24f, 0.91f), panel);
+            // 왼쪽 기록란도 회의 결과를 적어 두는 종이처럼 표시한다.
+            var resolutionArea = Ui.Anchor(Ui.Rect(body, "ResolutionPaper"), 0, 0.31f, 0.24f, 0.91f);
+            var resolutionPaper = Ui.Stretch(Ui.Rect(resolutionArea, "PaperBackground"));
+            ReportScreen.Sheet(resolutionPaper, _g.Art != null ? _g.Art.ReportWriting : null,
+                ReportScreen.WritingUv, ReportScreen.TabPaper);
+            var resolutionScroll = Ui.Stretch(Ui.Rect(resolutionArea, "ResolutionScroll"));
+            var log = Ui.Scroll(resolutionScroll, new Color(0, 0, 0, 0));
             BuildResolution(log);
 
             // 결론 제안·회의 마치기는 상시 패널이 아니라 차례가 돌아올 때 대화 선택지로만 나온다(사용자 지정 2026-12-01).
@@ -233,11 +238,11 @@ namespace CaseFileOmission.Playtest
         private void BuildResolution(RectTransform content)
         {
             var s = S;
-            Ui.Line(content, _message, 19, new Color(1f, 0.85f, 0.5f));
+            if (!string.IsNullOrWhiteSpace(_message)) Ui.Line(content, _message, 17, ReportScreen.InkRed);
             var r = s.LastCardResolution;
             if (r != null)
             {
-                Ui.Line(content, "지난 제시에 대한 반응", 20);
+                Ui.Line(content, "지난 제시에 대한 반응", 18, ReportScreen.Ink);
                 bool questionShown = false;
                 foreach (var j in r.Judgements.Where(j => j.Participated))
                 {
@@ -246,14 +251,14 @@ namespace CaseFileOmission.Playtest
                         if (questionShown) continue;
                         questionShown = true;
                     }
-                    Ui.Line(content, $"· {JudgeName(j.JudgeId)}: {(j.Accepts ? "받아들임" : "받아들이지 않음")}{(j.RaisesQuestion ? " · 의문 제기" : "")}{(j.LieDetected ? " · 거짓을 눈치챔" : "")}", 18);
+                    Ui.Line(content, $"· {JudgeName(j.JudgeId)}: {(j.Accepts ? "받아들임" : "받아들이지 않음")}{(j.RaisesQuestion ? " · 의문 제기" : "")}{(j.LieDetected ? " · 거짓을 눈치챔" : "")}", 15, ReportScreen.Ink);
                 }
             }
 
             var questions = UniqueOpenQuestionRepresentatives(includeDeferred: true);
-            Ui.Line(content, questions.Count > 0 ? $"미처리 의문 {questions.Count}건" : "미처리 의문 없음", 20);
+            Ui.Line(content, questions.Count > 0 ? $"미처리 의문 {questions.Count}건" : "미처리 의문 없음", 17, ReportScreen.Ink);
             if (questions.Any(q => q.State == CardQuestionState.Deferred))
-                Ui.Line(content, "보류한 의문은 다음 회의에서 다시 처리할 수 있다.", 17, new Color(1f, 0.6f, 0.5f));
+                Ui.Line(content, "보류한 의문은 다음 회의에서 다시 처리할 수 있다.", 15, ReportScreen.InkRed);
         }
 
         private void BuildHand(RectTransform hand)
@@ -747,7 +752,7 @@ namespace CaseFileOmission.Playtest
             if (s.State.CurrentPhase != GamePhase.Meeting) { Ui.Clear(_g.WindowLayer); _g.Stage?.Hide(); _g.AfterStateChange(); return; }
             _g.SaveCheckpoint();
             Rebuild();
-            _g.ShowDialogue(new List<(string, string)> { ("결론 판정", $"찬성 {result.AcceptCount} · 반대 {result.RejectCount} → {OutcomeName(result.Outcome)}") });
+            _g.ShowMeetingResult("회의 결론", $"찬성 {result.AcceptCount} · 반대 {result.RejectCount}\n{OutcomeName(result.Outcome)}");
         }
 
         private void Do(GameActionResult result)
