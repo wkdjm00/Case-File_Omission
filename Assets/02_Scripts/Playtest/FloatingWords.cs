@@ -58,7 +58,7 @@ namespace CaseFileOmission.Playtest
 
         private void Update()
         {
-            if (Area == null) return;
+            if (_fading || Area == null) return;
             var half = Area.rect.size * 0.5f;
             foreach (var w in _words)
             {
