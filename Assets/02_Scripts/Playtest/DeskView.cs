@@ -461,6 +461,16 @@ namespace CaseFileOmission.Playtest
             _boardSize = Mathf.Min(bounds.size.x / scaleX, bounds.size.z / scaleZ);
         }
 
+        // AnimationGraph가 FBX의 렌더러 가시성 키를 매 프레임 다시 적용하므로,
+        // 애니메이션 평가 뒤(LateUpdate)에 렌더러를 복구해 보드가 펼치는 중 사라지지 않게 한다.
+        private void LateUpdate()
+        {
+            if (!_foldingBoardIsUnfolding || _foldingBoardRoot == null) return;
+            if (!_foldingBoardRoot.activeSelf) _foldingBoardRoot.SetActive(true);
+            foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
+                if (renderer != null && !renderer.enabled) renderer.enabled = true;
+        }
+
         private void OnDestroy()
         {
             if (_foldingBoardGraph.IsValid()) _foldingBoardGraph.Destroy();
