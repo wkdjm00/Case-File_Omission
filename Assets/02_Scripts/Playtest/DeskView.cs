@@ -589,29 +589,20 @@ namespace CaseFileOmission.Playtest
             }
 
             if (kind == DeskObjectKind.CaseBoard && CameraPose != null
-                && TryGetCaseBoardSurface(out var boardCenter, out var boardRight, out var boardUp, out var boardNormal,
-                    out _, out _, out _))
+                && TryGetCaseBoardFocusArea(out var focusCenter, out _, out var focusUp, out var focusNormal,
+                    out var focusWidth, out var focusHeight, out _))
             {
-                // UI 캔버스는 나무 프레임 안쪽 표면 크기를 유지하고, 카메라는 보드 전체 바깥 경계를 기준으로 맞춘다.
-                // 화면의 긴 변/짧은 변 중 잘림이 생기는 쪽을 기준으로 거리를 계산해 보드 전체를 약 96% 크기로 보여 준다.
-                var renderers = CaseBoard.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0) return false;
-                Bounds boardBounds = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++)
-                    boardBounds.Encapsulate(renderers[i].bounds);
-
+                // 카메라는 모델 전체 렌더러가 아니라 사용자가 CaseBoardFocusArea로 지정한 네모 영역만 맞춘다.
                 fov = 26f;
                 float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
                 float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                float frameWidth = ProjectedBoundsHalfExtent(boardBounds, boardRight) * 2f / 0.98f;
-                float frameHeight = ProjectedBoundsHalfExtent(boardBounds, boardUp) * 2f / 0.98f;
-                const float screenFill = 0.98f;
+                const float screenFill = 0.96f;
                 float distance = Mathf.Max(
-                    frameHeight / (2f * halfFov * screenFill),
-                    frameWidth / (2f * halfFov * aspect * screenFill));
+                    focusHeight / (2f * halfFov * screenFill),
+                    focusWidth / (2f * halfFov * aspect * screenFill));
 
-                position = boardCenter + boardNormal * distance;
-                rotation = Quaternion.LookRotation(boardCenter - position, boardUp);
+                position = focusCenter + focusNormal * distance;
+                rotation = Quaternion.LookRotation(focusCenter - position, focusUp);
                 return true;
             }
 
@@ -625,6 +616,85 @@ namespace CaseFileOmission.Playtest
             return Mathf.Abs(axis.x) * e.x + Mathf.Abs(axis.y) * e.y + Mathf.Abs(axis.z) * e.z;
         }
 
+        /// <summary>
+        /// CaseBoardFocusArea BoxCollider가 지정한 네모 영역의 월드 자세와 크기를 계산한다.
+        /// 콜라이더는 화면 확대 기준이자 사건보드 UI의 기준 면이다.
+        /// </summary>
+        private bool TryGetCaseBoardFocusArea(out Vector3 center, out Vector3 right, out Vector3 up,
+            out Vector3 normal, out float width, out float height, out float thickness)
+        {
+            center = default;
+            right = default;
+            up = default;
+            normal = default;
+            width = height = thickness = 0f;
+            if (CaseBoard == null) return false;
+
+            var focusCollider = CaseBoard.GetComponentsInChildren<BoxCollider>(true)
+                .FirstOrDefault(c => c != null && c.gameObject.name == "CaseBoardFocusArea");
+            if (focusCollider == null || !focusCollider.enabled || !focusCollider.gameObject.activeInHierarchy)
+                return false;
+
+            var t = focusCollider.transform;
+            Vector3[] halfEdges =
+            {
+                t.TransformVector(Vector3.right * (focusCollider.size.x * 0.5f)),
+                t.TransformVector(Vector3.up * (focusCollider.size.y * 0.5f)),
+                t.TransformVector(Vector3.forward * (focusCollider.size.z * 0.5f))
+            };
+            float[] halfLengths = { halfEdges[0].magnitude, halfEdges[1].magnitude, halfEdges[2].magnitude };
+            if (halfLengths[0] < 0.0001f || halfLengths[1] < 0.0001f || halfLengths[2] < 0.0001f)
+                return false;
+
+            int normalAxis = 0;
+            if (halfLengths[1] < halfLengths[normalAxis]) normalAxis = 1;
+            if (halfLengths[2] < halfLengths[normalAxis]) normalAxis = 2;
+
+            Vector3 axisX = halfEdges[0].normalized;
+            Vector3 axisY = halfEdges[1].normalized;
+            Vector3 axisZ = halfEdges[2].normalized;
+            Vector3[] axes = { axisX, axisY, axisZ };
+            int inPlaneA = (normalAxis + 1) % 3;
+            int inPlaneB = (normalAxis + 2) % 3;
+            normal = Vector3.Cross(axes[inPlaneA], axes[inPlaneB]).normalized;
+            if (normal.sqrMagnitude < 0.5f) normal = axes[normalAxis];
+
+            Vector3 boxCenter = t.TransformPoint(focusCollider.center);
+            Vector3 towardCamera = CameraPose != null ? CameraPose.position - boxCenter : transform.position - boxCenter;
+            if (Vector3.Dot(normal, towardCamera) < 0f) normal = -normal;
+
+            up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
+            if (up.sqrMagnitude < 0.001f)
+            {
+                up = Vector3.ProjectOnPlane(axes[inPlaneA], normal).normalized;
+                if (Mathf.Abs(Vector3.Dot(axes[inPlaneB], Vector3.up)) >
+                    Mathf.Abs(Vector3.Dot(axes[inPlaneA], Vector3.up)))
+                    up = Vector3.ProjectOnPlane(axes[inPlaneB], normal).normalized;
+            }
+            if (up.sqrMagnitude < 0.001f) return false;
+            if (Vector3.Dot(up, Vector3.up) < 0f) up = -up;
+
+            right = Vector3.Cross(up, normal).normalized;
+            if (right.sqrMagnitude < 0.5f) return false;
+
+            float halfWidth = Mathf.Abs(Vector3.Dot(axisX, right)) * halfLengths[0]
+                + Mathf.Abs(Vector3.Dot(axisY, right)) * halfLengths[1]
+                + Mathf.Abs(Vector3.Dot(axisZ, right)) * halfLengths[2];
+            float halfHeight = Mathf.Abs(Vector3.Dot(axisX, up)) * halfLengths[0]
+                + Mathf.Abs(Vector3.Dot(axisY, up)) * halfLengths[1]
+                + Mathf.Abs(Vector3.Dot(axisZ, up)) * halfLengths[2];
+            float halfThickness = Mathf.Abs(Vector3.Dot(axisX, normal)) * halfLengths[0]
+                + Mathf.Abs(Vector3.Dot(axisY, normal)) * halfLengths[1]
+                + Mathf.Abs(Vector3.Dot(axisZ, normal)) * halfLengths[2];
+
+            width = halfWidth * 2f;
+            height = halfHeight * 2f;
+            thickness = halfThickness * 2f;
+            // 표면 앞쪽으로 살짝 띄워 캔버스가 모델 표면과 겹치지 않도록 한다.
+            center = boxCenter + normal * (halfThickness + 0.018f);
+            return width > 0.05f && height > 0.05f;
+        }
+
         /// <summary>실제 사건보드의 표면 프레임(월드 좌표). 카드 캔버스와 압정·실이 같은 면을 사용한다.</summary>
         public bool TryGetCaseBoardSurface(out Vector3 center, out Vector3 right, out Vector3 up, out Vector3 normal, out float width, out float height, out float thickness)
         {
@@ -634,6 +704,15 @@ namespace CaseFileOmission.Playtest
             normal = default;
             width = height = thickness = 0f;
             if (CaseBoard == null) return false;
+
+            // 지정한 확대 영역 콜라이더가 있으면 보드 UI도 그 네모 안에 배치한다.
+            // 콜라이더를 추가하지 않은 기존 프리팹은 아래 렌더러 기반 계산을 그대로 사용한다.
+            if (TryGetCaseBoardFocusArea(out center, out right, out up, out normal, out width, out height, out thickness))
+            {
+                width *= 0.94f;
+                height *= 0.94f;
+                return width > 0.05f && height > 0.05f;
+            }
 
             var renderers = CaseBoard.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return false;
