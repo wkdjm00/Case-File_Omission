@@ -1592,7 +1592,9 @@ namespace CaseFileOmission.Playtest
                 if (renderer == null || !renderer.enabled) continue;
                 Bounds bounds = renderer.bounds;
                 bounds.Expand(padding * 2f);
-                if (SegmentIntersectsBounds(focus, delta, bounds, out float hit) && hit >= 0f && hit < nearest)
+                // 초점이 이미 벽 경계 안에 있는 경우 카메라를 플레이어 중심까지 당기지 않는다.
+                if (bounds.Contains(focus)) continue;
+                if (SegmentIntersectsBounds(focus, delta, bounds, out float hit) && hit > 0.01f && hit < nearest)
                     nearest = hit;
             }
 
