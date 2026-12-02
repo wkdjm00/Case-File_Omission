@@ -195,7 +195,7 @@ namespace CaseFileOmission.Playtest
                 }
                 else Telephone = prefabPhone.gameObject;
             }
-            if (Telephone != null) { AddMarker(Telephone, DeskObjectKind.Telephone, true); LabelAbove(labels, "전화기", Telephone); }
+            if (Telephone != null) { AddMarker(Telephone, DeskObjectKind.Telephone); LabelAbove(labels, "전화기", Telephone); }
 
             void Mark(string child, DeskObjectKind kind, string label)
             {
