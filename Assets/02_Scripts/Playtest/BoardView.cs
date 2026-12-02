@@ -338,7 +338,61 @@ namespace CaseFileOmission.Playtest
                 foreach (Transform t in colliders)
                     if (t.name == "Floor" || t.name == "Ceiling" || t.name.StartsWith("Wall_")) t.gameObject.SetActive(false);
 
+            // 무작위 방 배치에서는 문이 방의 어느 변에 생길지 달라진다.
+            // 기존 가구가 문 입구에 걸치면 시각 모델과 충돌체를 함께 치워 통로를 확보한다.
+            ClearDoorwayObstructions(inst.transform, room, colliders);
+
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
+        }
+
+        private static void ClearDoorwayObstructions(Transform roomPrefab, RoomRect room, Transform colliders)
+        {
+            var clearZones = new List<Bounds>();
+            foreach (var door in TempLayoutV1.Doors)
+            {
+                bool isA = door.RoomA == room.RoomId;
+                if (!isA && door.RoomB != room.RoomId) continue;
+
+                float x = isA ? door.AX : door.BX;
+                float z = isA ? door.AZ : door.BZ;
+                var outward = new Vector3(x - room.CenterX, 0f, z - room.CenterZ);
+                if (outward.sqrMagnitude < 0.0001f) continue;
+                outward.Normalize();
+
+                // 문 중심부터 방 안쪽으로 1.7 m, 플레이어 반지름 0.35 m만큼 폭을 넓혀 비운다.
+                const float clearDepth = 1.7f;
+                const float playerClearance = 0.7f;
+                bool onXWall = Mathf.Abs(outward.x) >= Mathf.Abs(outward.z);
+                var size = onXWall
+                    ? new Vector3(clearDepth, 2.3f, door.Width + playerClearance)
+                    : new Vector3(door.Width + playerClearance, 2.3f, clearDepth);
+                var center = new Vector3(x, 1.15f, z) - outward * (clearDepth * 0.5f - 0.1f);
+                clearZones.Add(new Bounds(center, size));
+            }
+
+            if (clearZones.Count == 0) return;
+
+            if (colliders != null)
+            {
+                foreach (var obstacle in colliders.GetComponentsInChildren<Collider>(true))
+                {
+                    if (obstacle == null || !obstacle.enabled) continue;
+                    if (clearZones.Any(zone => zone.Intersects(obstacle.bounds)))
+                        obstacle.enabled = false;
+                }
+            }
+
+            // 충돌체만 비활성화하면 가구가 문을 막는 것처럼 계속 보이므로, 문 통로와 겹치는 가구 모델도 숨긴다.
+            var furniture = roomPrefab.Find("Furniture");
+            if (furniture == null) return;
+            foreach (Transform item in furniture)
+            {
+                if (item == null || !item.gameObject.activeSelf) continue;
+                bool blocksDoor = item.GetComponentsInChildren<Renderer>(true)
+                    .Any(renderer => renderer != null && renderer.enabled &&
+                                     clearZones.Any(zone => zone.Intersects(renderer.bounds)));
+                if (blocksDoor) item.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>메시 크기 × 크기 배율(꺼진 오브젝트·프리팹 원본에서도 쓸 수 있게 렌더러 경계 대신).</summary>
@@ -1208,7 +1262,7 @@ namespace CaseFileOmission.Playtest
                 model = Instantiate(prefab, holder);
                 var bounds = RenderBounds(model);
                 float length = Mathf.Max(bounds.size.x, bounds.size.z);
-                float scale = length > 1e-5f ? PieceTargetHeight * 0.8f / length : 1f;
+                float scale = length > 1e-5f ? PieceTargetHeight / length : 1f;
                 model.transform.localScale *= scale;
                 bounds = RenderBounds(model);
                 model.transform.position += new Vector3(holder.position.x - bounds.center.x, holder.position.y - bounds.min.y, holder.position.z - bounds.center.z);
