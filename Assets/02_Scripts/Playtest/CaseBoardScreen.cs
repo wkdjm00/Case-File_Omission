@@ -1,17 +1,20 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Game;
 using CaseFileOmission.Reports;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
 {
-    /// <summary>보드 위 자료 카드 드래그·클릭. 놓은 위치를 화면에 알려 주기만 하고 판정은 하지 않는다.</summary>
+    /// <summary>실제 사건보드 표면 위의 자료 카드 드래그. 드래그 중 압정과 붉은 실도 같이 이동한다.</summary>
     public sealed class BoardCardDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler
     {
         public string ItemId;
+        public Action<BoardCardDrag, PointerEventData> Dragged;
         public Action<BoardCardDrag, PointerEventData> Dropped;
         public Action<BoardCardDrag> Clicked;
         private bool _dragging;
@@ -26,7 +29,10 @@ namespace CaseFileOmission.Playtest
         {
             var rt = (RectTransform)transform;
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)rt.parent, e.position, e.pressEventCamera, out var local))
+            {
                 rt.anchoredPosition = local;
+                Dragged?.Invoke(this, e);
+            }
         }
 
         public void OnEndDrag(PointerEventData e)
@@ -37,276 +43,436 @@ namespace CaseFileOmission.Playtest
 
         public void OnPointerClick(PointerEventData e)
         {
-            if (!_dragging && !e.dragging) Clicked?.Invoke(this);
+            if (!_dragging && !e.dragging)
+                Clicked?.Invoke(this);
         }
     }
 
     /// <summary>
-    /// UI-003 사건보드(09 2026-11-13 계약). 코르크판(화면 전체가 아님) + 아래쪽 폐기 영역 + 중앙 메모.
-    /// 자료를 끌어 옮기고, 아래로 끌어 버리고(보고서 원본 유지), 두 자료를 직접 골라 붉은 선으로 잇는다.
-    /// 상태는 <see cref="CaseBoardState"/>(저장 대상)에 있고 이 화면은 그 상태를 그리기만 한다.
+    /// UI-003 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
+    /// 보고서 탭에서 단서 이미지를 위로 끌어 보드에 놓으면 해당 위치에 종이가 생긴다.
+    /// Shift-클릭으로 두 종이를 선택하면 모델 위 압정 사이에 붉은 실을 잇거나 제거한다.
     /// </summary>
     public sealed class CaseBoardScreen
     {
+        private const float CanvasPixelWidth = 1200f;
+        private const float NoteWidth = 150f;
+        private const float NoteHeight = 190f;
+        private const float PaperPlaneOffset = 0.006f;
+        private const float PinPlaneOffset = 0.055f;
+        private const float PinScale = 0.10f;
+
         private readonly PlaytestGame _g;
-        private RectTransform _boardArea, _discardZone;
-        private string _selected, _linkFrom;
-        private bool _linkMode;
+        private CaseBoardState _state;
+        private GameObject _canvasObject;
+        private RectTransform _canvasRect;
+        private RectTransform _cardsLayer;
+        private RectTransform _fallbackPinsLayer;
+        private readonly Dictionary<string, RectTransform> _cards = new Dictionary<string, RectTransform>(StringComparer.Ordinal);
+        private readonly Dictionary<string, GameObject> _pins = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
+        private string _threadFrom;
+        private Material _threadMaterial;
+        private Vector3 _surfaceCenter, _right, _up, _normal;
+        private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
 
         public CaseBoardScreen(PlaytestGame g) => _g = g;
-
         private GameSession S => _g.Session;
+        public bool IsOpen => _canvasObject != null;
 
-        public void Open() => Rebuild();
-
-        private void Rebuild()
+        public void Open()
         {
-            _g.CloseWindow();
-            var s = S;
-            var board = s.GetCaseBoard();
-            var body = Ui.Window(_g.WindowLayer, "사건보드", () => { _g.CloseWindow(); _g.RefreshHud(); }, out _);
-            if (board == null) { Ui.Line(body, "진행 중인 의뢰가 없습니다."); return; }
+            if (S == null || S.CurrentContract == null)
+            {
+                _g.Toast("진행 중인 의뢰가 없습니다.");
+                return;
+            }
 
-            // 코르크판(메인화면 사건보드와 같은 재질 그림)과 아래쪽 폐기 영역
+            CloseVisuals();
+            _state = S.GetCaseBoard();
+            if (_state == null || !_g.Desk.TryGetCaseBoardSurface(
+                    out _surfaceCenter, out _right, out _up, out _normal,
+                    out _surfaceWidth, out _surfaceHeight, out _surfaceThickness))
+            {
+                _g.Toast("사건보드 표면을 찾지 못했습니다. 메인화면 사건보드 오브젝트를 확인하세요.");
+                return;
+            }
+
+            BuildWorldCanvas();
+            RebuildItems();
+        }
+
+        /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
+        public void CloseVisuals()
+        {
+            ClearWorldObjects();
+            if (_canvasObject != null)
+                UnityEngine.Object.Destroy(_canvasObject);
+            _canvasObject = null;
+            _canvasRect = null;
+            _cardsLayer = null;
+            _fallbackPinsLayer = null;
+            _state = null;
+            _threadFrom = null;
+        }
+
+        /// <summary>보고서 탭에서 위쪽 보드로 끌어온 단서를 실제 보드 면의 해당 좌표에 놓는다.</summary>
+        public bool TryAddFromReport(string itemId, Vector2 screenPosition)
+        {
+            if (!IsOpen || string.IsNullOrEmpty(itemId) || _g.MainCamera == null || S == null)
+                return false;
+
+            var ray = _g.MainCamera.ScreenPointToRay(screenPosition);
+            var plane = new Plane(_normal, _surfaceCenter);
+            if (!plane.Raycast(ray, out float distance) || distance <= 0f)
+                return false;
+
+            var hit = ray.GetPoint(distance);
+            var delta = hit - _surfaceCenter;
+            float x = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
+            float y = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
+            if (x < 0.035f || x > 0.965f || y < 0.035f || y > 0.965f)
+                return false;
+
+            _state = S.GetCaseBoard();
+            var item = _state.Get(itemId);
+            if (item == null)
+            {
+                // 보고서 자료는 여기에 놓을 때에만 보드 항목으로 복제한다. 보고서 원본·소유 상태는 건드리지 않는다.
+                _state.SyncMaterials(new[] { itemId }, decorationCount: 0);
+                item = _state.Get(itemId);
+            }
+            else if (!item.OnBoard)
+            {
+                _state.Restore(itemId);
+            }
+
+            if (item == null || !_state.Move(itemId, x, y))
+                return false;
+
+            RebuildItems();
+            return true;
+        }
+
+        private void BuildWorldCanvas()
+        {
+            var room = _g.Desk.RoomRoot != null ? _g.Desk.RoomRoot : _g.Desk.transform;
+            float scale = _surfaceWidth / CanvasPixelWidth;
+            float canvasHeight = _surfaceHeight / scale;
+
+            _canvasObject = new GameObject(
+                "CaseBoard_WorldPaperCanvas",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster));
+            _canvasObject.transform.SetParent(room, true);
+
+            var canvas = _canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = _g.MainCamera;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 20;
+
+            var scaler = _canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+            scaler.referencePixelsPerUnit = 100f;
+
+            _canvasRect = _canvasObject.GetComponent<RectTransform>();
+            _canvasRect.sizeDelta = new Vector2(CanvasPixelWidth, canvasHeight);
+            _canvasRect.position = _surfaceCenter + _normal * PaperPlaneOffset;
+            _canvasRect.rotation = Quaternion.LookRotation(_normal, _up);
+            _canvasRect.localScale = Vector3.one * scale;
+
+            _cardsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "CluePapers"));
+            _fallbackPinsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "PinFallbacks"));
+        }
+
+        private void RebuildItems()
+        {
+            if (_canvasRect == null || _state == null) return;
+
+            ClearWorldObjects();
+            _cards.Clear();
+            Ui.Clear(_cardsLayer);
+            Ui.Clear(_fallbackPinsLayer);
+
+            // 붉은 실은 종이 뒤, 3D 압정은 종이 앞에 둔다.
+            foreach (var link in _state.Links)
+                CreateThread(link);
+
             var art = _g.Art ?? new FieldArt();
-            _boardArea = Ui.Anchor(Ui.Panel(body, "Cork", new Color(0.62f, 0.45f, 0.28f)), 0, 0.17f, 0.74f, 1);
-            if (art.CaseBoardCork != null)
+            foreach (var item in _state.VisibleItems)
             {
-                var cork = Ui.Stretch(Ui.Rect(_boardArea, "CorkTexture")).gameObject.AddComponent<RawImage>();
-                cork.texture = art.CaseBoardCork;
-                cork.raycastTarget = false; // 판 그림에 나무 틀이 들어 있어 반복하지 않고 한 장으로 깐다
-            }
-            _discardZone = Ui.Anchor(Ui.Panel(body, "DiscardZone", new Color(0.12f, 0.1f, 0.09f)), 0, 0, 0.74f, 0.15f);
-            var dz = Ui.Label(_discardZone, "아래쪽 여백 — 자료를 여기로 끌어 내리면 보드에서 떼어 버립니다(보고서 원본은 남음)", 18, Ui.DimTextColor, TextAnchor.MiddleCenter);
-            Ui.Stretch(dz.rectTransform);
+                var card = BuildPaper(item, art);
+                _cards[item.ItemId] = card;
 
-            var lines = Ui.Stretch(Ui.Rect(_boardArea, "Lines"));
-            var cards = Ui.Stretch(Ui.Rect(_boardArea, "Cards"));
-
-            // 중앙 메모(연결선이 있을 때만)
-            if (board.IsMemoVisible)
-            {
-                var memo = Ui.Anchor(Ui.Panel(_boardArea, "CenterMemo", new Color(0.98f, 0.93f, 0.55f)),
-                    CaseBoardState.MemoMinX, CaseBoardState.MemoMinY, CaseBoardState.MemoMaxX, CaseBoardState.MemoMaxY);
-                var t = Ui.Label(memo, "중앙 메모 — 내가 이은 관계\n" + string.Join("\n", board.BuildMemoLines(id => ShortTitle(id))), 15, new Color(0.15f, 0.12f, 0.1f));
-                Ui.Stretch(t.rectTransform, 8, 6, 8, 6);
-            }
-
-            Canvas.ForceUpdateCanvases();
-            var size = _boardArea.rect.size;
-
-            // 붉은 실: 두 자료를 꽂은 압정 머리끼리 잇는다(사용자 지정 2026-12-01). 실 위를 누르면 연결을 지운다.
-            foreach (var link in board.Links)
-            {
-                var pa = PinPosition(board.Get(link.ItemA), size);
-                var pb = PinPosition(board.Get(link.ItemB), size);
-                var line = Ui.Rect(lines, $"Link_{link.ItemA}_{link.ItemB}");
-                line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.5f);
-                line.sizeDelta = new Vector2(Vector2.Distance(pa, pb), 4f);
-                line.anchoredPosition = (pa + pb) * 0.5f;
-                line.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(pb.y - pa.y, pb.x - pa.x) * Mathf.Rad2Deg);
-                var img = line.gameObject.AddComponent<Image>();
-                img.color = new Color(0.72f, 0.04f, 0.04f, 0.95f);
-                line.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -3); // 판에서 살짝 떠 있는 실
-                var btn = line.gameObject.AddComponent<Button>();
-                string la = link.ItemA, lb = link.ItemB;
-                btn.onClick.AddListener(() => { board.Disconnect(la, lb); Rebuild(); });
-            }
-
-            var pins = Ui.Stretch(Ui.Rect(_boardArea, "Pins")); // 실보다 위에 압정이 보이게
-            foreach (var item in board.VisibleItems)
-            {
-                var card = PaperNote(cards, item, art);
-                var drag = card.gameObject.AddComponent<BoardCardDrag>();
-                drag.ItemId = item.ItemId;
-                drag.Dropped = OnDropped;
-                drag.Clicked = OnClicked;
-
-                // 압정: 종이 위쪽 가운데에 꽂는다. 실 끝도 이 자리.
-                var pin = Ui.Rect(pins, "Pin_" + item.ItemId);
-                pin.anchorMin = pin.anchorMax = new Vector2(0.5f, 0.5f);
-                pin.pivot = new Vector2(0.5f, 0.18f); // 그림의 바늘 끝 근처를 꽂힌 자리로
-                pin.sizeDelta = new Vector2(46, 46);
-                pin.anchoredPosition = PinPosition(item, size);
-                if (art.CaseBoardPin != null)
-                {
-                    var ri = pin.gameObject.AddComponent<RawImage>();
-                    ri.texture = art.CaseBoardPin;
-                    ri.raycastTarget = false;
-                }
+                if (_g.Desk.CaseBoardPinPrefab != null)
+                    CreateModelPin(item);
                 else
-                {
-                    var dot = pin.gameObject.AddComponent<Image>();
-                    dot.color = new Color(0.75f, 0.1f, 0.08f);
-                    dot.raycastTarget = false;
-                }
+                    CreateFallbackPin(item, art);
             }
 
-            BuildSide(Ui.Anchor(Ui.Rect(body, "Side"), 0.75f, 0, 1, 1), board);
+            UpdatePinsAndThreads();
         }
 
-        private void BuildSide(RectTransform side, CaseBoardState board)
+        private RectTransform BuildPaper(CaseBoardItem item, FieldArt art)
         {
-            var s = S;
-            var content = Ui.Scroll(side);
-            Ui.Button(content, _linkMode ? "연결 모드: 켜짐 (자료 두 개를 차례로 클릭)" : "연결 모드: 꺼짐", () => { _linkMode = !_linkMode; _linkFrom = null; Rebuild(); },
-                true, 46, _linkMode ? Ui.AccentColor : (Color?)null, 17);
-            Ui.Line(content, "붉은 선을 클릭하면 연결을 지웁니다. 연결은 내 추론일 뿐, 진실을 보증하지 않습니다.", 15, Ui.DimTextColor);
-
-            if (_selected != null && board.Get(_selected) != null && !board.Get(_selected).BoardDecorationOnly)
-            {
-                Ui.Line(content, "선택한 자료", 19);
-                Ui.Line(content, PlaytestTexts.MaterialTitle(s, _selected), 18);
-                Ui.Line(content, PlaytestTexts.MaterialBody(s, _selected), 17);
-                Ui.Line(content, "출처: " + PlaytestTexts.MaterialSource(s, _selected), 15, Ui.DimTextColor);
-            }
-            else if (_selected != null)
-                Ui.Line(content, "관련 없는 메모지다. (장식 — 증거 아님)", 17, Ui.DimTextColor);
-
-            Ui.Line(content, "보고서에 남아 있는 뗀 자료", 19);
-            var removed = board.Items.Where(i => !i.OnBoard && !i.BoardDecorationOnly).ToList();
-            if (removed.Count == 0) Ui.Line(content, "(없음)", 16, Ui.DimTextColor);
-            foreach (var item in removed)
-            {
-                string id = item.ItemId;
-                Ui.Button(content, "다시 붙이기: " + ShortTitle(id), () => { board.Restore(id); Rebuild(); }, true, 40, null, 15);
-            }
-        }
-
-        private void OnClicked(BoardCardDrag card)
-        {
-            var board = S.GetCaseBoard();
-            if (_linkMode)
-            {
-                if (_linkFrom == null) _linkFrom = card.ItemId;
-                else
-                {
-                    if (!board.Connect(_linkFrom, card.ItemId)) _g.Toast("연결할 수 없습니다(같은 자료·이미 연결됨·장식 메모지).");
-                    _linkFrom = null;
-                }
-            }
-            _selected = card.ItemId;
-            Rebuild();
-        }
-
-        private void OnDropped(BoardCardDrag card, PointerEventData e)
-        {
-            var board = S.GetCaseBoard();
-            if (RectTransformUtility.RectangleContainsScreenPoint(_discardZone, e.position, e.pressEventCamera))
-            {
-                board.Discard(card.ItemId);
-                if (_selected == card.ItemId) _selected = null;
-            }
-            else if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_boardArea, e.position, e.pressEventCamera, out var local))
-            {
-                var r = _boardArea.rect;
-                board.Move(card.ItemId, (local.x - r.xMin) / r.width, (local.y - r.yMin) / r.height);
-            }
-            Rebuild();
-        }
-
-        // 사건보드 카드 비율은 회의 준비의 카드 선택 UI와 동일하게 유지한다.
-        private static readonly Vector2 NoteSize = new Vector2(135, 215);
-
-        /// <summary>압정이 꽂힌 자리(판 가운데 기준): 종이 위쪽 가운데에서 조금 아래, 종이 기울기만큼 돌린다.</summary>
-        private static Vector2 PinPosition(CaseBoardItem item, Vector2 boardSize)
-        {
-            var center = new Vector2((item.X - 0.5f) * boardSize.x, (item.Y - 0.5f) * boardSize.y);
-            var local = new Vector2(0, NoteSize.y * 0.5f - 14f);
-            return center + (Vector2)(Quaternion.Euler(0, 0, item.RotationDegrees) * local);
-        }
-
-        /// <summary>사건보드 카드: 회의 준비에서 고르는 카드와 같은 앞면·그림·내용·제목 배치를 쓴다.</summary>
-        private RectTransform PaperNote(RectTransform parent, CaseBoardItem item, FieldArt art)
-        {
-            var size = _boardArea.rect.size;
-            var paperColor = item.BoardDecorationOnly ? new Color(0.92f, 0.90f, 0.82f) : CardColor(item.ItemId);
-            var card = Ui.Rect(parent, "Card_" + item.ItemId);
+            var card = Ui.Rect(_cardsLayer, "CluePaper_" + item.ItemId);
             card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
-            card.sizeDelta = NoteSize;
-            card.anchoredPosition = new Vector2((item.X - 0.5f) * size.x, (item.Y - 0.5f) * size.y);
+            card.pivot = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(NoteWidth, NoteHeight);
+            card.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
 
             Graphic background;
             if (art.CardSheet != null)
             {
-                var back = card.gameObject.AddComponent<RawImage>();
-                back.texture = art.CardSheet;
-                back.uvRect = MeetingScreen.CardFrontUv;
-                background = back;
+                var raw = card.gameObject.AddComponent<RawImage>();
+                raw.texture = art.CardSheet;
+                raw.uvRect = MeetingScreen.CardFrontUv;
+                background = raw;
             }
             else
             {
                 var image = card.gameObject.AddComponent<Image>();
-                image.color = paperColor;
+                image.color = new Color(0.96f, 0.93f, 0.85f, 1f);
                 background = image;
             }
             background.raycastTarget = true;
-            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -6);
-            bool selected = item.ItemId == _selected || item.ItemId == _linkFrom;
+            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -3);
 
-            Texture2D tex = null;
-            string titleText = item.BoardDecorationOnly ? "관련 없는 메모지" : ShortTitle(item.ItemId);
-            string bodyText = item.BoardDecorationOnly ? "장식용 메모 — 단서 아님" : PlaytestTexts.MaterialBody(S, item.ItemId);
-            if (!item.BoardDecorationOnly)
+            string title;
+            Texture2D clueTexture = null;
+            if (item.BoardDecorationOnly)
             {
-                var m = PlaytestTexts.FindMaterial(S, item.ItemId);
-                var def = S.Clues.Exists(item.ItemId) ? S.Clues.GetDefinition(item.ItemId) : null;
-                tex = art.ClueImageFor(m?.Title ?? PlaytestTexts.MaterialTitle(S, item.ItemId), def?.Format ?? (m?.Format ?? Evidence.ClueFormat.Document));
+                title = "메모";
             }
-            if (tex != null)
+            else
             {
-                var window = Ui.Anchor(Ui.Rect(card, "PictureWindow"), 0.13f, 0.45f, 0.87f, 0.91f);
-                var pic = Ui.Stretch(Ui.Rect(window, "Picture"));
-                var ri = pic.gameObject.AddComponent<RawImage>();
-                ri.texture = tex;
-                ri.raycastTarget = false;
-                var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                title = PlaytestTexts.MaterialTitle(S, item.ItemId);
+                var material = PlaytestTexts.FindMaterial(S, item.ItemId);
+                var definition = S.Clues.Exists(item.ItemId) ? S.Clues.GetDefinition(item.ItemId) : null;
+                var format = definition != null ? definition.Format : (material?.Format ?? Evidence.ClueFormat.Document);
+                clueTexture = art.ClueImageFor(title, format);
+            }
+
+            if (clueTexture != null)
+            {
+                var picture = Ui.Anchor(Ui.Rect(card, "ClueImage"), 0.13f, 0.32f, 0.87f, 0.88f);
+                var raw = picture.gameObject.AddComponent<RawImage>();
+                raw.texture = clueTexture;
+                raw.raycastTarget = false;
+                var fit = picture.gameObject.AddComponent<AspectRatioFitter>();
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                fit.aspectRatio = (float)tex.width / tex.height;
+                fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
             }
 
-            if (bodyText.Length > 68) bodyText = bodyText.Substring(0, 65) + "…";
-            var body = Ui.Label(card, bodyText, 11, new Color(0.15f, 0.11f, 0.08f), TextAnchor.MiddleCenter);
-            Ui.Anchor(body.rectTransform, 0.13f, 0.21f, 0.87f, 0.39f);
-            body.enableAutoSizing = true;
-            body.fontSizeMin = 8;
-            body.fontSizeMax = 12;
-            body.overflowMode = TMPro.TextOverflowModes.Truncate;
-
-            var label = Ui.Label(card, titleText, 13, new Color(0.12f, 0.08f, 0.05f), TextAnchor.MiddleCenter);
-            Ui.Anchor(label.rectTransform, 0.14f, 0.08f, 0.86f, 0.17f);
+            var label = Ui.Label(card, title, 15, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(label.rectTransform, 0.08f, 0.07f, 0.92f, 0.28f);
             label.enableAutoSizing = true;
-            label.fontSizeMin = 8;
-            label.fontSizeMax = 14;
-            label.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            label.fontSizeMin = 9;
+            label.fontSizeMax = 15;
+            label.textWrappingMode = TMPro.TextWrappingModes.Normal;
             label.overflowMode = TMPro.TextOverflowModes.Ellipsis;
 
-            if (selected)
-            {
-                foreach (var (min, max) in new[] { (new Vector2(0, 1), Vector2.one), (Vector2.zero, new Vector2(1, 0)), (Vector2.zero, new Vector2(0, 1)), (new Vector2(1, 0), Vector2.one) })
-                {
-                    var e = Ui.Panel(card, "Selected", new Color(0.85f, 0.1f, 0.08f));
-                    e.anchorMin = min; e.anchorMax = max;
-                    e.offsetMin = new Vector2(min.x == 1 ? -3 : 0, min.y == 1 ? -3 : 0);
-                    e.offsetMax = new Vector2(max.x == 0 ? 3 : 0, max.y == 0 ? 3 : 0);
-                    e.GetComponent<Image>().raycastTarget = false;
-                }
-            }
+            var drag = card.gameObject.AddComponent<BoardCardDrag>();
+            drag.ItemId = item.ItemId;
+            drag.Dragged = OnDragging;
+            drag.Dropped = OnDropped;
+            drag.Clicked = OnClicked;
             return card;
         }
 
-        private string ShortTitle(string id)
+        private Vector2 NormalizedToCanvas(float x, float y) =>
+            new Vector2((x - 0.5f) * _canvasRect.rect.width, (y - 0.5f) * _canvasRect.rect.height);
+
+        private Vector3 WorldAt(float x, float y, float normalOffset) =>
+            _surfaceCenter
+            + _right * ((x - 0.5f) * _surfaceWidth)
+            + _up * ((y - 0.5f) * _surfaceHeight)
+            + _normal * normalOffset;
+
+        private Vector3 PinWorldPosition(CaseBoardItem item)
         {
-            var t = PlaytestTexts.MaterialTitle(S, id);
-            return t.Length > 28 ? t.Substring(0, 28) + "…" : t;
+            var basePosition = WorldAt(item.X, item.Y, PinPlaneOffset);
+            float halfHeight = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * 0.5f;
+            var rotatedTop = Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * (halfHeight - 0.025f));
+            return basePosition + rotatedTop;
         }
 
-        private Color CardColor(string id)
+        private Vector3 ThreadWorldPosition(CaseBoardItem item)
         {
-            var m = PlaytestTexts.FindMaterial(S, id);
-            if (m == null) return new Color(0.95f, 0.95f, 0.9f);
-            return m.Format == Evidence.ClueFormat.Testimony ? new Color(1f, 0.95f, 0.55f) : new Color(0.85f, 0.9f, 0.95f);
+            var basePosition = WorldAt(item.X, item.Y, PaperPlaneOffset + 0.006f);
+            float halfHeight = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * 0.5f;
+            var rotatedTop = Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * (halfHeight - 0.025f));
+            return basePosition + rotatedTop;
         }
+
+        private void CreateModelPin(CaseBoardItem item)
+        {
+            var room = _g.Desk.RoomRoot != null ? _g.Desk.RoomRoot : _g.Desk.transform;
+            var pin = UnityEngine.Object.Instantiate(_g.Desk.CaseBoardPinPrefab, room);
+            pin.name = "CaseBoardPin_" + item.ItemId;
+            var scale = _surfaceWidth / CanvasPixelWidth;
+            pin.transform.position = PinWorldPosition(item);
+            pin.transform.rotation = Quaternion.FromToRotation(pin.transform.up, _normal) * pin.transform.rotation;
+            pin.transform.localScale = Vector3.one * Mathf.Max(0.025f, PinScale * (scale / 0.002f));
+            foreach (var collider in pin.GetComponentsInChildren<Collider>())
+                collider.enabled = false;
+            _pins[item.ItemId] = pin;
+        }
+
+        private void CreateFallbackPin(CaseBoardItem item, FieldArt art)
+        {
+            var pin = Ui.Rect(_fallbackPinsLayer, "Pin_" + item.ItemId);
+            pin.anchorMin = pin.anchorMax = new Vector2(0.5f, 0.5f);
+            pin.sizeDelta = new Vector2(38, 38);
+            pin.anchoredPosition = NormalizedToCanvas(item.X, item.Y)
+                + new Vector2(0, NoteHeight * 0.5f - 15f);
+            pin.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
+            if (art.CaseBoardPin != null)
+            {
+                var raw = pin.gameObject.AddComponent<RawImage>();
+                raw.texture = art.CaseBoardPin;
+                raw.raycastTarget = false;
+            }
+            else
+            {
+                var image = pin.gameObject.AddComponent<Image>();
+                image.color = new Color(0.72f, 0.05f, 0.04f, 1f);
+                image.raycastTarget = false;
+            }
+        }
+
+        private void CreateThread(CaseBoardLink link)
+        {
+            var room = _g.Desk.RoomRoot != null ? _g.Desk.RoomRoot : _g.Desk.transform;
+            var a = _state.Get(link.ItemA);
+            var b = _state.Get(link.ItemB);
+            if (a == null || b == null || !a.OnBoard || !b.OnBoard) return;
+
+            var go = new GameObject("RedThread_" + link.ItemA + "_" + link.ItemB);
+            go.transform.SetParent(room, true);
+            var line = go.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 2;
+            line.startWidth = 0.008f;
+            line.endWidth = 0.008f;
+            line.numCapVertices = 3;
+            line.numCornerVertices = 2;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            if (_threadMaterial == null)
+            {
+                var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
+                if (shader != null) _threadMaterial = new Material(shader);
+            }
+            if (_threadMaterial != null) line.material = _threadMaterial;
+            line.startColor = new Color(0.62f, 0.025f, 0.02f, 1f);
+            line.endColor = new Color(0.62f, 0.025f, 0.02f, 1f);
+            _threads[LinkKey(link.ItemA, link.ItemB)] = line;
+        }
+
+        private void OnDragging(BoardCardDrag card, PointerEventData e)
+        {
+            if (_state == null || _canvasRect == null) return;
+            var rt = (RectTransform)card.transform;
+            var rect = _canvasRect.rect;
+            float x = rt.anchoredPosition.x / Mathf.Max(1f, rect.width) + 0.5f;
+            float y = rt.anchoredPosition.y / Mathf.Max(1f, rect.height) + 0.5f;
+            _state.Move(card.ItemId, x, y);
+            UpdatePinsAndThreads();
+        }
+
+        private void OnDropped(BoardCardDrag card, PointerEventData e)
+        {
+            OnDragging(card, e);
+            UpdatePinsAndThreads();
+        }
+
+        private void OnClicked(BoardCardDrag card)
+        {
+            var keyboard = Keyboard.current;
+            bool shift = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            if (!shift)
+            {
+                _threadFrom = null;
+                return;
+            }
+
+            if (_threadFrom == null)
+            {
+                _threadFrom = card.ItemId;
+                _g.Toast("다른 단서 종이를 Shift-클릭하면 붉은 실로 연결합니다.");
+                return;
+            }
+
+            if (_threadFrom == card.ItemId)
+            {
+                _threadFrom = null;
+                return;
+            }
+
+            bool exists = _state.Links.Any(l => l.Connects(_threadFrom, card.ItemId));
+            if (exists)
+            {
+                _state.Disconnect(_threadFrom, card.ItemId);
+            }
+            else if (!_state.Connect(_threadFrom, card.ItemId))
+            {
+                _g.Toast("이 두 자료는 연결할 수 없습니다.");
+            }
+
+            _threadFrom = null;
+            RebuildItems();
+        }
+
+        private void UpdatePinsAndThreads()
+        {
+            foreach (var pair in _pins)
+            {
+                var item = _state?.Get(pair.Key);
+                if (item != null && pair.Value != null)
+                    pair.Value.transform.position = PinWorldPosition(item);
+            }
+
+            foreach (var pair in _threads)
+            {
+                var parts = pair.Key.Split('\n');
+                if (parts.Length != 2) continue;
+                var a = _state?.Get(parts[0]);
+                var b = _state?.Get(parts[1]);
+                if (a == null || b == null || !a.OnBoard || !b.OnBoard || pair.Value == null) continue;
+                pair.Value.SetPosition(0, ThreadWorldPosition(a));
+                pair.Value.SetPosition(1, ThreadWorldPosition(b));
+            }
+        }
+
+        private void ClearWorldObjects()
+        {
+            foreach (var pin in _pins.Values)
+                if (pin != null) UnityEngine.Object.Destroy(pin);
+            _pins.Clear();
+
+            foreach (var thread in _threads.Values)
+                if (thread != null) UnityEngine.Object.Destroy(thread.gameObject);
+            _threads.Clear();
+        }
+
+        private static string LinkKey(string a, string b) =>
+            string.CompareOrdinal(a, b) <= 0 ? a + "\n" + b : b + "\n" + a;
+    }
+
+    /// <summary>보고서 창에서는 자료를 보관한 채로, 끌어다 놓을 때만 사건보드에 배치한다.</summary>
+    public sealed class ReportClueDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        public string ClueId;
+        public ReportScreen Owner;
+
+        public void OnBeginDrag(PointerEventData e) => Owner?.BeginBoardTabDrag(this, e);
+        public void OnDrag(PointerEventData e) => Owner?.MoveBoardTabDrag(this, e);
+        public void OnEndDrag(PointerEventData e) => Owner?.EndBoardTabDrag(this, e);
     }
 }
