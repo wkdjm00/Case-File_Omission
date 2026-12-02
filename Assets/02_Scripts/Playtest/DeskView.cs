@@ -589,15 +589,22 @@ namespace CaseFileOmission.Playtest
             }
 
             if (kind == DeskObjectKind.CaseBoard && CameraPose != null
-                && TryGetCaseBoardSurface(out var boardCenter, out _, out var boardUp, out var boardNormal,
-                    out var surfaceWidth, out var surfaceHeight, out _))
+                && TryGetCaseBoardSurface(out var boardCenter, out var boardRight, out var boardUp, out var boardNormal,
+                    out _, out _, out _))
             {
-                // 실제 표면 투영 크기로 카메라를 맞춘다. 기존 고정 여백 비율이 보드를 작게 만들던 문제를 없앤다.
+                // UI 캔버스는 나무 프레임 안쪽 표면 크기를 유지하고, 카메라는 보드 전체 바깥 경계를 기준으로 맞춘다.
+                // 화면의 긴 변/짧은 변 중 잘림이 생기는 쪽을 기준으로 거리를 계산해 보드 전체를 약 96% 크기로 보여 준다.
+                var renderers = CaseBoard.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0) return false;
+                Bounds boardBounds = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++)
+                    boardBounds.Encapsulate(renderers[i].bounds);
+
                 fov = 26f;
                 float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
                 float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                float frameWidth = surfaceWidth / 0.97f;
-                float frameHeight = surfaceHeight / 0.97f;
+                float frameWidth = ProjectedBoundsHalfExtent(boardBounds, boardRight) * 2f / 0.98f;
+                float frameHeight = ProjectedBoundsHalfExtent(boardBounds, boardUp) * 2f / 0.98f;
                 const float screenFill = 0.98f;
                 float distance = Mathf.Max(
                     frameHeight / (2f * halfFov * screenFill),
@@ -668,9 +675,10 @@ namespace CaseFileOmission.Playtest
             float heightExtent = ProjectedBoundsHalfExtent(bounds, up) * 2f;
             thickness = ProjectedBoundsHalfExtent(bounds, normal) * 2f;
 
-            // 보드의 실제 프레임 경계까지 화면에 크게 보이도록, 예전의 14~16% 축소 여백을 없앤다.
-            width = widthExtent * 0.97f;
-            height = heightExtent * 0.97f;
+            // 이 값은 화면 확대가 아니라 핀·카드 캔버스가 놓일 안쪽 판 영역이다.
+            // 나무 프레임 위로 UI가 올라가지 않도록 좌우·상하에 각각 약 7~8% 여백을 유지한다.
+            width = widthExtent * 0.86f;
+            height = heightExtent * 0.84f;
             center = bounds.center + normal * (thickness * 0.5f + 0.018f);
             return width > 0.05f && height > 0.05f;
         }
