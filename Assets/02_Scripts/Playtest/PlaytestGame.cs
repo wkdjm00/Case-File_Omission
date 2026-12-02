@@ -2666,14 +2666,14 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 현장 이동(WASD)·카메라(마우스) ─────────────────────────
 
         // 사용자 지정 2026-11-23: 캐릭터 뒤 가까운 낮은 시점(보내 준 장면 기준), 위아래도 다시 움직이고 회전은 조금 느리게.
-        private float _camDistance = 3f;
+        private float _camDistance = 3.6f;
         private float _camYaw;
         private float _camPitch = 25f;
         private const float CamPitchMin = 18f, CamPitchMax = 32f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
-        private const float PlayerRadius = 0.35f;
-        private const float PlayerCapsuleHeight = 1.1f;
-        private const float PlayerCapsuleCenter = 0.55f;
+        private const float PlayerRadius = Rooms.TempLayoutV1.PlayerCollisionRadius;
+        private const float PlayerCapsuleHeight = Rooms.TempLayoutV1.PlayerCollisionHeight;
+        private const float PlayerCapsuleCenter = PlayerCapsuleHeight * 0.5f;
 
         /// <summary>
         /// WASD 이동(사용자 지정): 카메라가 보는 방향 기준으로 걷고, 걷는 방향을 바라본다. 벽·계단은 막는다(인물 말은 통과).
@@ -2773,7 +2773,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>카메라 자세: 캐릭터 머리 쪽을 중심으로 yaw·pitch 궤도, 휠로 정한 거리.</summary>
         private void CameraPose(Transform me, out Vector3 position, out Quaternion rotation)
         {
-            var focus = me.position + Vector3.up * 0.6f;
+            var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
             rotation = Quaternion.Euler(_camPitch, _camYaw, 0);
             position = focus - rotation * Vector3.forward * _camDistance;
         }
@@ -2812,7 +2812,7 @@ namespace CaseFileOmission.Playtest
             var t = MainCamera.transform;
             float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
             t.position = Vector3.Lerp(t.position, pos, k);
-            t.rotation = Quaternion.LookRotation(me.position + Vector3.up * 0.6f - t.position);
+            t.rotation = Quaternion.LookRotation(me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f) - t.position);
             _boardCamPos = t.position;
             _boardCamRot = t.rotation;
         }
