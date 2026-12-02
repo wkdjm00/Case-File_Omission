@@ -620,8 +620,64 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 아래: 펼친 노트(오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래 = 출처·상태)와 그 위에 겹친 단서 사진.</summary>
         private void BuildClueDetail(RectTransform root, GameSession s)
         {
-            // 의뢰 보고서의 원래 단서 사진·상세 노트를 사용한다. 사건보드 모드에서도 이 배치는 바꾸지 않는다.
-            // 일반 보고서 화면에서도 기존 사진을 더 크게 보여 주고, 오른쪽 노트에 상세 설명을 펼친다.
+            // 사건보드 모드에서는 이전에 사용하던 하단 배치로 되돌린다.
+            // 단서 상세 설명은 아래쪽 넓은 노트, 단서 사진은 그 왼쪽에 배치한다.
+            if (_boardMode)
+            {
+                var notebook = Sheet(Mock(root, "ClueDetail", 535, 530, 1340, 754), Art.ReportDetail, DetailUv, TabPaper);
+                var photo = Sheet(Mock(root, "CluePhoto", 550, 542, 800, 742), Art.ReportPhoto, PhotoUv, TabPaper);
+                photo.localRotation = Quaternion.Euler(0, 0, 1.5f);
+
+                var heading = Ui.Label(notebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
+                Ui.Anchor(heading.rectTransform, 0.35f, 0.82f, 0.96f, 0.97f);
+                var detail = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Detail"),
+                    0.35f, 0.06f, 0.96f, 0.80f), new Color(0, 0, 0, 0));
+
+                var drag = photo.gameObject.AddComponent<ReportClueImageDrag>();
+                drag.Owner = this;
+
+                if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
+                {
+                    Ui.Line(detail, "단서 목록에서 자료를 고르면 사진과 상세 내용이 여기에 펼쳐집니다.", 17, InkDim);
+                    return;
+                }
+
+                var record = s.Clues.GetRecord(_selectedClue);
+                var material = PlaytestTexts.FindMaterial(s, _selectedClue);
+                var texture = Art.ClueImageFor(
+                    material?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
+                    s.Clues.GetDefinition(_selectedClue).Format);
+                if (texture != null)
+                {
+                    var holder = Ui.Anchor(Ui.Rect(photo, "Hole"), 0.07f, 0.18f, 0.93f, 0.94f);
+                    var pic = Ui.Stretch(Ui.Rect(holder, "Image"));
+                    var raw = pic.gameObject.AddComponent<RawImage>();
+                    raw.texture = texture;
+                    raw.raycastTarget = false;
+                    var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                    fit.aspectRatio = (float)texture.width / Mathf.Max(1, texture.height);
+                }
+
+                var caption = Ui.Label(photo, PlaytestTexts.MaterialTitle(s, _selectedClue), 15, Ink, TextAnchor.MiddleCenter);
+                Ui.Anchor(caption.rectTransform, 0.05f, 0.015f, 0.95f, 0.19f);
+                caption.enableAutoSizing = true;
+                caption.fontSizeMin = 10;
+                caption.fontSizeMax = 15;
+                caption.overflowMode = TextOverflowModes.Ellipsis;
+
+                Ui.Line(detail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
+                Ui.Line(detail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
+                Ui.Line(detail, "사진을 위쪽 사건보드로 드래그하면 해당 위치에 붙습니다.", 14, InkDim);
+                if (record.WorldState != ClueWorldState.HeldByPlayer)
+                    Ui.Line(detail, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
+                if (record.ConfirmedByPoliceIds.Count > 0)
+                    Ui.Line(detail, "담당 경찰이 내용을 확인한 자료", 15, InkDim);
+                BuildClueActions(detail, s, _selectedClue);
+                return;
+            }
+
+            // 일반 보고서 화면의 기존 배치는 유지한다.
             var normalNotebook = Sheet(Mock(root, "ClueDetail", 880, 437, 1340, 742), Art.ReportDetail, DetailUv, TabPaper);
             var normalHeading = Ui.Label(normalNotebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
             Ui.Anchor(normalHeading.rectTransform, 0.17f, 0.86f, 0.96f, 0.97f);
@@ -630,11 +686,6 @@ namespace CaseFileOmission.Playtest
 
             var normalPhoto = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
             normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
-            if (_boardMode)
-            {
-                var drag = normalPhoto.gameObject.AddComponent<ReportClueImageDrag>();
-                drag.Owner = this;
-            }
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
             {
@@ -642,10 +693,10 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
-            var record = s.Clues.GetRecord(_selectedClue);
-            var material = PlaytestTexts.FindMaterial(s, _selectedClue);
+            var normalRecord = s.Clues.GetRecord(_selectedClue);
+            var normalMaterial = PlaytestTexts.FindMaterial(s, _selectedClue);
             var clueTexture = Art.ClueImageFor(
-                material?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
+                normalMaterial?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
                 s.Clues.GetDefinition(_selectedClue).Format);
             if (clueTexture != null)
             {
@@ -667,11 +718,9 @@ namespace CaseFileOmission.Playtest
 
             Ui.Line(normalDetail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
             Ui.Line(normalDetail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
-            if (_boardMode)
-                Ui.Line(normalDetail, "단서 사진을 위쪽 사건보드로 끌어 올리면 보드에 붙습니다.", 14, InkDim);
-            if (record.WorldState != ClueWorldState.HeldByPlayer)
+            if (normalRecord.WorldState != ClueWorldState.HeldByPlayer)
                 Ui.Line(normalDetail, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
-            if (record.ConfirmedByPoliceIds.Count > 0)
+            if (normalRecord.ConfirmedByPoliceIds.Count > 0)
                 Ui.Line(normalDetail, "담당 경찰이 내용을 확인한 자료", 15, InkDim);
             BuildClueActions(normalDetail, s, _selectedClue);
         }
