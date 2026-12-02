@@ -686,7 +686,7 @@ namespace CaseFileOmission.Playtest
             var normalDetail = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Detail"),
                 0.17f, 0.05f, 0.96f, 0.83f), new Color(0, 0, 0, 0));
 
-            var normalPhoto = Sheet(Mock(root, "CluePhoto", 650, 410, 950, 742), Art.ReportPhoto, PhotoUv, TabPaper);
+            var normalPhoto = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
             normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
@@ -702,7 +702,7 @@ namespace CaseFileOmission.Playtest
                 s.Clues.GetDefinition(_selectedClue).Format);
             if (clueTexture != null)
             {
-                var holder = Ui.Anchor(Ui.Rect(normalPhoto, "Hole"), 0.08f, 0.19f, 0.89f, 0.92f);
+                var holder = Ui.Anchor(Ui.Rect(normalPhoto, "Hole"), 0.09f, 0.20f, 0.88f, 0.915f);
                 var picture = Ui.Stretch(Ui.Rect(holder, "Image"));
                 var raw = picture.gameObject.AddComponent<RawImage>();
                 raw.texture = clueTexture;
@@ -712,7 +712,7 @@ namespace CaseFileOmission.Playtest
                 fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
             }
             var normalCaption = Ui.Label(normalPhoto, PlaytestTexts.MaterialTitle(s, _selectedClue), 18, Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(normalCaption.rectTransform, 0.06f, 0.025f, 0.94f, 0.19f);
+            Ui.Anchor(normalCaption.rectTransform, 0.08f, 0.04f, 0.92f, 0.18f);
             normalCaption.enableAutoSizing = true;
             normalCaption.fontSizeMin = 12;
             normalCaption.fontSizeMax = 18;
