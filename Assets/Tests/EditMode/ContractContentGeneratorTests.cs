@@ -52,19 +52,20 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void Pipeline_WitnessActuallyWitnessesCoreIncident()
+        public void Pipeline_WitnessDiscoversTheScene_AfterTheCoreIncident()
         {
             for (int seed = 0; seed < 20; seed++)
             {
                 var generated = new ContractPipeline(ContractGenerationConfig.CreateDefault(), new Random(seed)).Generate(() => $"c{seed}");
+                var witness = generated.Npcs.GetByContract(generated.Contract.ContractId)
+                    .Single(n => n.ActualRole == NpcActualRole.Witness);
                 var core = generated.Timeline.CoreIncident;
+                var discovery = generated.Timeline.Discovery;
 
-                foreach (var witness in generated.Npcs.GetByContract(generated.Contract.ContractId)
-                             .Where(n => n.ActualRole == NpcActualRole.Witness))
-                {
-                    Assert.AreEqual(core.RoomId, generated.Timeline.GetRoomAt(witness.NpcId, core.StartMinute));
-                    Assert.IsTrue(witness.WitnessedEventIds.Contains(core.EventId));
-                }
+                Assert.IsFalse(generated.Timeline.HasGrant(witness.NpcId, core.InfoId));
+                Assert.IsTrue(generated.Timeline.HasGrant(witness.NpcId, discovery.InfoId));
+                Assert.IsTrue(discovery.ParticipantIds.Contains(witness.NpcId));
+                Assert.AreNotEqual(core.RoomId, generated.Timeline.GetRoomAt(witness.NpcId, core.StartMinute));
             }
         }
 
