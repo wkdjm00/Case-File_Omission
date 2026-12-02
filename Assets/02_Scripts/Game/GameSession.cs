@@ -1350,10 +1350,11 @@ namespace CaseFileOmission.Game
                 MeetingFlow.AddParticipant(HandlerPoliceId, MeetingParticipantKind.Police);
 
             MeetingFlow.ApplyConfirmedTurnOrder(_random);
+            // 직접 목격으로 형성된 개인 의견을 반영한 뒤 NPC·경찰의 첫 차례를 계산한다.
+            ApplyWitnessOpinions();
             // NPC·경찰은 본인이 알고 있는 자료 중 가장 의심하는 대상과 관련된 카드를 제시한다.
             // 제시한 카드의 수용·의문·발각은 플레이어 카드와 같은 공통 판정기를 통과한다.
             AdvanceToPlayerTurn();
-            ApplyWitnessOpinions();
             TryHandlerAccusation();
             return GameActionResult.Ok();
         }
