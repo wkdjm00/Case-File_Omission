@@ -393,13 +393,24 @@ namespace CaseFileOmission.Playtest
 
         private void BuildBlockEndedModal()
         {
-            var modal = Ui.Anchor(Ui.Panel(_modalLayer, "BlockEnded"), 0.36f, 0.35f, 0.64f, 0.65f);
-            Ui.Vertical(modal, 12, 18);
-            Ui.Line(modal, "이번 조사 시간대가 끝났습니다.", 26);
-            Ui.Line(modal, "회의를 열거나(증거가 부족해도 가능) 다음 조사 시간대로 넘어갑니다.", 19, Ui.DimTextColor);
-            Ui.Button(modal, "회의 열기 — 손패 5장 고르기", GoMeeting, true, 52, Ui.AccentColor);
-            Ui.Button(modal, "회의 없이 다음 시간대로", () => Act(Session.AdvanceToNextTimeBlock()), true, 48);
-            Ui.Button(modal, "책상으로(보고서 정리)", GoDesk);
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "BlockEndedPaperOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.38f);
+
+            var paper = Ui.Anchor(Ui.Rect(overlay, "BlockEndedPaper"), 0.28f, 0.20f, 0.72f, 0.80f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+
+            var heading = Ui.Label(paper, "이번 조사 시간대가 끝났습니다.", 24, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.07f, 0.80f, 0.93f, 0.93f);
+            var note = Ui.Label(paper, "회의를 열거나 다음 조사 시간대로 넘어갈 수 있습니다.", 16, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(note.rectTransform, 0.07f, 0.69f, 0.93f, 0.80f);
+
+            var choices = Ui.Anchor(Ui.Rect(paper, "BlockEndedChoices"), 0.08f, 0.10f, 0.92f, 0.66f);
+            Ui.Vertical(choices, 8, 8);
+            Ui.Button(choices, "회의 열기 — 손패 5장 고르기", GoMeeting, true, 44, ReportScreen.InkRed, 16);
+            Ui.Button(choices, "회의 없이 다음 시간대로", () => Act(Session.AdvanceToNextTimeBlock()), true, 42, ReportScreen.InkRed, 16);
+            Ui.Button(choices, "책상으로(보고서 정리)", GoDesk, true, 40, ReportScreen.InkRed, 16);
         }
 
         private void BuildLogPanel()
@@ -474,11 +485,23 @@ namespace CaseFileOmission.Playtest
 
         private void ConfirmAbandon()
         {
-            var modal = Ui.Anchor(Ui.Panel(_modalLayer, "Abandon"), 0.38f, 0.4f, 0.62f, 0.6f);
-            Ui.Vertical(modal, 10, 16);
-            Ui.Line(modal, "의뢰를 포기할까요? 조직 신뢰도가 2 내려갑니다.", 22);
-            Ui.Button(modal, "포기한다", () => Act(Session.AbandonContract()), true, 48, Ui.AccentColor);
-            Ui.Button(modal, "취소", RefreshHud);
+            Ui.Clear(_modalLayer);
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "AbandonPaperOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.38f);
+
+            var paper = Ui.Anchor(Ui.Rect(overlay, "AbandonPaper"), 0.29f, 0.32f, 0.71f, 0.68f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+            var heading = Ui.Label(paper, "의뢰를 포기할까요?", 24, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.07f, 0.65f, 0.93f, 0.88f);
+            var note = Ui.Label(paper, "조직 신뢰도가 2 내려갑니다.", 18, ReportScreen.InkRed, TextAnchor.MiddleCenter);
+            Ui.Anchor(note.rectTransform, 0.07f, 0.47f, 0.93f, 0.65f);
+
+            var yes = Ui.Button(paper, "포기한다", () => Act(Session.AbandonContract()), true, 40, ReportScreen.InkRed, 16);
+            Ui.Anchor((RectTransform)yes.transform, 0.10f, 0.16f, 0.47f, 0.34f);
+            var no = Ui.Button(paper, "취소", RefreshHud, true, 40, ReportScreen.InkRed, 16);
+            Ui.Anchor((RectTransform)no.transform, 0.53f, 0.16f, 0.90f, 0.34f);
         }
 
         // ───────────────────────── 책상 상호작용 ─────────────────────────
@@ -975,21 +998,43 @@ namespace CaseFileOmission.Playtest
                 : $"{name} — {(DateTime.TryParse(d.SavedAtUtc, out var t) ? t.ToLocalTime().ToString("MM-dd HH:mm") : "?")} · {d.CurrentDay}일차";
         }
 
-        /// <summary>저장·불러오기 슬롯 고르기(임시 창).</summary>
+        /// <summary>저장·불러오기 슬롯 고르기 — 보고서 종이와 잉크 스타일.</summary>
         private void OpenSlots(bool saving)
         {
-            var body = Ui.Window(_modalLayer, saving ? "저장할 슬롯" : "불러올 슬롯", () => Ui.Clear(_modalLayer), out _, 0.35f, 0.3f, 0.65f, 0.7f);
-            Ui.Vertical(body, 8, 12);
-            if (!saving) Ui.Button(body, SlotLabel(SaveSlotStore.AutoSlot), () => { Ui.Clear(_modalLayer); LoadGame(SaveSlotStore.AutoSlot); }, Slots.Exists(SaveSlotStore.AutoSlot));
+            Ui.Clear(_modalLayer);
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, saving ? "SaveSlotsPaperOverlay" : "LoadSlotsPaperOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.42f);
+
+            var paper = Ui.Anchor(Ui.Rect(overlay, "SlotsPaper"), 0.29f, 0.16f, 0.71f, 0.84f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+            var heading = Ui.Label(paper, saving ? "기록을 남긴다" : "기록을 펼친다", 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.84f, 0.92f, 0.94f);
+            var rule = Ui.Panel(paper, "SlotsRule", ReportScreen.Ink);
+            Ui.Anchor(rule, 0.30f, 0.82f, 0.70f, 0.825f);
+
+            var slotsArea = Ui.Anchor(Ui.Rect(paper, "SlotsArea"), 0.08f, 0.12f, 0.92f, 0.79f);
+            var content = Ui.Scroll(slotsArea, new Color(0, 0, 0, 0));
+            if (!saving)
+                Ui.Button(content, SlotLabel(SaveSlotStore.AutoSlot), () =>
+                {
+                    Ui.Clear(_modalLayer);
+                    LoadGame(SaveSlotStore.AutoSlot);
+                }, Slots.Exists(SaveSlotStore.AutoSlot), 42, ReportScreen.InkRed, 15);
+
             for (int i = 1; i <= SaveSlotStore.ManualSlotCount; i++)
             {
                 int slot = i;
-                Ui.Button(body, SlotLabel(slot), () =>
+                Ui.Button(content, SlotLabel(slot), () =>
                 {
                     Ui.Clear(_modalLayer);
                     if (saving) { _manualSlot = slot; SaveGame(slot); } else LoadGame(slot);
-                }, saving || Slots.Exists(slot));
+                }, saving || Slots.Exists(slot), 42, ReportScreen.InkRed, 15);
             }
+
+            var close = Ui.Button(paper, "닫기", () => Ui.Clear(_modalLayer), true, 32, ReportScreen.InkRed, 15);
+            Ui.Anchor((RectTransform)close.transform, 0.78f, 0.91f, 0.95f, 0.975f);
         }
 
         private static bool AnySave => Enumerable.Range(0, SaveSlotStore.ManualSlotCount + 1).Any(Slots.Exists);
