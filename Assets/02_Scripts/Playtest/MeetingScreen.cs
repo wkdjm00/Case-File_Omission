@@ -747,6 +747,7 @@ namespace CaseFileOmission.Playtest
         private List<(string, string)> TurnStatements()
         {
             var s = S;
+            var pages = new List<(string, string)>();
             var suspects = PlaytestTexts.AllContractNpcIds(s);
             var statements = new List<(string SpeakerId, string Line, string Mark)>();
 
@@ -758,6 +759,21 @@ namespace CaseFileOmission.Playtest
                 // 수용 인원은 발언 문장과 분리한다. 같은 내용의 발언을 화자별로 한 번만 묶기 위해서다.
                 string line = $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\"";
                 statements.Add((p.PresenterId, line, "  !"));
+
+                // 카드마다 판정자의 실제 수용·거절 반응을 발언으로 표시한다.
+                var reactions = p.Judgements
+                    .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
+                    .Select(j =>
+                    {
+                        string mark = j.LieDetected ? "  ?" : "  !";
+                        string reaction = j.LieDetected
+                            ? $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(p.MaterialId)}'의 내용을 바꿔 말하고 있지 않습니까?\""
+                            : j.Accepts
+                                ? $"\"'{Title(p.MaterialId)}'라… 그렇다면 납득이 갑니다.\""
+                                : $"\"'{Title(p.MaterialId)}'만으로는 받아들일 수 없습니다.\"";
+                        return (SpeakerId: j.JudgeId, Line: reaction, Mark: mark);
+                    });
+                pages.AddRange(GroupRepeatedStatements(reactions, JudgeName));
             }
 
             foreach (var id in s.MeetingFlow.ParticipantIds.Where(p => p != s.PlayerId && plays.All(x => x.PresenterId != p)))
@@ -777,7 +793,8 @@ namespace CaseFileOmission.Playtest
                 statements.Add((id, line, "  !"));
             }
 
-            return GroupRepeatedStatements(statements, JudgeName);
+            pages.AddRange(GroupRepeatedStatements(statements, JudgeName));
+            return pages;
         }
 
         private string Title(string clueId)
