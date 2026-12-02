@@ -131,7 +131,8 @@ namespace CaseFileOmission.Game
                 board = new CaseBoardState(id, StableSeed(id));
                 CaseBoards.Add(board);
             }
-            board.SyncMaterials(Clues.GetAllClueIds(id));
+            // 단서는 보고서에서 사건보드로 직접 끌어 놓을 때만 보드에 배치한다.
+            // 보드 열람 시 보유 자료를 자동으로 전부 복제하지 않는다.
             return board;
         }
 
