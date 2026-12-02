@@ -588,22 +588,42 @@ namespace CaseFileOmission.Playtest
                 return true;
             }
 
-            if (kind == DeskObjectKind.CaseBoard && CameraPose != null
-                && TryGetCaseBoardFocusArea(out var focusCenter, out _, out var focusUp, out var focusNormal,
-                    out var focusWidth, out var focusHeight, out _))
+            if (kind == DeskObjectKind.CaseBoard && CameraPose != null)
             {
-                // 카메라는 모델 전체 렌더러가 아니라 사용자가 CaseBoardFocusArea로 지정한 네모 영역만 맞춘다.
-                fov = 26f;
-                float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
-                float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                const float screenFill = 0.96f;
-                float distance = Mathf.Max(
-                    focusHeight / (2f * halfFov * screenFill),
-                    focusWidth / (2f * halfFov * aspect * screenFill));
+                // 최우선: 사용자가 만든 CaseBoardFocusArea 콜라이더가 지정한 네모칸만 확대한다.
+                if (TryGetCaseBoardFocusArea(out var focusCenter, out _, out var focusUp, out var focusNormal,
+                    out var focusWidth, out var focusHeight, out _))
+                {
+                    fov = 26f;
+                    float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
+                    float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                    const float screenFill = 0.96f;
+                    float distance = Mathf.Max(
+                        focusHeight / (2f * halfFov * screenFill),
+                        focusWidth / (2f * halfFov * aspect * screenFill));
 
-                position = focusCenter + focusNormal * distance;
-                rotation = Quaternion.LookRotation(focusCenter - position, focusUp);
-                return true;
+                    position = focusCenter + focusNormal * distance;
+                    rotation = Quaternion.LookRotation(focusCenter - position, focusUp);
+                    return true;
+                }
+
+                // 콜라이더를 찾지 못해도 확대 동작 자체를 생략하지 않는다.
+                // 임시 대체 구도는 실제 사건보드 표면을 대상으로 하며, 콜라이더를 찾으면 위 설정이 우선한다.
+                if (TryGetCaseBoardSurface(out var surfaceCenter, out _, out var surfaceUp, out var surfaceNormal,
+                    out var surfaceWidth, out var surfaceHeight, out _))
+                {
+                    fov = 26f;
+                    float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
+                    float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                    const float screenFill = 0.90f;
+                    float distance = Mathf.Max(
+                        surfaceHeight / (2f * halfFov * screenFill),
+                        surfaceWidth / (2f * halfFov * aspect * screenFill));
+
+                    position = surfaceCenter + surfaceNormal * distance;
+                    rotation = Quaternion.LookRotation(surfaceCenter - position, surfaceUp);
+                    return true;
+                }
             }
 
             return false;
@@ -630,9 +650,15 @@ namespace CaseFileOmission.Playtest
             width = height = thickness = 0f;
             if (CaseBoard == null) return false;
 
-            var focusCollider = CaseBoard.GetComponentsInChildren<BoxCollider>(true)
-                .FirstOrDefault(c => c != null && c.gameObject.name == "CaseBoardFocusArea");
-            if (focusCollider == null || !focusCollider.enabled || !focusCollider.gameObject.activeInHierarchy)
+            // 콜라이더가 CaseBoard 오브젝트의 자식이 아니라 Room_MainMenu의 다른 하위 오브젝트에 놓였어도 찾는다.
+            // 이름은 앞뒤 접미사에 영향을 받지 않도록 포함 여부로 검사한다.
+            Transform searchRoot = _roomRoot != null ? _roomRoot : CaseBoard.root;
+            var focusCollider = searchRoot.GetComponentsInChildren<BoxCollider>(true)
+                .FirstOrDefault(c => c != null
+                    && c.gameObject.name.IndexOf("CaseBoardFocusArea", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            // 카메라 프레임 계산에는 물리 충돌 활성화 여부가 필요 없다. 비활성 콜라이더도 지정 영역으로 읽는다.
+            if (focusCollider == null)
                 return false;
 
             var t = focusCollider.transform;
