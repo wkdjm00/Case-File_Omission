@@ -1,23 +1,22 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.Game;
 using CaseFileOmission.MainCase;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// UI-404 최종 진실 정리(03 「⭐ 중요 확정 사항 — 타자기 보고서 연출」, 09). 메인 사건 최종 보고서의 14개 빈칸에 단서 이름을 입력한다.
-    /// 진행: 타자기가 한 글자씩 친다(<see cref="TypewriterText"/>) → 빈칸에서 멈춘다 → 핵심·함정 단어가 떠다닌다(<see cref="FloatingWords"/>) →
-    /// 키보드로 단서 이름을 입력 → 맞은 단어는 사라지고, 문장에 필요한 단어를 모두 넣으면 단어들이 흐려진 뒤 사라지고
-    /// 입력한 문구가 재배열되어 들어간 다음 타자기가 다음 빈칸까지 친다. 판정 규칙은 FinalReportState가 한다.
-    /// 함정 단어 목록은 노션에 없어(미정) 확보한 메인 사건 단서 중 이번 칸의 정답이 아닌 이름을 임시로 쓴다(TEST_TEMP).
-    /// 완성되면 책상 수화기가 울리고(수화기 질문), 최종 보고서는 세상에 공개되지 않는다.
+    /// 최종 보고서는 타자기를 확대한 3D 장면의 종이 위에 직접 표시한다.
+    /// 화면 전체를 덮는 창이나 실행 버튼은 두지 않는다. 종이 아래 필기선에 단서 이름을 입력하고 Enter로 적용한다.
     /// </summary>
     public sealed class FinalReportScreen
     {
         private const int MaxTrapWords = 5;
+        private const float PaperWorldScale = 0.00055f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -27,21 +26,52 @@ namespace CaseFileOmission.Playtest
         private TypewriterText _typewriter;
         private object _reportIdentity;
 
-        public FinalReportScreen(PlaytestGame g) => _g = g;
+        private GameObject _paperCanvasObject;
+        private RectTransform _paper;
+        private RectTransform _documentLayer;
+        private ScrollRect _scroll;
+        private TMPro.TMP_InputField _input;
+        private TMPro.TMP_Text _statusLabel;
+        private bool _followTail = true;
 
+        public FinalReportScreen(PlaytestGame g) => _g = g;
         private GameSession S => _g.Session;
+        public bool IsOpen => _paperCanvasObject != null;
 
         public void Open()
         {
-            // 새 세션(다른 보고서)이면 출력 위치를 처음부터 다시 센다.
             if (!ReferenceEquals(_reportIdentity, S.FinalReport.Report))
             {
                 _reportIdentity = S.FinalReport.Report;
                 _shownLength = 0;
                 _knownFilled.Clear();
-                foreach (var b in S.FinalReport.Report.Blanks.Where(b => b.IsFilled)) _knownFilled.Add(b.Index);
+                foreach (var b in S.FinalReport.Report.Blanks.Where(b => b.IsFilled))
+                    _knownFilled.Add(b.Index);
+                _message = "";
             }
             Rebuild();
+        }
+
+        /// <summary>Escape 또는 다른 화면으로 전환할 때 종이를 접는다.</summary>
+        public void Close()
+        {
+            _g.CloseWindow();
+            _g.RefreshHud();
+        }
+
+        /// <summary>PlaytestGame이 다른 화면으로 전환할 때 월드 공간 종이를 제거한다.</summary>
+        public void DestroyVisual()
+        {
+            if (_paperCanvasObject != null)
+                UnityEngine.Object.Destroy(_paperCanvasObject);
+            _paperCanvasObject = null;
+            _paper = null;
+            _documentLayer = null;
+            _scroll = null;
+            _input = null;
+            _statusLabel = null;
+            _typewriter = null;
+            _words = null;
         }
 
         private void Rebuild()
@@ -49,132 +79,305 @@ namespace CaseFileOmission.Playtest
             _g.CloseWindow();
             var s = S;
 
-            // 최종 보고서는 별도 모달 창이 아니라 타자기 확대 화면에 놓인 종이 위에서 작성한다.
-            // 배경은 투명하게 두어 확대된 타자기와 책상을 계속 보이게 한다.
-            var overlay = Ui.Stretch(Ui.Rect(_g.WindowLayer, "FinalReportOnTypewriter"));
-            var overlayImage = overlay.gameObject.AddComponent<Image>();
-            overlayImage.color = new Color(0, 0, 0, 0);
-            overlayImage.raycastTarget = false;
-
-            var paperArea = Ui.Anchor(Ui.Rect(overlay, "TypewriterPaper"), 0.18f, 0.07f, 0.82f, 0.93f);
-            ReportScreen.Sheet(paperArea, _g.Art != null ? _g.Art.ReportWriting : null,
-                ReportScreen.WritingUv, new Color(0.93f, 0.90f, 0.82f, 0.98f));
-
-            var close = Ui.Button(paperArea, "접기", () =>
+            if (_g.Desk == null || _g.Desk.RoomRoot == null || _g.Desk.Typewriter == null || _g.MainCamera == null)
             {
-                _g.CloseWindow();
-                _g.RefreshHud();
-            }, true, 30, ReportScreen.InkRed, 16);
-            Ui.Anchor((RectTransform)close.transform, 0.82f, 0.925f, 0.97f, 0.985f);
-
-            if (!s.FinalReport.CanWriteFinalReport)
-            {
-                var locked = Ui.Anchor(Ui.Rect(paperArea, "Locked"), 0.08f, 0.20f, 0.92f, 0.82f);
-                Ui.Vertical(locked, 12, 12);
-                Ui.Line(locked, "아직 최종 보고서를 쓸 수 없습니다.", 24, ReportScreen.Ink);
-                Ui.Line(locked, $"메인 사건 진행: {PlaytestGame.StageName(s.MainCase.CurrentStage)} — 1~4단계 진실을 모두 밝혀 '설계자의 진실' 단계에 도달해야 합니다.", 18, ReportScreen.InkDim);
-                Ui.Line(locked, "확보한 메인 사건 단서: " + (s.MainCase.AcquiredClueNames.Count == 0 ? "없음" : string.Join(", ", s.MainCase.AcquiredClueNames)), 18, ReportScreen.Ink);
-                Ui.Line(locked, "(테스트용 진입: F1 개발용 패널 → '메인 사건 단서 전부 지급')", 16, ReportScreen.InkDim);
+                _g.Toast("타자기 종이를 배치할 수 없습니다. 메인화면 타자기 오브젝트를 확인하세요.");
                 return;
             }
+
+            CreateWorldPaper();
+
+            // 이 빈 앵커는 화면을 그리지 않는다. 책상 오브젝트와 카메라 조작만 막는다.
+            // 실제 종이·입력란은 확대된 타자기 앞에 있는 World Space Canvas다.
+            Ui.Rect(_g.WindowLayer, "FinalReportActiveBlocker");
+
+            _documentLayer = Ui.Stretch(Ui.Rect(_paper, "DocumentLayer"));
+            if (!s.FinalReport.CanWriteFinalReport)
+            {
+                ShowLockedMessage(s);
+                return;
+            }
+
+            BuildDocument(s);
+        }
+
+        private void CreateWorldPaper()
+        {
+            var room = _g.Desk.RoomRoot;
+            var canvasObject = new GameObject(
+                "FinalReportPaperInTypewriter",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster));
+
+            _paperCanvasObject = canvasObject;
+            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = _g.MainCamera;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 50;
+
+            var scaler = canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+            scaler.referencePixelsPerUnit = 100f;
+
+            var canvasRect = canvasObject.GetComponent<RectTransform>();
+            canvasRect.sizeDelta = new Vector2(1000f, 1400f);
+            canvasRect.SetParent(room, true);
+
+            // 종이 아랫부분이 타자기 몸체에 닿고 위쪽이 롤러에서 올라오도록 배치한다.
+            Vector3 paperCenter = _g.Desk.Typewriter.position + Vector3.up * 0.58f;
+            Vector3 facing = _g.MainCamera.transform.position - paperCenter;
+            facing.y = 0f;
+            if (facing.sqrMagnitude < 0.001f)
+            {
+                facing = -_g.MainCamera.transform.forward;
+                facing.y = 0f;
+            }
+
+            canvasRect.position = paperCenter;
+            canvasRect.rotation = Quaternion.LookRotation(facing.normalized, Vector3.up);
+            float parentScale = Mathf.Max(0.0001f, Mathf.Abs(room.lossyScale.x));
+            canvasRect.localScale = Vector3.one * (PaperWorldScale / parentScale);
+
+            _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
+            ReportScreen.Sheet(
+                _paper,
+                _g.Art != null ? _g.Art.ReportWriting : null,
+                ReportScreen.WritingUv,
+                new Color(0.96f, 0.93f, 0.85f, 1f));
+        }
+
+        private void ShowLockedMessage(GameSession s)
+        {
+            var heading = Ui.Label(_paper, "최종 보고서를 작성할 수 없습니다.", 34, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.58f, 0.92f, 0.72f);
+
+            var detail = Ui.Label(
+                _paper,
+                $"메인 사건 진행: {PlaytestGame.StageName(s.MainCase.CurrentStage)}\n" +
+                "1~4단계의 진실을 밝혀 '설계자의 진실' 단계에 도달해야 합니다.",
+                25,
+                ReportScreen.InkDim,
+                TextAnchor.MiddleCenter);
+            Ui.Anchor(detail.rectTransform, 0.08f, 0.38f, 0.92f, 0.57f);
+
+            var hint = Ui.Label(
+                _paper,
+                "확보한 메인 사건 단서: " +
+                (s.MainCase.AcquiredClueNames.Count == 0
+                    ? "없음"
+                    : string.Join(", ", s.MainCase.AcquiredClueNames)),
+                21,
+                ReportScreen.Ink,
+                TextAnchor.MiddleCenter);
+            Ui.Anchor(hint.rectTransform, 0.08f, 0.20f, 0.92f, 0.35f);
+        }
+
+        /// <summary>종이 위 본문·떠다니는 단어·밑줄 입력칸을 한 번에 만든다. 화면/종이 자체는 다시 생성하지 않는다.</summary>
+        private void BuildDocument(GameSession s)
+        {
+            if (_documentLayer == null)
+                _documentLayer = Ui.Stretch(Ui.Rect(_paper, "DocumentLayer"));
+            else
+                Ui.Clear(_documentLayer);
+
+            _input = null;
+            _statusLabel = null;
+            _scroll = null;
+            _typewriter = null;
+            _words = null;
+            _followTail = true;
 
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
 
-            // 종이 위의 인쇄 영역은 입력란과 분리해 위아래가 겹치지 않게 한다.
-            var textArea = Ui.Anchor(Ui.Rect(paperArea, "PrintedTextArea"), 0.08f, 0.22f, 0.92f, 0.82f);
-            var carriageTrack = Ui.Anchor(Ui.Panel(paperArea, "CarriageTrack", new Color(0.2f, 0.2f, 0.22f, 0.55f)), 0.08f, 0.815f, 0.92f, 0.827f);
-            var carriage = Ui.Anchor(Ui.Panel(carriageTrack, "Carriage", new Color(0.55f, 0.12f, 0.08f)), 0, 0, 0, 1);
-            carriage.offsetMin = new Vector2(-3, 0);
-            carriage.offsetMax = new Vector2(3, 0);
-            var content = Ui.Scroll(textArea, new Color(0, 0, 0, 0));
-            var paperText = Ui.Line(content, "", 19, ReportScreen.Ink);
+            // 고정 높이의 텍스트 영역을 사용한다. 글자 하나 입력될 때마다 레이아웃 크기가 달라지지 않도록
+            // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
+            var textViewport = Ui.Anchor(
+                Ui.Rect(_documentLayer, "WrittenTextViewport"),
+                0.085f, 0.235f, 0.915f, 0.895f);
+            var viewportImage = textViewport.gameObject.AddComponent<Image>();
+            viewportImage.color = new Color(1f, 1f, 1f, 0f);
+            viewportImage.raycastTarget = true;
+
+            _scroll = textViewport.gameObject.AddComponent<ScrollRect>();
+            _scroll.horizontal = false;
+            _scroll.vertical = true;
+            _scroll.scrollSensitivity = 38f;
+            _scroll.movementType = ScrollRect.MovementType.Clamped;
+
+            var viewport = Ui.Stretch(Ui.Rect(textViewport, "Viewport"));
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            var content = Ui.Rect(viewport, "Content");
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(0f, EstimateTextHeight(full));
+
+            _scroll.viewport = viewport;
+            _scroll.content = content;
+            _scroll.onValueChanged.AddListener(position =>
+            {
+                // 아래쪽이면 계속 타자기 출력을 따라간다. 사용자가 위로 스크롤하면 읽기를 방해하지 않는다.
+                _followTail = position.y < 0.02f;
+            });
+
+            var paperText = Ui.Label(content, "", 29, new Color(0.075f, 0.045f, 0.025f, 1f), TextAnchor.UpperLeft);
+            Ui.Stretch(paperText.rectTransform, 18f, 12f, 18f, 12f);
             paperText.richText = false;
-            paperText.margin = new Vector4(6, 5, 6, 5);
-            paperText.enableAutoSizing = true;
-            paperText.fontSizeMin = 14;
-            paperText.fontSizeMax = 19;
-            var scroll = textArea.GetComponent<ScrollRect>();
-            // 타자기는 새 글자를 따라가되, 사용자가 휠로 위쪽 문장을 살펴보기 시작하면 자동 스크롤을 멈춘다.
-            bool followTail = true;
-            if (scroll != null)
-                scroll.onValueChanged.AddListener(position =>
-                {
-                    if (position.y > 0.02f) followTail = false;
-                });
+            paperText.enableAutoSizing = false;
+            paperText.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            paperText.overflowMode = TMPro.TextOverflowModes.Overflow;
+            paperText.lineSpacing = 2f;
+            paperText.margin = new Vector4(0f, 0f, 0f, 0f);
 
             _typewriter = paperText.gameObject.AddComponent<TypewriterText>();
             _typewriter.Target = paperText;
-            _typewriter.Carriage = carriage;
             _typewriter.FullText = full;
             _typewriter.StartLength = Mathf.Min(_shownLength, full.Length);
             _typewriter.RevealedRanges = NewlyRevealedRanges(report);
             _typewriter.OnProgress = n =>
             {
                 _shownLength = n;
-                if (scroll != null && followTail) scroll.verticalNormalizedPosition = 0f;
+                if (_scroll != null && _followTail)
+                    _scroll.verticalNormalizedPosition = 0f;
             };
-            foreach (var b in report.Blanks.Where(b => b.IsFilled)) _knownFilled.Add(b.Index);
 
-            // 떠다니는 핵심·함정 단어(보고서 위 전체 영역, 클릭을 가로채지 않음)
+            // 이번에 새로 채워진 문구의 재배열 연출을 계산한 뒤 진행 이력을 갱신한다.
+            foreach (var b in report.Blanks.Where(b => b.IsFilled))
+                _knownFilled.Add(b.Index);
+
             if (!report.IsComplete)
             {
-                var area = Ui.Stretch(Ui.Rect(textArea, "FloatingWords"));
-                _words = area.gameObject.AddComponent<FloatingWords>();
-                _words.Area = area;
-                _words.Paper = textArea;
+                var wordsArea = Ui.Anchor(
+                    Ui.Rect(_documentLayer, "FloatingWords"),
+                    0.085f, 0.235f, 0.915f, 0.895f);
+                _words = wordsArea.gameObject.AddComponent<FloatingWords>();
+                _words.Area = wordsArea;
+                _words.Paper = textViewport;
                 _words.PaperText = paperText;
                 _words.Font = Ui.Font;
-                _words.Build(WordsForCurrentStop(report), GameSession.StableSeed("ui404:" + report.CurrentGroupBlankIndices.FirstOrDefault()));
+                _words.Build(
+                    WordsForCurrentStop(report),
+                    GameSession.StableSeed("ui404:" + report.CurrentGroupBlankIndices.FirstOrDefault()));
             }
 
-            var bottom = Ui.Anchor(Ui.Rect(paperArea, "Input"), 0.07f, 0.035f, 0.93f, 0.205f);
-            Ui.Vertical(bottom, 4, 4);
             int filled = report.Blanks.Count(b => b.IsFilled);
-            Ui.Line(bottom, report.IsComplete
-                ? "보고서가 완성되었습니다. 책상 위 수화기가 울립니다."
-                : $"빈칸 {filled}/{report.Blanks.Count} — {_message}  ·  마우스 휠로 앞 문장을 확인", 14, ReportScreen.InkRed);
+            string status = report.IsComplete
+                ? "보고서 완성 — Esc로 종이를 접고 책상 위 수화기를 누르세요."
+                : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
+
+            _statusLabel = Ui.Label(_documentLayer, status, 22, ReportScreen.InkRed, TextAnchor.MiddleLeft);
+            Ui.Anchor(_statusLabel.rectTransform, 0.09f, 0.165f, 0.91f, 0.215f);
             if (report.IsComplete) return;
-            var row = Ui.Row(bottom, 38);
-            var input = Ui.Input(row, "이 종이에 적을 단서 이름 (Enter)", "", false, 36);
-            void Submit()
-            {
-                string text = input.text;
-                if (string.IsNullOrWhiteSpace(text)) return;
-                    var outcome = s.WriteFinalReport(text);
-                _message = OutcomeText(outcome);
-                if (outcome == FillBlankOutcome.PartiallyFilled)
-                {
-                    // 맞은 핵심 단어만 떠다니는 영역에서 사라진다(빈칸 문장은 아직 미완성).
-                    _words?.Remove(MainCaseClueNames.ResolveCanonical(text, ignoreWhitespace: true));
-                    _words?.Remove(text.Trim());
-                    input.text = "";
-                    input.ActivateInputField();
-                    return;
-                }
-                if (outcome == FillBlankOutcome.Filled)
-                {
-                    // 모든 힌트·함정 단어를 흐린 뒤 지우고, 다음 화면에서 입력한 문구를 재배열해 넣은 다음 계속 친다.
-                    if (_words != null)
-                    {
-                        _words.transform.SetParent(_g.WindowLayer, true);
-                        _words.FadeOutAndDestroy();
-                        _words = null;
-                    }
-                    if (report.IsComplete) _g.Log("최종 보고서 완성 — 수화기 질문으로 이어진다.");
-                    Rebuild();
-                    _g.RefreshHud();
-                    return;
-                }
-                input.text = "";
-                Rebuild();
-            }
-            input.onEndEdit.AddListener(_ => { if (UnityEngine.InputSystem.Keyboard.current?.enterKey.wasPressedThisFrame == true) Submit(); });
-            Ui.Button(row, "적기", Submit, true, 36, ReportScreen.InkRed, 17).GetComponent<LayoutElement>().preferredWidth = 100;
-            input.ActivateInputField();
+
+            // 보고서 작성 화면처럼 배경 상자·확인 버튼 없이 종이 위에 글을 쓰는 밑줄만 둔다.
+            var inputRect = Ui.Anchor(Ui.Rect(_documentLayer, "ClueInputLine"), 0.115f, 0.075f, 0.885f, 0.135f);
+            var transparentBackground = inputRect.gameObject.AddComponent<Image>();
+            transparentBackground.color = new Color(1f, 1f, 1f, 0f);
+            transparentBackground.raycastTarget = true;
+
+            _input = Ui.InputOn(
+                inputRect,
+                "단서 이름을 입력하고 Enter",
+                "",
+                false,
+                28,
+                ReportScreen.Ink,
+                new Color(0.36f, 0.29f, 0.22f, 1f),
+                new Vector4(8f, 4f, 8f, 4f));
+            _input.targetGraphic = transparentBackground;
+            _input.caretColor = ReportScreen.InkRed;
+            _input.selectionColor = new Color(0.7f, 0.3f, 0.2f, 0.28f);
+            _input.lineType = TMPro.TMP_InputField.LineType.SingleLine;
+            _input.onSubmit.AddListener(_ => SubmitInput());
+
+            var underline = Ui.Anchor(Ui.Rect(_documentLayer, "ClueInputUnderline"), 0.115f, 0.071f, 0.885f, 0.073f);
+            underline.gameObject.AddComponent<Image>().color = ReportScreen.InkDim;
+
+            _scroll.verticalNormalizedPosition = 0f;
+            _input.Select();
+            _input.ActivateInputField();
         }
 
-        /// <summary>이번에 처음 채워진 빈칸 문구가 본문 어디에서 시작하는지(재배열 연출 위치).</summary>
+        private static float EstimateTextHeight(string text)
+        {
+            int lines = 1;
+            foreach (string line in text.Split('\n'))
+                lines += Mathf.Max(1, Mathf.CeilToInt(line.Length / 38f));
+            return Mathf.Max(950f, lines * 45f + 50f);
+        }
+
+        private void SubmitInput()
+        {
+            if (_input == null || S == null)
+                return;
+
+            string answer = _input.text;
+            if (string.IsNullOrWhiteSpace(answer))
+            {
+                _input.ActivateInputField();
+                return;
+            }
+
+            var report = S.FinalReport.Report;
+            var outcome = S.WriteFinalReport(answer.Trim());
+            _message = OutcomeText(outcome);
+
+            if (_statusLabel != null)
+            {
+                int filled = report.Blanks.Count(b => b.IsFilled);
+                _statusLabel.text = report.IsComplete
+                    ? "보고서 완성 — Esc로 종이를 접고 책상 위 수화기를 누르세요."
+                    : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
+            }
+
+            if (outcome == FillBlankOutcome.PartiallyFilled)
+            {
+                _words?.Remove(MainCaseClueNames.ResolveCanonical(answer, ignoreWhitespace: true));
+                _words?.Remove(answer.Trim());
+                _input.SetTextWithoutNotify("");
+                _input.ActivateInputField();
+                return;
+            }
+
+            if (outcome == FillBlankOutcome.Filled)
+            {
+                _input.interactable = false;
+                if (_words != null)
+                {
+                    var oldWords = _words;
+                    _words = null;
+                    oldWords.FadeOutAndDestroy();
+                    _g.StartCoroutine(RebuildAfterWordFade());
+                }
+                else
+                {
+                    BuildDocument(S);
+                }
+
+                if (report.IsComplete)
+                    _g.Log("최종 보고서 완성 — 수화기 질문으로 이어진다.");
+                return;
+            }
+
+            _input.SetTextWithoutNotify("");
+            _input.ActivateInputField();
+        }
+
+        private IEnumerator RebuildAfterWordFade()
+        {
+            yield return new WaitForSeconds(0.85f);
+            if (_paperCanvasObject == null || _paper == null || S == null)
+                yield break;
+            BuildDocument(S);
+        }
+
         private Dictionary<int, int> NewlyRevealedRanges(FinalReportState report)
         {
             var ranges = new Dictionary<int, int>();
@@ -183,7 +386,8 @@ namespace CaseFileOmission.Playtest
             {
                 if (segment.Kind == ReportSegmentKind.Blank)
                 {
-                    if (!report.Blanks[segment.BlankIndex].IsFilled) break;
+                    if (!report.Blanks[segment.BlankIndex].IsFilled)
+                        break;
                     if (!_knownFilled.Contains(segment.BlankIndex) && segment.Text.Length > 0)
                         ranges[offset] = segment.Text.Length;
                 }
@@ -192,28 +396,33 @@ namespace CaseFileOmission.Playtest
             return ranges;
         }
 
-        /// <summary>지금 멈춘 빈칸의 핵심 단어(아직 입력하지 않은 정답 단서명)와 임시 함정 단어.</summary>
         private IEnumerable<string> WordsForCurrentStop(FinalReportState report)
         {
             var current = report.CurrentGroupBlankIndices.Select(i => report.Blanks[i]).ToList();
-            var core = current.SelectMany(b => b.AcceptedClueNames.Where(n => !b.CollectedClueNames.Contains(n))).Distinct().ToList();
-            // 진행 추적용 키(판본 구분 '#', 영문 출처 ID)는 단서 이름이 아니므로 함정 단어에서 뺀다.
-            var traps = S.MainCase.AcquiredClueNames.Where(n => !core.Contains(n) && !n.Contains('#') && n.Any(ch => ch >= 0xAC00 && ch <= 0xD7A3))
+            var core = current
+                .SelectMany(b => b.AcceptedClueNames.Where(n => !b.CollectedClueNames.Contains(n)))
+                .Distinct()
+                .ToList();
+
+            // 진행 추적용 키/영문 출처 ID는 단서 이름이 아니므로 함정 단어에서 제외한다.
+            var traps = S.MainCase.AcquiredClueNames
+                .Where(n => !core.Contains(n) && !n.Contains('#') && n.Any(ch => ch >= 0xAC00 && ch <= 0xD7A3))
                 .OrderBy(n => GameSession.StableSeed("trap:" + n + current.FirstOrDefault()?.Index))
                 .Take(MaxTrapWords);
+
             return core.Concat(traps).OrderBy(n => GameSession.StableSeed("order:" + n));
         }
 
-        private static string OutcomeText(FillBlankOutcome o) => o switch
+        private static string OutcomeText(FillBlankOutcome outcome) => outcome switch
         {
-            FillBlankOutcome.Filled => "맞았다 — 타자기가 다음 문장까지 친다.",
-            FillBlankOutcome.PartiallyFilled => "이 칸에 들어갈 단서 중 하나다. 나머지도 입력하라.",
+            FillBlankOutcome.Filled => "맞았다 — 글자가 종이에 정리된다.",
+            FillBlankOutcome.PartiallyFilled => "맞는 단서다. 이 문장에 필요한 나머지 단서도 입력하라.",
             FillBlankOutcome.AlreadyFilled => "이미 채운 칸이다.",
             FillBlankOutcome.AlreadyCollected => "이미 입력한 단서다.",
             FillBlankOutcome.IncorrectClueName => "이 칸에 맞지 않는 단서 이름이다.",
             FillBlankOutcome.ClueNotAcquired => "아직 확보하지 않은 단서다.",
             FillBlankOutcome.BlankNotConfigured => "이 칸의 정답이 설정되지 않았다(기획 데이터 필요).",
-            _ => o.ToString()
+            _ => outcome.ToString()
         };
     }
 }
