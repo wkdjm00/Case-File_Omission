@@ -311,7 +311,7 @@ namespace CaseFileOmission.Playtest
                 {
                     var back = CardImage(Ui.Stretch(Ui.Rect(slot, "FlippedBack")), CardBackUv);
                     back.raycastTarget = false;
-                    var name = Ui.Label(slot, PlaytestTexts.MaterialTitle(s, cid), 18, new Color(1f, 0.85f, 0.7f), TextAnchor.MiddleCenter);
+                    var name = Ui.Label(slot, PlaytestTexts.MaterialCardTitle(s, cid), 18, new Color(1f, 0.85f, 0.7f), TextAnchor.MiddleCenter);
                     Ui.Anchor(name.rectTransform, 0.1f, 0.04f, 0.9f, 0.14f);
                     name.raycastTarget = false;
                 }
@@ -498,14 +498,14 @@ namespace CaseFileOmission.Playtest
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
                 fit.aspectRatio = (float)tex.width / tex.height;
             }
-            var body = Ui.Label(card, Shorten(PlaytestTexts.MaterialBody(s, clueId), (int)(48 * Mathf.Min(textScale, 1.5f))), 14, new Color(0.10f, 0.075f, 0.055f), TextAnchor.MiddleCenter);
+            var body = Ui.Label(card, Shorten(PlaytestTexts.MaterialCardBody(s, clueId), (int)(48 * Mathf.Min(textScale, 1.5f))), 14, new Color(0.10f, 0.075f, 0.055f), TextAnchor.MiddleCenter);
             Ui.Anchor(body.rectTransform, 0.11f, 0.205f, 0.89f, 0.395f);
             body.fontStyle = TMPro.FontStyles.Bold;
             body.enableAutoSizing = true;
             body.fontSizeMin = 11;
             body.fontSizeMax = 18 * Mathf.Min(textScale, 1.5f);
             body.overflowMode = TMPro.TextOverflowModes.Truncate;
-            var title = Ui.Label(card, PlaytestTexts.MaterialTitle(s, clueId), 17, new Color(0.075f, 0.045f, 0.03f), TextAnchor.MiddleCenter);
+            var title = Ui.Label(card, PlaytestTexts.MaterialCardTitle(s, clueId), 17, new Color(0.075f, 0.045f, 0.03f), TextAnchor.MiddleCenter);
             // 카드 아래 이름 띠의 좌우 굴곡진 끝을 제외하고 중앙의 평평한 부분에만 이름을 배치한다.
             Ui.Anchor(title.rectTransform, 0.22f, 0.065f, 0.78f, 0.145f);
             title.fontStyle = TMPro.FontStyles.Bold;
@@ -564,17 +564,18 @@ namespace CaseFileOmission.Playtest
             Do(result);
             if (result.Success && S.State.CurrentPhase == GamePhase.Meeting)
             {
-                var pages = ReactionLines(card);
+                // 카드 제시에 대한 일반적인 수용·거절 반응 UI는 표시하지 않는다.
+                // 판정상 대응이 필요한 의문만 질문과 선택지로 표시한다.
                 var question = UniqueOpenQuestionRepresentatives(includeDeferred: false)
                     .FirstOrDefault(q => q.PresenterId == s.PlayerId && q.ClueId == card);
                 if (question != null)
                 {
-                    pages.Add((QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)));
-                    _g.ShowDialogue(pages, QuestionChoices(question));
+                    _g.ShowDialogue(
+                        new List<(string, string)> { (QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)) },
+                        QuestionChoices(question));
                 }
                 else
                 {
-                    _g.ShowDialogue(pages);
                     ShowNextOpenQuestionDialogue();
                 }
             }
@@ -583,32 +584,7 @@ namespace CaseFileOmission.Playtest
         // ───────── 회의 대사(09 2026-11-17: 발언·주장 !, 의문 ?) ─────────
         // 대사 문장은 원문에 없어 판정 결과·자료 내용에서 만든 TEST_TEMP 문장이다. 판정·상태는 바꾸지 않고 보여 주기만 한다.
 
-        /// <summary>카드 제시 반응을 대사로 보인다. 같은 자료에 대한 의문은 마지막 질문 대화 한 번으로 모은다.</summary>
-        private List<(string, string)> ReactionLines(string clueId)
-        {
-            var s = S;
-            var resolution = s.LastCardResolution;
-            if (resolution == null) return new List<(string, string)>();
-
-            var reactions = resolution.Judgements
-                .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
-                .Select(j =>
-                {
-                    string mark = j.LieDetected ? "  ?" : "  !";
-                    string line;
-                    if (j.LieDetected) line = $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(clueId)}'의 내용을 바꿔 말하고 있지 않습니까?\"";
-                    else if (j.Accepts) line = $"\"'{Title(clueId)}'라… 그렇다면 납득이 갑니다.\"";
-                    else line = $"\"'{Title(clueId)}'만으로는 받아들일 수 없습니다.\"";
-                    return (SpeakerId: j.JudgeId, Mark: mark, Line: line);
-                })
-                .ToList();
-
-            return GroupRepeatedStatements(
-                reactions.Select(x => (SpeakerId: x.SpeakerId, Line: x.Line, Mark: x.Mark)),
-                JudgeName);
-        }
-
-        /// <summary>동일한 문장과 표식은 한 번만 표시하고, 화자 표기는 모두/나머지 모두로 묶는다.</summary>
+        /// <summary>동일한 참가자 발언은 한 번만 표시하고, 화자 표기는 모두/나머지 모두로 묶는다.</summary>
         private static List<(string, string)> GroupRepeatedStatements(
             IEnumerable<(string SpeakerId, string Line, string Mark)> source,
             Func<string, string> speakerName)
@@ -748,7 +724,6 @@ namespace CaseFileOmission.Playtest
         {
             var s = S;
             var pages = new List<(string, string)>();
-            var reactionPages = new List<(string, string)>();
             var suspects = PlaytestTexts.AllContractNpcIds(s);
             var statements = new List<(string SpeakerId, string Line, string Mark)>();
 
@@ -761,20 +736,6 @@ namespace CaseFileOmission.Playtest
                 string line = $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\"";
                 statements.Add((p.PresenterId, line, "  !"));
 
-                // 카드마다 판정자의 실제 수용·거절 반응을 발언으로 표시한다.
-                var reactions = p.Judgements
-                    .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
-                    .Select(j =>
-                    {
-                        string mark = j.LieDetected ? "  ?" : "  !";
-                        string reaction = j.LieDetected
-                            ? $"\"지금 그 말, 제가 알고 있는 것과 다르군요. '{Title(p.MaterialId)}'의 내용을 바꿔 말하고 있지 않습니까?\""
-                            : j.Accepts
-                                ? $"\"'{Title(p.MaterialId)}'라… 그렇다면 납득이 갑니다.\""
-                                : $"\"'{Title(p.MaterialId)}'만으로는 받아들일 수 없습니다.\"";
-                        return (SpeakerId: j.JudgeId, Line: reaction, Mark: mark);
-                    });
-                reactionPages.AddRange(GroupRepeatedStatements(reactions, JudgeName));
             }
 
             foreach (var id in s.MeetingFlow.ParticipantIds.Where(p => p != s.PlayerId && plays.All(x => x.PresenterId != p)))
@@ -794,9 +755,8 @@ namespace CaseFileOmission.Playtest
                 statements.Add((id, line, "  !"));
             }
 
-            // 먼저 발언을 묶어 보여 주고, 그 다음 각 카드에 대한 수용·거절 반응을 보여 준다.
+            // 참가자의 카드 발언만 표시하고, 카드에 대한 수용·거절 반응은 표시하지 않는다.
             pages.AddRange(GroupRepeatedStatements(statements, JudgeName));
-            pages.AddRange(reactionPages);
             return pages;
         }
 
