@@ -555,8 +555,8 @@ namespace CaseFileOmission.Playtest
             button.interactable = enabled;
             var colors = button.colors;
             colors.normalColor = Ink;
-            colors.highlightedColor = InkRed;
-            colors.pressedColor = InkRed;
+            colors.highlightedColor = InkDim;
+            colors.pressedColor = InkDim;
             colors.selectedColor = Ink;
             colors.disabledColor = new Color(InkDim.r, InkDim.g, InkDim.b, 0.6f);
             button.colors = colors;
@@ -566,50 +566,141 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 아래: 펼친 노트(오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래 = 출처·상태)와 그 위에 겹친 단서 사진.</summary>
         private void BuildClueDetail(RectTransform root, GameSession s)
         {
-            var notebook = Sheet(Mock(root, "ClueDetail", 730, 437, 1192, 742), Art.ReportDetail, DetailUv, TabPaper);
-            float nx(float x) => (x - 730) / (1192 - 730);
-            float ny(float y) => 1 - (y - 437) / (742 - 437);
+            if (_boardMode)
+            {
+                // 사건보드 위에 얹는 영역은 기존 보고서의 사진·노트 자산을 사용한다.
+                var notebook = Sheet(Mock(root, "ClueDetail", 535, 530, 1340, 754), Art.ReportDetail, DetailUv, TabPaper);
+                var photo = Sheet(Mock(root, "CluePhoto", 550, 542, 800, 742), Art.ReportPhoto, PhotoUv, TabPaper);
+                photo.localRotation = Quaternion.Euler(0, 0, 1.5f);
 
-            var heading = Ui.Label(notebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
-            Ui.Anchor(heading.rectTransform, nx(968), ny(478), nx(1150), ny(452));
-            var detail = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Detail"), nx(962), ny(728), nx(1178), ny(480)), new Color(0, 0, 0, 0));
-            var side = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Source"), nx(742), ny(730), nx(946), ny(592)), new Color(0, 0, 0, 0));
+                var heading = Ui.Label(notebook, "선택한 단서", 20, InkDim, TextAnchor.MiddleLeft);
+                Ui.Anchor(heading.rectTransform, 0.35f, 0.82f, 0.96f, 0.97f);
+                var detail = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Detail"),
+                    0.35f, 0.06f, 0.96f, 0.80f), new Color(0, 0, 0, 0));
 
-            var photo = Sheet(Mock(root, "CluePhoto", 712, 424, 916, 661), Art.ReportPhoto, PhotoUv, TabPaper);
-            photo.localRotation = Quaternion.Euler(0, 0, 2f);
+                if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
+                {
+                    Ui.Line(detail, "왼쪽 보고서 목록에서 단서를 고르면 사진과 전체 내용이 여기에 펼쳐집니다.", 17, InkDim);
+                    return;
+                }
+
+                var m = PlaytestTexts.FindMaterial(s, _selectedClue);
+                var texture = Art.ClueImageFor(
+                    m?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
+                    s.Clues.GetDefinition(_selectedClue).Format);
+                if (texture != null)
+                {
+                    var holder = Ui.Anchor(Ui.Rect(photo, "Hole"), 0.07f, 0.18f, 0.93f, 0.94f);
+                    var pic = Ui.Stretch(Ui.Rect(holder, "Image"));
+                    var raw = pic.gameObject.AddComponent<RawImage>();
+                    raw.texture = texture;
+                    raw.raycastTarget = true;
+                    var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                    fit.aspectRatio = (float)texture.width / Mathf.Max(1, texture.height);
+                }
+
+                var caption = Ui.Label(photo, PlaytestTexts.MaterialTitle(s, _selectedClue), 15, Ink, TextAnchor.MiddleCenter);
+                Ui.Anchor(caption.rectTransform, 0.05f, 0.015f, 0.95f, 0.19f);
+                caption.enableAutoSizing = true;
+                caption.fontSizeMin = 10;
+                caption.fontSizeMax = 15;
+                caption.overflowMode = TextOverflowModes.Ellipsis;
+
+                var drag = photo.gameObject.AddComponent<ReportClueImageDrag>();
+                drag.Owner = this;
+
+                Ui.Line(detail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
+                Ui.Line(detail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
+                Ui.Line(detail, "사진을 위쪽 사건보드로 드래그하면 해당 위치에 붙습니다.", 14, InkDim);
+                return;
+            }
+
+            // 일반 보고서 화면에서도 기존 사진을 더 크게 보여 주고, 오른쪽 노트에 상세 설명을 펼친다.
+            var normalNotebook = Sheet(Mock(root, "ClueDetail", 880, 437, 1340, 742), Art.ReportDetail, DetailUv, TabPaper);
+            var normalHeading = Ui.Label(normalNotebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
+            Ui.Anchor(normalHeading.rectTransform, 0.17f, 0.86f, 0.96f, 0.97f);
+            var normalDetail = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Detail"),
+                0.17f, 0.05f, 0.96f, 0.83f), new Color(0, 0, 0, 0));
+
+            var normalPhoto = Sheet(Mock(root, "CluePhoto", 650, 410, 950, 742), Art.ReportPhoto, PhotoUv, TabPaper);
+            normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
             {
-                Ui.Line(detail, "단서 목록에서 자료를 고르면 사진과 내용이 보입니다.", 17, InkDim);
+                Ui.Line(normalDetail, "단서 목록에서 자료를 고르면 큰 사진과 상세 내용이 보입니다.", 17, InkDim);
                 return;
             }
 
             var record = s.Clues.GetRecord(_selectedClue);
-            var m = PlaytestTexts.FindMaterial(s, _selectedClue);
-            var tex = Art.ClueImageFor(m?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue), s.Clues.GetDefinition(_selectedClue).Format);
-            if (tex != null)
+            var material = PlaytestTexts.FindMaterial(s, _selectedClue);
+            var clueTexture = Art.ClueImageFor(
+                material?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
+                s.Clues.GetDefinition(_selectedClue).Format);
+            if (clueTexture != null)
             {
-                // 사진 틀의 검은 칸(그림 기준 x .074~.892, 아래에서 .187~.928) 안에 단서 이미지를 넣는다.
-                var holder = Ui.Anchor(Ui.Rect(photo, "Hole"), 0.09f, 0.20f, 0.88f, 0.915f);
-                var pic = Ui.Stretch(Ui.Rect(holder, "Image"));
-                pic.gameObject.AddComponent<RawImage>().texture = tex;
-                var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+                var holder = Ui.Anchor(Ui.Rect(normalPhoto, "Hole"), 0.08f, 0.19f, 0.89f, 0.92f);
+                var picture = Ui.Stretch(Ui.Rect(holder, "Image"));
+                var raw = picture.gameObject.AddComponent<RawImage>();
+                raw.texture = clueTexture;
+                raw.raycastTarget = false;
+                var fit = picture.gameObject.AddComponent<AspectRatioFitter>();
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                fit.aspectRatio = (float)tex.width / tex.height;
+                fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
             }
-            var caption = Ui.Label(photo, PlaytestTexts.MaterialTitle(s, _selectedClue), 18, Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(caption.rectTransform, 0.08f, 0.04f, 0.92f, 0.18f);
-            caption.enableAutoSizing = true;
-            caption.fontSizeMin = 12;
-            caption.fontSizeMax = 18;
-            caption.overflowMode = TextOverflowModes.Truncate;
+            var normalCaption = Ui.Label(normalPhoto, PlaytestTexts.MaterialTitle(s, _selectedClue), 18, Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(normalCaption.rectTransform, 0.06f, 0.025f, 0.94f, 0.19f);
+            normalCaption.enableAutoSizing = true;
+            normalCaption.fontSizeMin = 12;
+            normalCaption.fontSizeMax = 18;
+            normalCaption.overflowMode = TextOverflowModes.Truncate;
 
-            Ui.Line(detail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
-            Ui.Line(detail, PlaytestTexts.MaterialBody(s, _selectedClue), 16, Ink);
-            Ui.Line(side, "출처: " + PlaytestTexts.MaterialSource(s, _selectedClue), 15, InkDim);
-            if (record.WorldState != ClueWorldState.HeldByPlayer) Ui.Line(side, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
-            if (record.ConfirmedByPoliceIds.Count > 0) Ui.Line(side, "담당 경찰이 내용을 확인한 자료", 15, InkRed);
-            BuildClueActions(side, s, _selectedClue);
+            Ui.Line(normalDetail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
+            Ui.Line(normalDetail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
+            if (record.WorldState != ClueWorldState.HeldByPlayer)
+                Ui.Line(normalDetail, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
+            if (record.ConfirmedByPoliceIds.Count > 0)
+                Ui.Line(normalDetail, "담당 경찰이 내용을 확인한 자료", 15, InkDim);
+            BuildClueActions(normalDetail, s, _selectedClue);
+        }
+
+        /// <summary>단서 화면에 표시되는 원문과 획득 정보를 모은다. 내부 추론용 진실 메모는 노출하지 않는다.</summary>
+        private static string BuildMaterialDetails(GameSession s, string clueId)
+        {
+            var lines = new List<string>();
+            var body = PlaytestTexts.MaterialBody(s, clueId);
+            if (!string.IsNullOrWhiteSpace(body))
+                lines.Add(body);
+
+            var definition = s.Clues.GetDefinition(clueId);
+            void AddIfNew(string label, string value)
+            {
+                if (string.IsNullOrWhiteSpace(value)) return;
+                if (lines.Any(x => string.Equals(x, value, System.StringComparison.Ordinal))) return;
+                lines.Add(string.IsNullOrWhiteSpace(label) ? value : label + value);
+            }
+
+            AddIfNew("", definition.DisplayedContent);
+            AddIfNew("자료 설명: ", definition.SourceDescription);
+            AddIfNew("획득 조건: ", definition.AcquisitionCondition);
+
+            var material = PlaytestTexts.FindMaterial(s, clueId);
+            if (material != null)
+            {
+                AddIfNew("획득 경로: ", PlaytestTexts.MaterialSource(s, clueId));
+                if (material.AboutMinute >= 0)
+                    AddIfNew("관련 시각: ", PlaytestTexts.Clock(material.AboutMinute));
+                if (!string.IsNullOrEmpty(material.AboutRoomId))
+                    AddIfNew("관련 장소: ", PlaytestTexts.Room(material.AboutRoomId));
+                if (!string.IsNullOrEmpty(material.RoomId) && material.RoomId != material.AboutRoomId)
+                    AddIfNew("확보 장소: ", PlaytestTexts.Room(material.RoomId));
+                if (!string.IsNullOrEmpty(material.SourceNpcId))
+                    AddIfNew("출처 인물: ", PlaytestTexts.TempName(s, material.SourceNpcId));
+                if (!string.IsNullOrEmpty(material.SubjectNpcId))
+                    AddIfNew("관련 인물: ", PlaytestTexts.TempName(s, material.SubjectNpcId));
+            }
+
+            return string.Join("\n\n", lines.Distinct());
         }
 
         /// <summary>단서 목록의 한 줄: 선택/미선택 종이 띠 이미지 위에 자료 이름. onClick이 null이면 누를 수 없다.</summary>
@@ -621,8 +712,8 @@ namespace CaseFileOmission.Playtest
             shadow.effectDistance = new Vector2(1.2f, -1.4f);
             shadow.effectColor = new Color(0, 0, 0, 0.18f);
             var le = rt.gameObject.AddComponent<LayoutElement>();
-            le.minHeight = le.preferredHeight = 48;
-            var tex = selected ? art.ReportItemSelected : art.ReportItem;
+            le.minHeight = le.preferredHeight = selected ? 52 : 48;
+            var tex = art.ReportItem;
             Graphic g;
             if (tex != null)
             {
@@ -634,13 +725,15 @@ namespace CaseFileOmission.Playtest
             else
             {
                 g = rt.gameObject.AddComponent<Image>();
-                g.color = selected ? new Color(0.8f, 0.7f, 0.5f) : new Color(0.9f, 0.86f, 0.76f);
+                g.color = new Color(0.9f, 0.86f, 0.76f);
             }
             var button = rt.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
             button.targetGraphic = g;
             button.interactable = onClick != null;
             if (onClick != null) button.onClick.AddListener(onClick);
-            var text = Ui.Label(rt, (selected ? "▶ " : "· ") + label, 18, selected ? InkRed : (onClick != null ? Ink : InkDim), TextAnchor.MiddleLeft);
+            var text = Ui.Label(rt, (selected ? "• " : "  ") + label, 18, onClick != null ? Ink : InkDim, TextAnchor.MiddleLeft);
+            text.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
             Ui.Stretch(text.rectTransform, 18, 2, 12, 2);
         }
 
@@ -749,6 +842,28 @@ namespace CaseFileOmission.Playtest
             _g.Toast("조작 결과: " + outcome.Outcome);
             _g.CloseWindow();
             _g.AfterStateChange();
+        }
+    }
+    }
+
+    /// <summary>목록 행은 클릭만 처리하고, 선택된 큰 단서 사진에서 드래그를 시작할 때만 사건보드로 옮긴다.</summary>
+    public sealed class ReportClueImageDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        public ReportScreen Owner;
+
+        public void OnBeginDrag(PointerEventData e)
+        {
+            if (Owner != null) Owner.BeginClueImageDrag(e);
+        }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (Owner != null) Owner.MoveClueImageDrag(e);
+        }
+
+        public void OnEndDrag(PointerEventData e)
+        {
+            if (Owner != null) Owner.EndClueImageDrag(e);
         }
     }
 }
