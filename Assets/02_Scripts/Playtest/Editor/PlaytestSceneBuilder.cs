@@ -29,6 +29,17 @@ namespace CaseFileOmission.Playtest.Editor
                         SetRoomStructurePicking(true);
                 };
             };
+
+            // 프로젝트를 불러온 뒤 메인화면 프리팹 자체도 새 접이식 GameBoard로 한 번 정리한다.
+            EditorApplication.delayCall += () =>
+            {
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
+                    return;
+                var stage = PrefabStageUtility.GetCurrentPrefabStage();
+                if (stage != null && stage.assetPath == RoomsDir + "Room_MainMenu.prefab")
+                    return;
+                EnsureMainMenuFoldingBoardPrefab();
+            };
         }
 
         public const string ScenePath = "Assets/01_Scenes/P0_Playtest.unity";
@@ -160,6 +171,7 @@ namespace CaseFileOmission.Playtest.Editor
                 // 이미 새 리그가 배치돼 있다면 재생성하지 않고 위치·재질·Animator 설정만 보정한다.
                 bool alreadyRigged = boardObject.GetComponentInChildren<SkinnedMeshRenderer>(true) != null
                     || boardObject.GetComponentInChildren<Animator>(true) != null;
+                bool changed = !alreadyRigged || boardObject.name != "GameBoard";
                 if (!alreadyRigged)
                 {
                     Object.DestroyImmediate(boardObject, true);
@@ -184,16 +196,27 @@ namespace CaseFileOmission.Playtest.Editor
                     foreach (var renderer in boardObject.GetComponentsInChildren<Renderer>(true))
                     {
                         var materials = renderer.sharedMaterials;
-                        for (int i = 0; i < materials.Length; i++) materials[i] = material;
+                        for (int i = 0; i < materials.Length; i++)
+                        {
+                            if (materials[i] != material) changed = true;
+                            materials[i] = material;
+                        }
                         renderer.sharedMaterials = materials;
                     }
                 }
 
                 var animator = boardObject.GetComponent<Animator>();
-                if (animator == null) animator = boardObject.AddComponent<Animator>();
-                animator.avatar = avatar;
-                animator.applyRootMotion = false;
-                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                if (animator == null)
+                {
+                    animator = boardObject.AddComponent<Animator>();
+                    changed = true;
+                }
+                if (animator.avatar != avatar) { animator.avatar = avatar; changed = true; }
+                if (animator.applyRootMotion) { animator.applyRootMotion = false; changed = true; }
+                if (animator.cullingMode != AnimatorCullingMode.AlwaysAnimate) { animator.cullingMode = AnimatorCullingMode.AlwaysAnimate; changed = true; }
+
+                // 이미 올바른 GameBoard 프리팹이면 저장·재임포트해 사용자 작업을 건드리지 않는다.
+                if (!changed) return true;
 
                 bool success;
                 PrefabUtility.SaveAsPrefabAsset(contents, roomPrefabPath, out success);
