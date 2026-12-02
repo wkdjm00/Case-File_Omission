@@ -361,23 +361,8 @@ namespace CaseFileOmission.Playtest
 
         private static void ClearDoorwayObstructions(Transform roomPrefab, RoomRect room, Transform colliders)
         {
-            // 현관 홀에는 장식·작은 소품도 두지 않는다. Shell(바닥·벽)과 Colliders(구조 판정)는
-            // PlaceRoomPrefab에서 이미 꺼 두었으며, 여기서는 남은 가시 오브젝트와 충돌체를 전부 정리한다.
-            if (room.RoomId == HouseLayoutFactory.EntranceHall)
-            {
-                var shell = roomPrefab.Find("Shell");
-                foreach (var renderer in roomPrefab.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (renderer == null) continue;
-                    if (shell != null && (renderer.transform == shell || renderer.transform.IsChildOf(shell))) continue;
-                    renderer.enabled = false;
-                }
-
-                if (colliders != null)
-                    foreach (var obstacle in colliders.GetComponentsInChildren<Collider>(true))
-                        if (obstacle != null) obstacle.enabled = false;
-                return;
-            }
+            // 현관 홀도 다른 방과 마찬가지로 가구·장식을 유지한다.
+            // 아래 통로 정리만 적용해 출입구 앞을 비우고, 방 전체를 빈 공간으로 만들지 않는다.
 
             var clearZones = new List<Bounds>();
             foreach (var door in TempLayoutV1.Doors)
