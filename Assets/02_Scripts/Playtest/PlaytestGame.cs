@@ -2712,7 +2712,7 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 현장 이동(WASD)·카메라(마우스) ─────────────────────────
 
         // 사용자 지정 2026-11-23: 캐릭터 뒤 가까운 낮은 시점(보내 준 장면 기준), 위아래도 다시 움직이고 회전은 조금 느리게.
-        private float _camDistance = 3.6f;
+        private float _camDistance = 2.8f;
         private float _camYaw;
         private float _camPitch = 25f;
         private const float CamPitchMin = 18f, CamPitchMax = 32f;
@@ -2852,9 +2852,11 @@ namespace CaseFileOmission.Playtest
                 _camPitch = Mathf.Clamp(_camPitch - delta.y * MouseLookSensitivity, CamPitchMin, CamPitchMax);
                 float scroll = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(scroll) > 0.01f)
-                    _camDistance = Mathf.Clamp(_camDistance - Mathf.Sign(scroll) * 0.6f, 2.5f, 12f);
+                    _camDistance = Mathf.Clamp(_camDistance - Mathf.Sign(scroll) * 0.6f, 1.8f, 12f);
             }
             CameraPose(me, out var pos, out var rot);
+            var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
+            if (Board != null) pos = Board.ResolveCameraPosition(focus, pos);
             var t = MainCamera.transform;
             float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
             t.position = Vector3.Lerp(t.position, pos, k);
