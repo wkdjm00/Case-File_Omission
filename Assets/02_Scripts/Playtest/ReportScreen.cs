@@ -744,9 +744,9 @@ namespace CaseFileOmission.Playtest
             }
 
             AddIfNew("", definition.DisplayedContent);
-            AddIfNew("자료 설명: ", definition.SourceDescription);
-            AddIfNew("획득 조건: ", definition.AcquisitionCondition);
 
+            // SourceDescription / AcquisitionCondition은 자료 생성 과정의 내부 ID와 조건 문자열이다.
+            // 플레이어에게 표시하지 않는다. 아래 MaterialSource와 시각·장소·인물 정보만 한국어로 표시한다.
             var material = PlaytestTexts.FindMaterial(s, clueId);
             if (material != null)
             {
