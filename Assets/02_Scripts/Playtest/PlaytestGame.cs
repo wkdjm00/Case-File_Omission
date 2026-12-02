@@ -68,6 +68,8 @@ namespace CaseFileOmission.Playtest
         private string _resultShownFor;
         private bool _meetingResultOpen;
         private int _meetingResultOpenedFrame = -1;
+        private bool _contractResultOpen;
+        private int _contractResultOpenedFrame = -1;
 
         private ComputerScreen _computer;
         private ReportScreen _report;
@@ -823,12 +825,10 @@ namespace CaseFileOmission.Playtest
             var s = Session;
             var c = s.LastContract;
 
-            // 의뢰 결과도 별도 회색 창이 아니라 보고서처럼 종이 위에 기록한다.
-            var overlay = Ui.Stretch(Ui.Rect(WindowLayer, "ContractResultPaperOverlay"));
-            var shade = overlay.gameObject.AddComponent<Image>();
-            shade.color = new Color(0, 0, 0, 0.42f);
-
-            var paper = Ui.Anchor(Ui.Rect(overlay, "ContractResultPaper"), 0.24f, 0.055f, 0.76f, 0.945f);
+            // 의뢰 결과는 팝업 버튼 없이 종이 기록으로만 보여 준다.
+            _contractResultOpen = true;
+            _contractResultOpenedFrame = Time.frameCount;
+            var paper = Ui.Anchor(Ui.Rect(WindowLayer, "ContractResultPaper"), 0.17f, 0.09f, 0.83f, 0.91f);
             ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
                 new Color(0.93f, 0.90f, 0.82f, 0.98f));
 
@@ -859,8 +859,17 @@ namespace CaseFileOmission.Playtest
                 Ui.Line(content, $"담당 경찰({PlaytestTexts.PoliceName(c.HandlerPoliceId)}) 의심도: {_handlerSuspicionAtStart:0} → {s.PoliceSuspicion.GetSuspicion(c.HandlerPoliceId, s.PlayerId):0}", 19, ReportScreen.Ink);
             Ui.Line(content, "※ 실제 진실과 공식 결론은 별개입니다. 실제 진실은 개발용 패널(F1)에서만 확인합니다.", 16, ReportScreen.InkDim);
 
-            var button = Ui.Button(paper, "책상으로", () => { CloseWindow(); RefreshHud(); }, true, 40, ReportScreen.InkRed, 17);
+            var footer = Ui.Label(paper, "의뢰 기록", 17, ReportScreen.InkRed, TextAnchor.MiddleCenter);
+            Ui.Anchor(footer.rectTransform, 0.36f, 0.045f, 0.64f, 0.105f);
             Ui.Anchor((RectTransform)button.transform, 0.34f, 0.035f, 0.66f, 0.105f);
+        }
+
+        private void CloseContractResult()
+        {
+            if (!_contractResultOpen) return;
+            _contractResultOpen = false;
+            CloseWindow();
+            RefreshHud();
         }
 
         /// <summary>회의 결론 판정을 회의장 위에 놓인 기록지처럼 표시한다.</summary>
@@ -1361,6 +1370,22 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             if (Session == null) return;
+
+            // 보고서 형태의 결과지는 버튼 없이 Enter/Esc/Space 또는 종이 클릭으로 닫는다.
+            if (_contractResultOpen)
+            {
+                if (Time.frameCount == _contractResultOpenedFrame)
+                    return;
+
+                bool dismissContract = kb != null &&
+                    (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
+                     || kb.escapeKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
+                var contractMouse = Mouse.current;
+                if (!dismissContract && contractMouse != null && contractMouse.leftButton.wasPressedThisFrame)
+                    dismissContract = true;
+                if (dismissContract) CloseContractResult();
+                return;
+            }
 
             // 회의 결론 기록지는 버튼 없이 클릭 또는 Enter/Esc로 닫는다.
             if (_meetingResultOpen)
