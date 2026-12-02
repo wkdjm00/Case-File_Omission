@@ -364,7 +364,10 @@ namespace CaseFileOmission.Playtest
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
             _boardTopLocal = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
-            _boardSize = Mathf.Min(bounds.size.x, bounds.size.z);
+            // bounds는 월드 크기이므로, 보드가 맵 생성 중 확대되어 있어도 원래 책상 크기를 유지한다.
+            float scaleX = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.x));
+            float scaleZ = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.z));
+            _boardSize = Mathf.Min(bounds.size.x / scaleX, bounds.size.z / scaleZ);
         }
 
         private void OnDestroy()
