@@ -1345,9 +1345,9 @@ namespace CaseFileOmission.Game
             foreach (var npc in Npcs.GetByContract(CurrentContract.ContractId)
                          .Where(n => n.IsAlive && Occupancy.HasPosition(n.NpcId)))
                 MeetingFlow.AddParticipant(npc.NpcId, MeetingParticipantKind.Npc);
-            foreach (var policeId in PoliceRoster.AllPoliceIds
-                         .Where(id => PoliceLife.IsAlive(id) && Occupancy.HasPosition(id)))
-                MeetingFlow.AddParticipant(policeId, MeetingParticipantKind.Police);
+            // 07: 한 의뢰에는 배정된 담당 경찰 한 명만 수사·회의에 참여한다. 다른 경찰은 백업 참가자로 소환하지 않는다.
+            if (HandlerPoliceId != null && PoliceLife.IsAlive(HandlerPoliceId) && Occupancy.HasPosition(HandlerPoliceId))
+                MeetingFlow.AddParticipant(HandlerPoliceId, MeetingParticipantKind.Police);
 
             MeetingFlow.ApplyConfirmedTurnOrder(_random);
             // NPC·경찰은 본인이 알고 있는 자료 중 가장 의심하는 대상과 관련된 카드를 제시한다.
@@ -1413,7 +1413,9 @@ namespace CaseFileOmission.Game
                     && (isPolice
                         ? (Capacity.GetHeldClues(actor).Contains(m.MaterialId)
                            || (Clues.Exists(m.MaterialId) && Clues.GetRecord(m.MaterialId).ConfirmedByPoliceIds.Contains(actor)))
-                        : Npcs.Exists(actor) && m.StatedInfoIds.Any(Npcs.Get(actor).Knows)))
+                        : Npcs.Exists(actor)
+                          && (Capacity.GetHeldClues(actor).Contains(m.MaterialId)
+                              || m.StatedInfoIds.Any(Npcs.Get(actor).Knows))))
                 .OrderBy(m => m.MaterialId, StringComparer.Ordinal).FirstOrDefault();
             if (known == null || !MeetingFlow.CanPresentNormalCard(actor, known.MaterialId)) return false;
 
@@ -1491,6 +1493,23 @@ namespace CaseFileOmission.Game
         /// 현장 시각에 현장에 있었다는 진술 약함(+1), 다른 곳에 있었다는 진술(거짓 알리바이 포함) 의심 감소(-2/-1).
         /// 물리 증거·문서는 '확인한 증거', 증언은 '수용한 주장' 가중치를 쓴다.
         /// </summary>
+        /// <summary>인물이 직접 확보·확인한 자료에서 개인 의견을 한 번만 갱신한다(같은 자료 중복 반영 방지).</summary>
+        private void ApplyMaterialOpinionFromEvidence(string observerId, string clueId)
+        {
+            if (CurrentContract == null || string.IsNullOrEmpty(observerId) || string.IsNullOrEmpty(clueId))
+                return;
+
+            var inputs = OpinionInputsFor(clueId, distorted: false).ToList();
+            if (inputs.Count == 0) return;
+
+            string eventId = $"opinion-material:{CurrentContract.ContractId}:{observerId}:{clueId}";
+            if (!State.EventLog.TryRecord(new GameEvent(
+                    eventId, GameEventType.Custom, CurrentContract.ContractId, $"{observerId}:{clueId}")))
+                return;
+
+            Opinions.ApplySimultaneous(observerId, PersonalityOf(observerId), inputs);
+        }
+
         private IEnumerable<OpinionInput> OpinionInputsFor(string clueId, bool distorted)
         {
             var m = Materials.FirstOrDefault(x => x.MaterialId == clueId);
@@ -2142,6 +2161,13 @@ namespace CaseFileOmission.Game
             {
                 Campaign.NpcMinute += NpcMinutesPerTimeSlot;
                 var results = Planner.ExecuteTurn($"{CurrentContract.ContractId}-m{Campaign.NpcMinute}", CurrentContract.ContractId, Campaign.NpcMinute);
+
+                // NPC가 직접 조사해 보유한 자료는 개인 의견에도 반영한다.
+                // 회의 카드 제출 기준(개인 의견 60)은 기존 확정값 그대로 유지한다.
+                foreach (var behavior in results)
+                    foreach (var clueId in behavior.PickedUpClueIds)
+                        ApplyMaterialOpinionFromEvidence(behavior.NpcId, clueId);
+
                 PolicePatrolTurn();
                 PerpetratorSilencingTurn();
                 LivingVictimsFollowPolice();
@@ -2365,6 +2391,8 @@ namespace CaseFileOmission.Game
 
                 if (Clues.Exists(material.MaterialId))
                     Clues.GetRecord(material.MaterialId).MarkConfirmedByPolice(policeId);
+
+                ApplyMaterialOpinionFromEvidence(policeId, material.MaterialId);
             }
             return outcome;
         }
@@ -2562,6 +2590,7 @@ namespace CaseFileOmission.Game
                 {
                     Clues.GetRecord(clueId).MarkConfirmedByPolice(handler);
                     result.ConfirmedByPoliceClueIds.Add(clueId);
+                    ApplyMaterialOpinionFromEvidence(handler, clueId);
                 }
             }
         }
