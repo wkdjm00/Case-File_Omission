@@ -139,7 +139,7 @@ namespace CaseFileOmission.ContractContent
     /// 생성 규칙:
     /// - 핵심 사건: 가해자는 현장 방에 있어야 한다. 살인·폭행·상해는 피해자도 같은 방에 있어야 한다(물리적으로 필요).
     ///   그 밖의 유형은 피해자와의 직접 만남을 강제하지 않는다(04 확정 "모든 절도 사건에 직접 만남을 강제하지 않는다").
-    /// - 목격자 역할 NPC는 실제로 목격해야 하므로 핵심 사건 시각에 현장 방에 둔다(07 "목격 여부는 실제로 목격했는지").
+    /// - 목격자 역할 NPC는 범행 장면을 보는 사람이 아니라, 사건 이후 현장을 최초로 발견하는 사람이다.
     /// - 은폐가 있으면 가해자가 사건 직후 현장에서 은폐 행위를 한다.
     /// - 발견: 사건 이후 현장에 들어온 생존 인물(가해자 제외)이 발견·신고한다.
     /// - 일정은 한 칸마다 머물거나 인접한 방으로만 이동한다(시간상 가능한 위치만).
@@ -238,12 +238,13 @@ namespace CaseFileOmission.ContractContent
             var discovererCandidates = cast
                 .Where(n => n.NpcId != perpId && !(n.NpcId == victimId && (victimLeaves || repeatedAssault)) && !extraVictims.Contains(n.NpcId))
                 .ToList();
-            if (discovererCandidates.Count == 0)
+            // Witness 역할은 범행 목격자가 아니라 최초 발견자다. 생성된 Witness NPC가 발견자가 될 수 없으면 후보를 폐기한다.
+            var discoverer = discovererCandidates.FirstOrDefault(n => n.ActualRole == NpcActualRole.Witness);
+            if (discoverer == null)
             {
                 error = ContractValidationErrorCode.CONTRADICTION;
                 return null;
             }
-            var discoverer = discovererCandidates[_random.Next(discovererCandidates.Count)];
             int firstDiscoverySlot = hasCoverUp ? coverUpSlot + 1 : incidentSlot + attackCount;
             int discoverySlot = _random.Next(firstDiscoverySlot, slots);
             // 자발적 이탈: 핵심 사건 뒤 피해자가 현관 홀을 거쳐 스스로 떠난다(이후 일정 없음).
@@ -268,8 +269,6 @@ namespace CaseFileOmission.ContractContent
             }
             foreach (var extra in extraVictims)
                 required[extra][incidentSlot] = scene;
-            foreach (var witness in cast.Where(n => n.ActualRole == NpcActualRole.Witness))
-                required[witness.NpcId][incidentSlot] = scene;
             required[discoverer.NpcId][discoverySlot] = scene;
             if (departs) required[victimId][departureSlot] = HouseLayoutFactory.EntranceHall;
             if (delayed) required[victimId][deathSlot] = deathRoom;
@@ -282,9 +281,14 @@ namespace CaseFileOmission.ContractContent
                 int firstForbiddenSlot = (hasCoverUp ? coverUpSlot : incidentSlot) + 1;
                 if (repeatedAssault && npc.NpcId == victimId)
                     firstForbiddenSlot = incidentSlot + attackCount;
-                for (int s = firstForbiddenSlot; s < discoverySlot; s++)
-                    forbidden[npc.NpcId][s] = scene;
+                // 지정된 발견자 외의 생존 인물이 먼저 현장에 들어가거나 같은 시각에 함께 발견하지 않도록 한다.
+                for (int s = firstForbiddenSlot; s <= discoverySlot; s++)
+                    if (npc.NpcId != discoverer.NpcId)
+                        forbidden[npc.NpcId][s] = scene;
             }
+            // 발견자는 핵심 사건·은폐 시각에 현장에 없고, 발견 시각에만 들어온다.
+            forbidden[discoverer.NpcId][incidentSlot] = scene;
+            if (hasCoverUp) forbidden[discoverer.NpcId][coverUpSlot] = scene;
 
             // 목격자 역할이 아닌 사건 관계자는 핵심 사건·은폐 시각에 현장에 두지 않는다 — 목격자는 실제로 목격한 인물만(07),
             // 관계자는 관계·동기 설명용이라 우연한 추가 목격으로 증언이 겹치지 않게 한다.
@@ -593,19 +597,29 @@ namespace CaseFileOmission.ContractContent
                 && victimSchedule.Entries.Any(en => en.EndMinute > victimLastMinute))
                 Add(ContractValidationErrorCode.CONTRADICTION);
 
-            // 목격자 역할 인물은 실제로 목격해야 한다.
-            if (registry != null)
-            {
-                foreach (var witness in registry.GetByContract(timeline.ContractId).Where(n => n.ActualRole == NpcActualRole.Witness))
-                {
-                    if (timeline.GetRoomAt(witness.NpcId, core.StartMinute) != core.RoomId)
-                        Add(ContractValidationErrorCode.CONTRADICTION);
-                }
-            }
-
             var discovery = timeline.Discovery;
             if (discovery == null || discovery.StartMinute < core.EndMinute)
                 Add(ContractValidationErrorCode.TIMELINE_CONFLICT);
+
+            // Witness 역할은 발견자 1명이며, 핵심 사건이 끝난 뒤 최초로 현장에 도착해야 한다.
+            if (registry != null && discovery != null)
+            {
+                var discoveryWitnesses = registry.GetByContract(timeline.ContractId)
+                    .Where(n => n.ActualRole == NpcActualRole.Witness).ToList();
+                if (discoveryWitnesses.Count != 1)
+                {
+                    Add(ContractValidationErrorCode.CONTRADICTION);
+                }
+                else
+                {
+                    var witness = discoveryWitnesses[0];
+                    if (!discovery.ParticipantIds.Contains(witness.NpcId)
+                        || timeline.GetRoomAt(witness.NpcId, discovery.StartMinute) != discovery.RoomId
+                        || core.ParticipantIds.Contains(witness.NpcId)
+                        || timeline.GetRoomAt(witness.NpcId, core.StartMinute) == core.RoomId)
+                        Add(ContractValidationErrorCode.CONTRADICTION);
+                }
+            }
 
             // 지식 획득 경로: 자기 행위는 참여자, 직접 목격은 그 시각 그 방에 있던 인물만.
             foreach (var grant in timeline.Knowledge)
