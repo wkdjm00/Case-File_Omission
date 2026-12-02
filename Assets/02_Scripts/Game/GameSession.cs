@@ -2247,8 +2247,10 @@ namespace CaseFileOmission.Game
             var receiver = Npcs.Get(receiverId);
             foreach (var infoId in material.StatedInfoIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
             {
-                // 이미 직접 확인한 사실은 회의에서 들었다는 이유로 '믿음' 상태로 낮추지 않는다.
-                if (receiver.GetInformationState(infoId) == NpcInformationState.KnowsFact)
+                // 이미 직접 확인한 사실이나 출처 이력이 없는 기존 지식은 회의 발언으로 덮어쓰지 않는다.
+                var existingState = receiver.GetInformationState(infoId);
+                if (existingState == NpcInformationState.KnowsFact
+                    || (receiver.Knows(infoId) && !existingState.HasValue))
                     continue;
 
                 string beliefEventId = $"npc-accepted-belief:{actionEventId}:{receiverId}:{infoId}";
