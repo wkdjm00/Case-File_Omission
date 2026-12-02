@@ -7,7 +7,7 @@ namespace CaseFileOmission.Playtest
 {
     /// <summary>
     /// UI-404 떠다니는 단어(03 진행 방식 3·4·6·7). 핵심 단어와 함정 단어가 보고서 주변을 서로 다른 방향·속도로 천천히 떠다니고,
-    /// 단어 자체는 선명하다. 단어가 보고서 글자에 가까이 가면 보고서 문장이 흐려지고 일그러지며, 멀어지면 다시 선명해진다.
+    /// 단어 자체는 선명하다. 움직임은 단어에만 적용하며, 보고서 본문은 읽기 쉽도록 색상과 위치를 유지한다.
     /// 문장에 필요한 단어를 모두 입력하면 모든 단어가 흐려진 뒤 사라진다(FadeOutAndDestroy).
     /// 함정 단어 목록은 노션에 없어(미정) 호출자가 임시 목록을 넘긴다.
     /// </summary>
@@ -27,15 +27,11 @@ namespace CaseFileOmission.Playtest
         }
 
         private readonly List<Word> _words = new List<Word>();
-        private Color _paperBase;
-        private Vector2 _paperBasePos;
         private bool _fading;
 
         public void Build(IEnumerable<string> words, int seed)
         {
             var random = new System.Random(seed);
-            _paperBase = PaperText != null ? PaperText.color : Color.black;
-            _paperBasePos = PaperText != null ? PaperText.rectTransform.anchoredPosition : Vector2.zero;
             var size = Area.rect.size;
             foreach (var value in words)
             {
@@ -48,10 +44,10 @@ namespace CaseFileOmission.Playtest
                 var text = go.AddComponent<TMPro.TextMeshProUGUI>();
                 var tmpFont = Ui.TmpFont(Font);
                 if (tmpFont != null) text.font = tmpFont;
-                text.fontSize = 22;
+                text.fontSize = 30;
                 text.alignment = TMPro.TextAlignmentOptions.Center;
                 text.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
-                text.color = new Color(0.75f, 0.12f, 0.1f);
+                text.color = new Color(0.62f, 0.035f, 0.025f, 1f);
                 text.raycastTarget = false;
                 text.text = value;
                 float angle = (float)(random.NextDouble() * Mathf.PI * 2);
@@ -64,34 +60,18 @@ namespace CaseFileOmission.Playtest
         {
             if (Area == null) return;
             var half = Area.rect.size * 0.5f;
-            float nearest = float.MaxValue;
             foreach (var w in _words)
             {
                 var p = w.Rect.anchoredPosition + w.Velocity * Time.deltaTime;
-                if (Mathf.Abs(p.x) > half.x - 80) w.Velocity.x = -w.Velocity.x;
-                if (Mathf.Abs(p.y) > half.y - 20) w.Velocity.y = -w.Velocity.y;
-                w.Rect.anchoredPosition = new Vector2(Mathf.Clamp(p.x, -half.x + 80, half.x - 80), Mathf.Clamp(p.y, -half.y + 20, half.y - 20));
-                // 이미 친 글자 영역(본문 Text의 크기는 친 줄만큼 늘어난다)까지의 거리. 종이 빈 곳을 떠다닐 때는 흐려지지 않는다.
-                var target = PaperText != null ? PaperText.rectTransform : Paper;
-                if (target != null) nearest = Mathf.Min(nearest, DistanceToRect(w.Rect.position, target));
+                if (Mathf.Abs(p.x) > half.x - 100) w.Velocity.x = -w.Velocity.x;
+                if (Mathf.Abs(p.y) > half.y - 24) w.Velocity.y = -w.Velocity.y;
+                w.Rect.anchoredPosition = new Vector2(
+                    Mathf.Clamp(p.x, -half.x + 100, half.x - 100),
+                    Mathf.Clamp(p.y, -half.y + 24, half.y - 24));
             }
 
-            if (PaperText == null || _fading) return;
-            // 가까울수록 보고서 문장이 흐려지고 살짝 떨린다(멀어지면 원래대로).
-            float t = _words.Count == 0 ? 0f : Mathf.Clamp01(1f - nearest / 40f);
-            var c = _paperBase;
-            c.a = Mathf.Lerp(_paperBase.a, 0.4f, t);
-            PaperText.color = c;
-            PaperText.rectTransform.anchoredPosition = _paperBasePos + (t > 0.01f ? Random.insideUnitCircle * 2.5f * t : Vector2.zero);
-        }
-
-        private static float DistanceToRect(Vector3 worldPoint, RectTransform rect)
-        {
-            var local = (Vector2)rect.InverseTransformPoint(worldPoint);
-            var r = rect.rect;
-            float dx = Mathf.Max(r.xMin - local.x, 0, local.x - r.xMax);
-            float dy = Mathf.Max(r.yMin - local.y, 0, local.y - r.yMax);
-            return Mathf.Sqrt(dx * dx + dy * dy);
+            // 중요: 떠다니는 단어가 본문에 가까워져도 보고서 글씨의 색상·좌표는 변경하지 않는다.
+            // 매 프레임 투명도와 위치를 흔들던 처리가 타자기 글자를 깜박이고 흐리게 보이게 했다.
         }
 
         /// <summary>맞힌 핵심 단어를 떠다니는 영역에서 없앤다.</summary>
@@ -109,7 +89,6 @@ namespace CaseFileOmission.Playtest
         private IEnumerator Fade(float seconds)
         {
             _fading = true;
-            if (PaperText != null) { PaperText.color = _paperBase; PaperText.rectTransform.anchoredPosition = _paperBasePos; }
             for (float e = 0; e < seconds; e += Time.deltaTime)
             {
                 foreach (var w in _words)
