@@ -34,6 +34,16 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void PlayerAndDoorDimensions_MatchTheExpandedBoardScale()
+        {
+            Assert.AreEqual(1.2f, TempLayoutV1.PlayerHeight, 0.001f);
+            Assert.AreEqual(0.42f, TempLayoutV1.PlayerCollisionRadius, 0.001f);
+            Assert.AreEqual(1.32f, TempLayoutV1.PlayerCollisionHeight, 0.001f);
+            Assert.AreEqual(1.5f, TempLayoutV1.DoorWidth, 0.001f);
+            Assert.AreEqual(3.4f, RandomHouseLayout.PassageWidth, 0.001f);
+        }
+
+        [Test]
         public void Layout_PassesAllCoordinateChecks()
         {
             var issues = TempLayoutV1.Validate();
