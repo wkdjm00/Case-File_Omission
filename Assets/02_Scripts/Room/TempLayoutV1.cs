@@ -44,7 +44,7 @@ namespace CaseFileOmission.Rooms
     /// <summary>
     /// 09 2026-11-13 TEMP_LAYOUT_V1의 좌표·크기·거리 값. 공간 ID·연결 그래프(<see cref="HouseLayoutFactory"/>)와 분리한 교체 가능한 임시 기술값이다.
     ///
-    /// 2026-12-02: 현장 방의 빈 공간이 과도하게 넓어 보여 실제 프리팹 가구 배치에 맞춰 방을 축소했다.
+    /// 2026-12-02: 실제 프리팹 가구 배치에 맞춰 방 크기를 추가 축소했다. 응접실은 7.2×5.0 m, 식당은 6.3×4.5 m로 조정했다.
     /// 고정 배치는 벽 간격 0.2 m와 문 연결을 유지하며, 무작위 배치는 이 크기를 기준으로 격자 간격을 자동 계산한다.
     /// </summary>
     public static class TempLayoutV1
@@ -90,8 +90,8 @@ namespace CaseFileOmission.Rooms
         private static readonly RoomRect[] V1Rooms =
         {
             Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 8.5f, 8.5f),
-            Room(HouseLayoutFactory.Reception, -8.45f, 0f, 8f, 5.5f),
-            Room(HouseLayoutFactory.Dining, -8.45f, -5.45f, 7f, 5f),
+            Room(HouseLayoutFactory.Reception, -8.05f, 0f, 7.2f, 5.0f),
+            Room(HouseLayoutFactory.Dining, -8.1f, -4.95f, 6.3f, 4.5f),
             Room(HouseLayoutFactory.Kitchen, -1.35f, -6.95f, 6.8f, 5f),
             Room(HouseLayoutFactory.PantryUtility, 4.35f, -6.95f, 4.2f, 4.2f),
             Room(HouseLayoutFactory.CorridorStairs, 0f, 7.45f, 2.2f, 6f),
@@ -103,8 +103,8 @@ namespace CaseFileOmission.Rooms
         {
             Door("DOOR_01", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception, -4.35f, 0f),
             Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 4.35f),
-            Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -8.45f, -2.85f),
-            Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -4.85f, -6.2f),
+            Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -8.1f, -2.6f),
+            Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -4.85f, -5.825f),
             Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 2.15f, -6.95f),
             Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -1.2f, 7.45f),
             Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 1.2f, 7.45f),
