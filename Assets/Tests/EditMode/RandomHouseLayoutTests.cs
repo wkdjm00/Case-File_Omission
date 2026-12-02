@@ -36,8 +36,8 @@ namespace CaseFileOmission.Tests
                     var actual = layout.Rooms.Single(r => r.RoomId == id);
                     if (id == HouseLayoutFactory.CorridorStairs)
                     {
-                        Assert.AreEqual(4.5f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
-                        Assert.AreEqual(4.5f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
+                        Assert.AreEqual(6.3f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
+                        Assert.AreEqual(6.3f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
                     }
                     else
                     {
@@ -49,11 +49,12 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void AuthoredRooms_AreMoreCompact_AndRandomGridAdaptsToLargestRoom()
+        public void AuthoredRooms_UseFullFurnitureDimensions_AndRandomGridAdaptsToLargestRoom()
         {
             var authored = TempLayoutV1.CreateV1();
-            Assert.AreEqual(8.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
-            Assert.AreEqual(8f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
+            Assert.AreEqual(12.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
+            Assert.AreEqual(11.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
+            Assert.AreEqual(10f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Width, 0.001f);
             float largest = authored.Rooms.Max(r => Math.Max(r.Width, r.Depth));
             Assert.AreEqual(largest + RandomHouseLayout.PassageWidth + TempLayoutV1.WallThickness,
                 RandomHouseLayout.CellSize, 0.001f);
