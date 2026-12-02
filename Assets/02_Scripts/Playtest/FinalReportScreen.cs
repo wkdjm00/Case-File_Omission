@@ -50,8 +50,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>Escape 또는 다른 화면으로 전환할 때 종이를 접는다.</summary>
         public void Close()
         {
-            _g.CloseWindow();
-            _g.RefreshHud();
+            _g.ExitFinalReport();
         }
 
         /// <summary>PlaytestGame이 다른 화면으로 전환할 때 월드 공간 종이를 제거한다.</summary>
@@ -161,10 +160,11 @@ namespace CaseFileOmission.Playtest
             // 종이의 아래쪽 가장자리를 타자기 상단·뒤쪽 급지부에 맞춘다.
             // 종이 면은 확대 카메라 쪽을 향하고, 세로축은 타자기의 위쪽 축과 일치한다.
             float centerRight = (minRight + maxRight) * 0.5f;
-            float platenDepth = Mathf.Lerp(minDepth, maxDepth, 0.22f);
+            // 종이 면이 기계 본체 뒤에 묻히지 않도록 카메라 쪽 가장자리보다 조금 앞으로 놓는다.
+            float platenDepth = maxDepth + 0.025f;
             Vector3 paperBottom = right * centerRight
-                + up * (maxUp - 0.018f)
-                + normal * (platenDepth + 0.014f);
+                + up * (maxUp + 0.006f)
+                + normal * platenDepth;
             Vector3 paperCenter = paperBottom + up * (paperHeight * 0.5f);
 
             var canvasObject = new GameObject(
@@ -337,7 +337,7 @@ namespace CaseFileOmission.Playtest
                 ? "보고서 완성 — Esc로 종이를 접고 책상 위 수화기를 누르세요."
                 : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
 
-            _statusLabel = Ui.Label(_documentLayer, status, 22, ReportScreen.InkRed, TextAnchor.MiddleLeft);
+            _statusLabel = Ui.Label(_documentLayer, status, 22, ReportScreen.Ink, TextAnchor.MiddleLeft);
             Ui.Anchor(_statusLabel.rectTransform, 0.09f, 0.165f, 0.91f, 0.215f);
             if (report.IsComplete) return;
 
