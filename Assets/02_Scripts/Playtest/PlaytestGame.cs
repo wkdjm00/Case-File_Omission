@@ -452,7 +452,7 @@ namespace CaseFileOmission.Playtest
             Ui.Anchor(heading.rectTransform, 0.045f, 0.72f, 0.95f, 0.94f);
 
             var body = Ui.Label(panel,
-                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n{PlaytestTexts.Condition(s, contract.OrgCondition)}",
+                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n조직 추가 조건: {PlaytestTexts.Condition(s, contract.OrgCondition)}",
                 17, new Color(0.96f, 0.95f, 0.90f, 1f), TextAnchor.MiddleLeft);
             Ui.Anchor(body.rectTransform, 0.045f, 0.09f, 0.95f, 0.74f);
             body.enableAutoSizing = true;
@@ -861,7 +861,7 @@ namespace CaseFileOmission.Playtest
                 {
                     var c = offer.Contract;
                     steps.Add(CallStep.Say("조직", $"새 의뢰다. {PlaytestTexts.Crime(c.PoliceCrimeType)} 사건, 장소는 한 주택이다."));
-                    steps.Add(CallStep.Say("조직", "조건: " + PlaytestTexts.Condition(s, c.OrgCondition)));
+                    steps.Add(CallStep.Say("조직", "조직 추가 조건: " + PlaytestTexts.Condition(s, c.OrgCondition)));
                     steps.Add(CallStep.Choose("의뢰를 받을까?", new[] { "수락한다.", "다시 생각해 보겠다." }, i =>
                     {
                         if (i != 0) return;
@@ -990,8 +990,8 @@ namespace CaseFileOmission.Playtest
             string accused = c.OfficialConclusion.OfficiallyAccusedNpcId;
             Ui.Line(content, $"공식 지목: {(accused == null ? "없음" : PlaytestTexts.TempName(s, accused))}", 20, ReportScreen.Ink);
             Ui.Line(content, c.OrgCondition.HasCondition
-                ? $"조직 조건: {PlaytestTexts.Condition(s, c.OrgCondition)} → {(c.OrgCondition.Achieved == true ? "달성 (+5)" : "미달성 (-5)")}"
-                : "조직 조건: 없음 (신뢰도 변화 없음)", 19, ReportScreen.Ink);
+                ? $"조직 추가 조건: {PlaytestTexts.Condition(s, c.OrgCondition)} → {(c.OrgCondition.Achieved == true ? "달성 (+5)" : "미달성 (-5)")}"
+                : "조직 추가 조건: 없음 (신뢰도 변화 없음)", 19, ReportScreen.Ink);
             Ui.Line(content, $"조직 신뢰도: {_trustAtStart:0} → {s.Organization.Trust:0}", 20, ReportScreen.Ink);
             if (c.HandlerPoliceId != null)
                 Ui.Line(content, $"담당 경찰({PlaytestTexts.PoliceName(c.HandlerPoliceId)}) 의심도: {_handlerSuspicionAtStart:0} → {s.PoliceSuspicion.GetSuspicion(c.HandlerPoliceId, s.PlayerId):0}", 19, ReportScreen.Ink);
