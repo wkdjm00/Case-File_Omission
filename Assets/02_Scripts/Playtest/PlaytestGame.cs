@@ -89,6 +89,8 @@ namespace CaseFileOmission.Playtest
         private bool _autoPlayDiagnosticsActive;
         private bool _autoPlayStallReported;
         private bool _autoPlayMeetingStartFailed;
+        private string _autoPlayFinalResultLoggedContractId;
+        private readonly HashSet<string> _autoPlayConcealUnavailabilityLogged = new HashSet<string>();
         private float _autoPlayLastProgressRealtime;
         private int _autoPlayActionCount, _autoPlayFailureCount, _autoPlayUnityErrorCount, _autoPlayWarningCount, _autoPlayStallCount;
         private const float AutoPlayStallWarningSeconds = 15f;
@@ -1090,6 +1092,8 @@ namespace CaseFileOmission.Playtest
             _autoPlayStallCount = 0;
             _autoPlayStallReported = false;
             _autoPlayMeetingStartFailed = false;
+            _autoPlayFinalResultLoggedContractId = null;
+            _autoPlayConcealUnavailabilityLogged.Clear();
 
             try
             {
@@ -1166,6 +1170,308 @@ namespace CaseFileOmission.Playtest
                 catch { clues = -1; }
             }
             return $"view={Current}; phase={Session.State.CurrentPhase}; contract={contract}; room={Session.PlayerRoom ?? "-"}; remainingSlots={Session.State.RemainingTimeSlots}; blockEnded={Session.State.IsTimeBlockEnded}; heldClues={clues}; gameOver={Session.IsGameOver}";
+        }
+
+        private bool AutoPlayIsRecoveryCondition()
+        {
+            var condition = Session?.CurrentContract?.OrgCondition;
+            return condition != null
+                && (condition.Type == CaseFileOmission.Contracts.OrganizationConditionType.RecoverBody
+                    || condition.Type == CaseFileOmission.Contracts.OrganizationConditionType.RecoverItem);
+        }
+
+        private bool AutoPlayRecoveryTargetHeld()
+        {
+            var condition = Session?.CurrentContract?.OrgCondition;
+            if (condition == null || string.IsNullOrEmpty(condition.TargetId) || Session == null)
+                return false;
+            return Session.Clues.Exists(condition.TargetId)
+                && Session.Clues.GetRecord(condition.TargetId).WorldState == CaseFileOmission.Evidence.ClueWorldState.HeldByPlayer;
+        }
+
+        private bool AutoPlayIsPendingRecoveryRoom(string roomId)
+        {
+            if (!AutoPlayIsRecoveryCondition() || AutoPlayRecoveryTargetHeld() || string.IsNullOrEmpty(roomId))
+                return false;
+            var material = Session.Materials.FirstOrDefault(m => m.MaterialId == Session.CurrentContract.OrgCondition.TargetId);
+            return material != null && material.RoomId == roomId;
+        }
+
+        private bool AutoPlayConcealTargetsSatisfied()
+        {
+            var condition = Session?.CurrentContract?.OrgCondition;
+            if (condition == null || condition.Type != CaseFileOmission.Contracts.OrganizationConditionType.ConcealCulpritClues
+                || condition.TargetIds.Count != 2 || Session == null)
+                return false;
+            return condition.TargetIds.All(id => Session.Clues.Exists(id) && Session.Clues.GetRecord(id).IsConcealed);
+        }
+
+        private bool AutoPlayOrgActionStillNeedsInvestigation()
+        {
+            if (AutoPlayIsRecoveryCondition()) return !AutoPlayRecoveryTargetHeld();
+            var condition = Session?.CurrentContract?.OrgCondition;
+            return condition != null
+                && condition.Type == CaseFileOmission.Contracts.OrganizationConditionType.ConcealCulpritClues
+                && !AutoPlayConcealTargetsSatisfied();
+        }
+
+        /// <summary>
+        /// 테스트 전용 봇은 기존 의뢰 보고서 판정기로 작성 가능한 문단을 제출한다.
+        /// 근거가 부족한 문단은 미완료 상태로 남겨 조사 필요 여부를 진단한다.
+        /// </summary>
+        private void AutoPlayTryWriteContractReport()
+        {
+            var session = Session;
+            if (session?.CurrentContract == null || session.Report == null || session.IsGameOver)
+                return;
+
+            try
+            {
+                session.RefreshReportUnlocks();
+                foreach (var target in session.GetReportTargets())
+                {
+                    var slot = session.Report.GetOrAddSlot(target.Index);
+                    if (!slot.Unlocked || slot.Status == CaseFileOmission.Reports.ReportSlotStatus.Completed)
+                        continue;
+
+                    // 미제로 끝내는 조직 조건은 범인 지목 문단을 자동 완성하지 않는다.
+                    if (session.CurrentContract.OrgCondition.Type == CaseFileOmission.Contracts.OrganizationConditionType.KeepUnsolved
+                        && target.Key == CaseFileOmission.ContractContent.ReportTargetBuilder.CulpritKey)
+                        continue;
+
+                    var words = target.Concepts
+                        .Select(c => c.Synonyms.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w)))
+                        .Where(w => !string.IsNullOrWhiteSpace(w))
+                        .ToList();
+                    if (words.Count == 0) continue;
+
+                    string answer = string.Join(" ", words);
+                    if (answer.Length < 4) answer = "사건 " + answer;
+                    var before = slot.Status;
+                    var outcome = session.SubmitReportAnswer(target.Index, answer);
+                    var after = session.Report.GetOrAddSlot(target.Index).Status;
+
+                    if (after == CaseFileOmission.Reports.ReportSlotStatus.Completed
+                        && before != CaseFileOmission.Reports.ReportSlotStatus.Completed)
+                    {
+                        RecordAutoPlayAction("의뢰 보고서 문단 작성: " + target.Category, true,
+                            "기존 판정기가 내용과 보유 근거를 통과시킴");
+                    }
+                    else if (after != before)
+                    {
+                        AutoPlayTrace("REPORT_SLOT_STATUS",
+                            $"문단={target.Index + 1}; category={target.Category}; outcome={outcome}; status={after}; {AutoPlaySnapshot()}", true);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AutoPlayTrace("REPORT_AUTOFILL_EXCEPTION", ex + " | " + AutoPlaySnapshot(), true);
+            }
+        }
+
+        /// <summary>조직의 회수 대상이 있는 방에서, 목격 가능 인물이 없을 때만 실제 Steal 행동을 시도한다.</summary>
+        private bool AutoPlayTryRecoverOrganizationTarget()
+        {
+            if (!AutoPlayIsRecoveryCondition() || AutoPlayRecoveryTargetHeld() || Session?.CurrentContract == null)
+                return false;
+
+            var session = Session;
+            var condition = session.CurrentContract.OrgCondition;
+            var material = session.Materials.FirstOrDefault(m => m.MaterialId == condition.TargetId);
+            if (material == null || material.RoomId != session.PlayerRoom || !session.IsStealable(material))
+                return false;
+
+            var livingNpcs = session.Npcs.GetByContract(session.CurrentContract.ContractId)
+                .Where(n => n.IsAlive && session.Occupancy.HasPosition(n.NpcId)
+                    && session.Occupancy.GetRoom(n.NpcId) == session.PlayerRoom)
+                .Select(n => n.NpcId).ToList();
+            var livingPolice = CaseFileOmission.Police.PoliceRoster.AllPoliceIds
+                .Where(id => session.PoliceLife.IsAlive(id) && session.Occupancy.HasPosition(id)
+                    && session.Occupancy.GetRoom(id) == session.PlayerRoom)
+                .ToList();
+
+            if (livingNpcs.Count > 0 || livingPolice.Count > 0)
+            {
+                AutoPlayTrace("ORG_RECOVERY_DEFERRED",
+                    $"대상={condition.TargetId}; 방={session.PlayerRoom}; 목격 가능 인물={livingNpcs.Count + livingPolice.Count}. 안전한 시점이 아니므로 회수를 미룸.");
+                return false;
+            }
+
+            int cost = session.IsBodyMaterial(condition.TargetId) ? GameSession.BodyRemovalCost : GameSession.DefaultActionCost;
+            if (session.State.RemainingTimeSlots < cost)
+                return false;
+
+            var result = session.Steal(condition.TargetId);
+            if (result.Success)
+            {
+                AfterStateChange(false);
+                var incident = session.Campaign.TheftIncidents.FirstOrDefault(i => i.MaterialId == condition.TargetId);
+                string witnessNote = incident != null && incident.WitnessIds.Count > 0
+                    ? $" 절도 목격 기록={incident.WitnessIds.Count}명."
+                    : " 실행 직전 같은 방의 생존 NPC·경찰 없음.";
+                RecordAutoPlayAction("조직 지정 대상 회수", true, condition.TargetId + witnessNote);
+                AutoPlayTryWriteContractReport();
+            }
+            else
+            {
+                RecordAutoPlayAction("조직 지정 대상 회수", false, PlaytestTexts.Failure(result.Failure));
+            }
+            return result.Success;
+        }
+
+        /// <summary>조직이 지정한 범인 관련 단서를 기존 물리적 증거 조작 시스템으로 은폐한다.</summary>
+        private void AutoPlayTryConcealOrganizationTargets()
+        {
+            var session = Session;
+            var condition = session?.CurrentContract?.OrgCondition;
+            if (condition == null
+                || condition.Type != CaseFileOmission.Contracts.OrganizationConditionType.ConcealCulpritClues
+                || session.State.CurrentPhase != CaseFileOmission.Core.GamePhase.Investigation
+                || session.State.IsTimeBlockEnded)
+                return;
+
+            foreach (var clueId in condition.TargetIds)
+            {
+                if (!session.Clues.Exists(clueId)
+                    || session.Clues.GetRecord(clueId).WorldState != CaseFileOmission.Evidence.ClueWorldState.HeldByPlayer
+                    || session.Clues.GetRecord(clueId).IsConcealed)
+                    continue;
+
+                if (!session.IsPhysicalManipulationUnlocked)
+                {
+                    if (_autoPlayConcealUnavailabilityLogged.Add(clueId))
+                        AutoPlayTrace("ORG_CONCEAL_LOCKED",
+                            $"대상={clueId}; 기존 게임 규칙상 물리 조작이 잠겨 있음. 규칙을 우회하지 않음.");
+                    continue;
+                }
+                if (session.Clues.GetDefinition(clueId).Format != CaseFileOmission.Evidence.ClueFormat.PhysicalObject)
+                {
+                    if (_autoPlayConcealUnavailabilityLogged.Add(clueId))
+                        AutoPlayTrace("ORG_CONCEAL_NOT_PHYSICAL",
+                            $"대상={clueId}; 물리적 증거가 아니어서 기존 조작 API로 은폐할 수 없음.");
+                    continue;
+                }
+                if (session.Clues.GetHeldByPlayerClueIds(session.CurrentContract.ContractId).Count < 2) continue;
+                if (session.State.RemainingTimeSlots < GameSession.DefaultActionCost) return;
+
+                var result = session.AttemptPhysicalManipulation(clueId,
+                    CaseFileOmission.Evidence.ManipulationType.Conceal);
+                if (result.Outcome == CaseFileOmission.Evidence.ManipulationOutcome.Succeeded)
+                {
+                    AfterStateChange(false);
+                    _autoPlayConcealUnavailabilityLogged.Remove(clueId);
+                    RecordAutoPlayAction("조직 지정 단서 은폐", true,
+                        $"대상={clueId}; 적용 성공률={result.ProbabilityUsed:0.#}%");
+                }
+                else if (result.Outcome == CaseFileOmission.Evidence.ManipulationOutcome.Failed)
+                {
+                    RecordAutoPlayAction("조직 지정 단서 은폐", false,
+                        $"대상={clueId}; 기존 물리 조작 판정 실패; 적용 성공률={result.ProbabilityUsed:0.#}%");
+                }
+                else
+                {
+                    AutoPlayTrace("ORG_CONCEAL_WAITING", $"대상={clueId}; outcome={result.Outcome}; {AutoPlaySnapshot()}");
+                }
+
+                if (session.State.IsTimeBlockEnded || session.IsGameOver) return;
+            }
+        }
+
+        private string AutoPlayConclusionTarget()
+        {
+            var contract = Session?.CurrentContract;
+            if (contract == null) return null;
+            var condition = contract.OrgCondition;
+
+            switch (condition.Type)
+            {
+                case CaseFileOmission.Contracts.OrganizationConditionType.KeepUnsolved:
+                    return null;
+                case CaseFileOmission.Contracts.OrganizationConditionType.DesignateOfficialCulprit:
+                    return condition.TargetId ?? contract.Truth.PerpetratorId;
+                case CaseFileOmission.Contracts.OrganizationConditionType.DisguiseAsSuicide:
+                    return contract.Truth.VictimId;
+                default:
+                    return contract.Truth.PerpetratorId
+                           ?? Session?.Report?.GetSection(CaseFileOmission.Reports.ReportSection.Perpetrator).ClaimedNpcId;
+            }
+        }
+
+        private void AutoPlayTryConcludeMeeting(GameSession session)
+        {
+            if (session == null || session.IsGameOver || session.CurrentContract == null
+                || session.State.CurrentPhase != CaseFileOmission.Core.GamePhase.Meeting)
+                return;
+
+            AutoPlayTryWriteContractReport();
+            string accusedId = AutoPlayConclusionTarget();
+            AutoPlayTrace("CONCLUSION_PLAN",
+                $"condition={session.CurrentContract.OrgCondition.Type}; target={accusedId ?? "(미지목)"}; {AutoPlaySnapshot()}", true);
+
+            if (session.CurrentContract.OrgCondition.Type == CaseFileOmission.Contracts.OrganizationConditionType.DisguiseAsSuicide
+                && !session.IsSuicideClaim(accusedId))
+            {
+                AutoPlayTrace("SUICIDE_CONCLUSION_NOT_VALID",
+                    $"지목={accusedId}; 기존 규칙상 자살 결론 유효 대상이 아님. 의뢰 데이터와 조건을 확인해야 함.");
+            }
+
+            for (int attempt = 1; attempt <= 3
+                && Session == session && !session.IsGameOver && session.CurrentContract != null
+                && session.State.CurrentPhase == CaseFileOmission.Core.GamePhase.Meeting; attempt++)
+            {
+                try
+                {
+                    var result = session.ProposeConclusion(accusedId);
+                    RecordAutoPlayAction("회의 결론 제안", true,
+                        $"시도={attempt}/3; 지목={accusedId ?? "(미지목)"}; 결과={result.Outcome}; 찬성={result.AcceptCount}; 반대={result.RejectCount}");
+                    AfterStateChange(false);
+
+                    if (session.CurrentContract == null || session.IsGameOver)
+                    {
+                        AutoPlayLogFinalContractResult();
+                        return;
+                    }
+                    if (result.Outcome != CaseFileOmission.Meeting.ConclusionOutcome.NeedsVerification)
+                        break;
+                }
+                catch (Exception ex)
+                {
+                    AutoPlayTrace("CONCLUSION_EXCEPTION", ex + " | " + AutoPlaySnapshot(), true);
+                    break;
+                }
+            }
+        }
+
+        private void AutoPlayLogFinalContractResult()
+        {
+            var session = Session;
+            var contract = session?.LastContract;
+            if (session == null || contract == null || _autoPlayFinalResultLoggedContractId == contract.ContractId)
+                return;
+            _autoPlayFinalResultLoggedContractId = contract.ContractId;
+
+            if (contract.OrgCondition.HasCondition)
+            {
+                bool achieved = contract.OrgCondition.Achieved == true;
+                RecordAutoPlayAction("조직 조건 최종 판정", achieved,
+                    $"{PlaytestTexts.Condition(session, contract.OrgCondition)}; outcome={contract.OfficialConclusion.Outcome}");
+            }
+            else
+            {
+                AutoPlayTrace("ORG_CONDITION_NONE", "이번 의뢰에는 조직 조건이 없으므로 달성 판정을 적용하지 않음.");
+            }
+
+            var suspicion = CaseFileOmission.Police.PoliceRoster.AllPoliceIds
+                .Select(id => session.PoliceSuspicion.GetSuspicion(id, session.PlayerId)).ToList();
+            int highSuspicionCount = suspicion.Count(value => value >= CaseFileOmission.Police.PolicePursuitController.HighSuspicionThreshold);
+            float maxSuspicion = suspicion.Count == 0 ? 0f : suspicion.Max();
+            bool arrested = session.Endings.ExecutedEnding == CaseFileOmission.Endings.GameEndingType.Arrest;
+            AutoPlayTrace("CONTRACT_RESULT_CHECK",
+                $"contract={contract.ContractId}; outcome={contract.OfficialConclusion.Outcome}; officialAccused={contract.OfficialConclusion.OfficiallyAccusedNpcId ?? "-"}; " +
+                $"orgCondition={contract.OrgCondition.Type}; achieved={contract.OrgCondition.Achieved?.ToString() ?? "판정 안 됨"}; " +
+                $"handler={contract.HandlerPoliceId}; maxPoliceSuspicion={maxSuspicion:0.#}; policeAtOrAbove70={highSuspicionCount}; " +
+                $"pursuit={session.Pursuit.Stage}; arrested={arrested}; gameOver={session.IsGameOver}; resultView={Current}", true);
         }
 
         private void MonitorAutoPlayWatchdog()
