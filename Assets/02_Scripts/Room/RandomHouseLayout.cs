@@ -14,7 +14,7 @@ namespace CaseFileOmission.Rooms
     {
         /// <summary>랜덤 배치 통로 폭: 1.2 m 플레이어가 여유 있게 통과하도록 확장한 3.4 m.</summary>
         public const float PassageWidth = 3.4f;
-        /// <summary>격자 칸 크기: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기가 바뀌면 무작위 배치 간격도 자동으로 바뀐다.</summary>
+        /// <summary>참고 배치의 방 간격 기준값: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기 변경 시 테스트와 배치 도구의 기준으로 함께 갱신된다.</summary>
         public static float CellSize => TempLayoutV1.CreateV1().Rooms.Max(r => Math.Max(r.Width, r.Depth)) + PassageWidth + TempLayoutV1.WallThickness;
         /// <summary>복도 노드는 세 방과 이어지므로 랜덤 배치에서는 6.3 m 정사각형 연결 홀로 쓴다.</summary>
         private const float CorridorHallSize = 6.3f;
