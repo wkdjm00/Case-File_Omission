@@ -281,6 +281,9 @@ namespace CaseFileOmission.Playtest
             var position = existing.localPosition;
             var rotation = existing.localRotation;
             var scale = existing.localScale;
+            // Destroy는 프레임 끝에 처리되므로 이름을 먼저 바꿔 새 GameBoard를 클릭 대상으로 찾게 한다.
+            existing.name = "GameBoard_Legacy";
+            existing.gameObject.SetActive(false);
             var replacement = Instantiate(FoldingGameBoardPrefab, parent, false);
             replacement.name = "GameBoard";
             replacement.transform.localPosition = position;
