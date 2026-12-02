@@ -246,6 +246,7 @@ namespace CaseFileOmission.Playtest
             _field.HideWorldUi();
             Current = View.Desk;
             LeaveGiantBoard();
+            Desk?.ResetGameBoardFoldedPose();
             MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
             RefreshHud();
         }
@@ -707,42 +708,81 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 게임보드를 누르면: 카메라가 보드 위로 다가간 뒤, 방을 보드 기준으로 키우면서 카메라도 같은 비율로 옮겨(화면은 그대로)
-        /// 벽·바닥·가구·말이 보드 위로 솟아오르는 동안 카메라가 플레이 시점으로 내려간다.
+        /// 게임보드 클릭 순서: 보드로 카메라 이동 → 접이식 보드 펼치기 → 맵 생성·상승 → 체스말 뒤쪽 플레이 시점으로 이동.
+        /// 펼치기와 맵 상승을 겹치지 않아 먼저 보드 자체의 기계적인 움직임이 읽히게 한다.
         /// </summary>
         private System.Collections.IEnumerator UnfoldBoard()
         {
             if (Desk == null || !Desk.TryGetBoardTop(out var top)) { GoBoard(); yield break; }
             var cam = MainCamera.transform;
-            var toCam = cam.position - top; toCam.y = 0;
-            var above = top + Vector3.up * 0.75f + toCam.normalized * 0.45f;
+            var toCam = cam.position - top;
+            toCam.y = 0f;
+            if (toCam.sqrMagnitude < 0.001f) toCam = Vector3.back;
+            toCam.Normalize();
+            var above = top + Vector3.up * 0.75f + toCam * 0.45f;
+
             bool arrived = false;
             StartCoroutine(MoveCameraTo(above, Quaternion.LookRotation(top - above), _defaultFov, () => arrived = true));
             while (!arrived) yield return null;
 
-            Vector3 c = cam.position;
-            Quaternion cRot = cam.rotation;
-            GoBoard(); // 방을 키우고 집·말을 맞추고 플레이 시점을 정한다
+            // FBX의 GameBoard_Unfold 클립을 재생한다. 클립 시작 포즈는 접힌 상태여야 한다.
+            if (Desk.HasGameBoardUnfoldAnimation)
+                yield return Desk.PlayGameBoardUnfold();
+            else
+                Debug.LogWarning("[P0] 접이식 게임보드 애니메이션이 연결되지 않아 맵 상승 연출만 진행합니다.");
+
+            // 펼친 뒤 늘어난 보드 경계에 맞춰 카메라 기준점을 다시 계산한다.
+            Desk.RefreshBoardTop();
+            if (Desk.TryGetBoardTop(out var unfoldedTop))
+            {
+                var offset = cam.position - unfoldedTop;
+                offset.y = 0f;
+                if (offset.sqrMagnitude < 0.001f) offset = Vector3.back;
+                offset.Normalize();
+                var settledAbove = unfoldedTop + Vector3.up * 0.75f + offset * 0.45f;
+                bool settled = false;
+                StartCoroutine(MoveCameraTo(settledAbove, Quaternion.LookRotation(unfoldedTop - settledAbove), _defaultFov, () => settled = true));
+                while (!settled) yield return null;
+                top = unfoldedTop;
+            }
+
+            Vector3 cameraAboveBoard = cam.position;
+            Quaternion aboveRotation = cam.rotation;
+            GoBoard(); // 맵을 만들고, 보드를 확대해 맵이 놓일 기준면을 맞춘다
             if (Current != View.Board) yield break;
+
             Vector3 fieldPos = cam.position;
             Quaternion fieldRot = cam.rotation;
-            // 키운 뒤의 보드 윗면 기준으로 카메라를 같은 비율로 옮기면 화면이 끊기지 않는다.
-            Desk.TryGetBoardTop(out var newTop);
+            Desk.RefreshBoardTop();
+            Desk.TryGetBoardTop(out var giantBoardTop);
             float k = Desk.transform.localScale.x;
-            Vector3 start = newTop + (c - top) * k;
+            Vector3 start = giantBoardTop + (cameraAboveBoard - top) * k;
 
             _cameraMoving = true;
+            cam.SetPositionAndRotation(start, aboveRotation);
             var roots = Board.RiseRoots().ToList();
-            const float duration = 1.4f;
-            for (float t = 0; t < duration; t += Time.deltaTime)
+
+            // 먼저 카메라를 보드 위에 고정하고, 방·벽·가구·말이 보드에서 솟아오르게 한다.
+            const float riseDuration = 1.4f;
+            foreach (var r in roots) r.localScale = new Vector3(1f, 0.01f, 1f);
+            for (float t = 0f; t < riseDuration; t += Time.deltaTime)
             {
-                float u = Mathf.SmoothStep(0, 1, t / duration);
-                float rise = Mathf.SmoothStep(0, 1, Mathf.Clamp01(t / (duration * 0.7f)));
-                foreach (var r in roots) r.localScale = new Vector3(1, Mathf.Max(0.01f, rise), 1);
-                cam.SetPositionAndRotation(Vector3.Lerp(start, fieldPos, u), Quaternion.Slerp(cRot, fieldRot, u));
+                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / (riseDuration * 0.82f)));
+                foreach (var r in roots) r.localScale = new Vector3(1f, Mathf.Max(0.01f, rise), 1f);
+                cam.SetPositionAndRotation(start, aboveRotation);
                 yield return null;
             }
             foreach (var r in roots) r.localScale = Vector3.one;
+            cam.SetPositionAndRotation(start, aboveRotation);
+
+            // 맵이 완성된 뒤에만 카메라가 플레이어 말의 뒤쪽 45도 시점으로 내려간다.
+            const float cameraDuration = 0.95f;
+            for (float t = 0f; t < cameraDuration; t += Time.deltaTime)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / cameraDuration);
+                cam.SetPositionAndRotation(Vector3.Lerp(start, fieldPos, u), Quaternion.Slerp(aboveRotation, fieldRot, u));
+                yield return null;
+            }
             cam.SetPositionAndRotation(fieldPos, fieldRot);
             _cameraMoving = false;
         }
