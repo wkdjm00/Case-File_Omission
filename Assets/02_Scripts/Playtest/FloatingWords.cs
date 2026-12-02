@@ -88,17 +88,45 @@ namespace CaseFileOmission.Playtest
 
         private IEnumerator Fade(float seconds)
         {
+            if (_fading) yield break;
             _fading = true;
-            for (float e = 0; e < seconds; e += Time.deltaTime)
+
+            if (Area == null || _words.Count == 0)
             {
-                foreach (var w in _words)
+                Destroy(gameObject);
+                yield break;
+            }
+
+            // 정답 단어는 제자리에서 흐려지지 않고, 종이의 입력선 쪽으로 모여 실제 기록되는 듯 이동한다.
+            // 이 연출은 떠다니는 단어에만 적용하고, 이미 찍힌 본문 텍스트에는 손대지 않는다.
+            Vector2 landing = new Vector2(0f, -Area.rect.height * 0.5f + 20f);
+            var origins = new Vector2[_words.Count];
+            for (int i = 0; i < _words.Count; i++)
+                origins[i] = _words[i].Rect != null ? _words[i].Rect.anchoredPosition : landing;
+
+            float duration = Mathf.Max(0.1f, seconds);
+            for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
+            {
+                float t = Mathf.Clamp01(elapsed / duration);
+                float travel = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.72f));
+                float fade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.58f) / 0.42f));
+
+                for (int i = 0; i < _words.Count; i++)
                 {
-                    var c = w.Text.color;
-                    c.a = 1f - e / seconds;
-                    w.Text.color = c;
+                    var word = _words[i];
+                    if (word.Rect == null || word.Text == null) continue;
+
+                    // 각 단어는 살짝 다른 속도로 모여들어 한 줄에 흡수된다.
+                    float individual = Mathf.Clamp01(travel * (0.92f + i * 0.025f));
+                    word.Rect.anchoredPosition = Vector2.Lerp(origins[i], landing, individual);
+                    word.Rect.localScale = Vector3.one * Mathf.Lerp(1f, 0.58f, individual);
+                    var color = word.Text.color;
+                    color.a = 1f - fade;
+                    word.Text.color = color;
                 }
                 yield return null;
             }
+
             Destroy(gameObject);
         }
     }
