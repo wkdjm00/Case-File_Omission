@@ -551,28 +551,28 @@ namespace CaseFileOmission.Playtest
         private void BuildLogPanel()
         {
             var panel = Ui.Anchor(
-                Ui.Panel(_hudLayer, "Log", new Color(0.015f, 0.018f, 0.022f, 0.82f)),
-                0.53f, 0.02f, 0.98f, 0.23f);
-            // 기록은 표시 전용이다. 3D 책상 오브젝트를 클릭할 때 입력을 가로채지 않는다.
+                Ui.Panel(_hudLayer, "Log", new Color(0.015f, 0.018f, 0.022f, 0.46f)),
+                0.53f, 0.006f, 0.98f, 0.142f);
+            // 기록은 아래쪽의 보조 정보로만 보이고, 3D 책상 오브젝트 클릭을 막지 않는다.
             var panelImage = panel.GetComponent<Image>();
             if (panelImage != null) panelImage.raycastTarget = false;
             _hiddenDuringDialogue.Add(panel.gameObject);
 
-            var heading = Ui.Label(panel, "기록", 16,
-                new Color(0.72f, 0.73f, 0.70f, 1f), TextAnchor.MiddleLeft);
-            Ui.Anchor(heading.rectTransform, 0.04f, 0.79f, 0.96f, 0.97f);
+            var heading = Ui.Label(panel, "기록", 13,
+                new Color(0.72f, 0.73f, 0.70f, 0.58f), TextAnchor.MiddleLeft);
+            Ui.Anchor(heading.rectTransform, 0.04f, 0.83f, 0.96f, 0.98f);
 
             var visibleLines = _log.AsEnumerable().Reverse().Take(4).ToList();
             while (visibleLines.Count < 4) visibleLines.Add("");
-            var t = Ui.Label(panel, string.Join("\n", visibleLines), 15,
-                new Color(0.91f, 0.90f, 0.86f, 1f), TextAnchor.UpperLeft);
+            var t = Ui.Label(panel, string.Join("\n", visibleLines), 13,
+                new Color(0.84f, 0.83f, 0.79f, 0.76f), TextAnchor.UpperLeft);
             if (Ui.ComputerFont != null)
             {
                 var computerFont = Ui.TmpFont(Ui.ComputerFont);
                 if (computerFont != null) t.font = computerFont;
             }
             Ui.Anchor(t.rectTransform, 0.04f, 0.05f, 0.96f, 0.80f);
-            t.lineSpacing = 1f;
+            t.lineSpacing = 0f;
             t.margin = new Vector4(2, 1, 2, 1);
             t.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             t.overflowMode = TMPro.TextOverflowModes.Ellipsis;
