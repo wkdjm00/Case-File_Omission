@@ -305,6 +305,7 @@ namespace CaseFileOmission.Playtest
         private void ClearLayers()
         {
             _meetingResultOpen = false;
+            _contractResultOpen = false;
             _caseBoard?.CloseVisuals();
             Desk?.SetCaseBoardFocusOcclusion(false);
             _deskFocused = false;
@@ -861,7 +862,6 @@ namespace CaseFileOmission.Playtest
 
             var footer = Ui.Label(paper, "의뢰 기록", 17, ReportScreen.InkRed, TextAnchor.MiddleCenter);
             Ui.Anchor(footer.rectTransform, 0.36f, 0.045f, 0.64f, 0.105f);
-            Ui.Anchor((RectTransform)button.transform, 0.34f, 0.035f, 0.66f, 0.105f);
         }
 
         private void CloseContractResult()
