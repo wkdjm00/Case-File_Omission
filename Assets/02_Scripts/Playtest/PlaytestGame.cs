@@ -416,24 +416,64 @@ namespace CaseFileOmission.Playtest
 
         private void BuildBlockEndedModal()
         {
-            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "BlockEndedPaperOverlay"));
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "BlockEndedMemoOverlay"));
             var shade = overlay.gameObject.AddComponent<Image>();
-            shade.color = new Color(0, 0, 0, 0.38f);
+            shade.color = new Color(0, 0, 0, 0.24f);
 
-            var paper = Ui.Anchor(Ui.Rect(overlay, "BlockEndedPaper"), 0.28f, 0.20f, 0.72f, 0.80f);
+            var paper = Ui.Anchor(Ui.Rect(overlay, "InvestigationMemo"), 0.22f, 0.17f, 0.78f, 0.83f);
             ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
-                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+                new Color(0.94f, 0.91f, 0.83f, 1f));
 
-            var heading = Ui.Label(paper, "이번 조사 시간대가 끝났습니다.", 24, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(heading.rectTransform, 0.07f, 0.80f, 0.93f, 0.93f);
-            var note = Ui.Label(paper, "회의를 열거나 다음 조사 시간대로 넘어갈 수 있습니다.", 16, ReportScreen.InkDim, TextAnchor.MiddleCenter);
-            Ui.Anchor(note.rectTransform, 0.07f, 0.69f, 0.93f, 0.80f);
+            var heading = Ui.Label(paper, "조사 메모", 30, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.10f, 0.83f, 0.90f, 0.96f);
+            var date = Ui.Label(paper, $"{Session.State.CurrentDay}일차 · {(Session.State.CurrentTimeBlock == 0 ? "오전" : "오후")} 조사 기록", 18,
+                ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(date.rectTransform, 0.10f, 0.75f, 0.90f, 0.84f);
+            var note = Ui.Label(paper, "이번 조사 시간대의 행동을 마쳤다. 다음 기록을 선택한다.", 19,
+                ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(note.rectTransform, 0.08f, 0.62f, 0.92f, 0.73f);
 
-            var choices = Ui.Anchor(Ui.Rect(paper, "BlockEndedChoices"), 0.08f, 0.10f, 0.92f, 0.66f);
-            Ui.Vertical(choices, 8, 8);
-            Ui.Button(choices, "회의 열기 — 손패 5장 고르기", GoMeeting, true, 44, ReportScreen.InkRed, 16);
-            Ui.Button(choices, "회의 없이 다음 시간대로", () => Act(Session.AdvanceToNextTimeBlock()), true, 42, ReportScreen.InkRed, 16);
-            Ui.Button(choices, "책상으로(보고서 정리)", GoDesk, true, 40, ReportScreen.InkRed, 16);
+            var rule = Ui.Panel(paper, "MemoRule", new Color(ReportScreen.InkDim.r, ReportScreen.InkDim.g, ReportScreen.InkDim.b, 0.55f));
+            Ui.Anchor(rule, 0.10f, 0.60f, 0.90f, 0.605f);
+
+            var choices = Ui.Anchor(Ui.Rect(paper, "MemoEntries"), 0.12f, 0.12f, 0.88f, 0.55f);
+            Ui.Vertical(choices, 14, 12);
+            MemoChoice(choices, "회의를 연다 — 손패 5장을 고른다", GoMeeting);
+            MemoChoice(choices, "회의 없이 다음 조사 시간대로 넘어간다", () => Act(Session.AdvanceToNextTimeBlock()));
+            MemoChoice(choices, "책상으로 돌아가 보고서를 정리한다", GoDesk);
+        }
+
+        /// <summary>메모 종이 위의 선택 가능한 문장. 버튼 상자나 붉은 선택 배경 없이 잉크 문장으로 표시한다.</summary>
+        private static void MemoChoice(RectTransform parent, string label, Action onClick)
+        {
+            var row = Ui.Rect(parent, "MemoEntry:" + label);
+            var layout = row.gameObject.AddComponent<LayoutElement>();
+            layout.minHeight = 42f;
+            layout.preferredHeight = 42f;
+
+            var hit = row.gameObject.AddComponent<Image>();
+            hit.color = new Color(0, 0, 0, 0);
+            var text = Ui.Label(row, "— " + label, 21, ReportScreen.Ink, TextAnchor.MiddleLeft);
+            Ui.Stretch(text.rectTransform, 10, 2, 8, 2);
+
+            var underline = Ui.Panel(row, "Underline",
+                new Color(ReportScreen.InkDim.r, ReportScreen.InkDim.g, ReportScreen.InkDim.b, 0.28f));
+            underline.anchorMin = new Vector2(0, 0);
+            underline.anchorMax = new Vector2(1, 0);
+            underline.offsetMin = new Vector2(8, 1);
+            underline.offsetMax = new Vector2(-8, 2);
+            underline.GetComponent<Image>().raycastTarget = false;
+
+            var button = row.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.targetGraphic = hit;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.92f, 0.89f, 0.81f, 1f);
+            colors.pressedColor = new Color(0.84f, 0.80f, 0.71f, 1f);
+            colors.selectedColor = colors.normalColor;
+            button.colors = colors;
+            button.onClick.AddListener(() => onClick?.Invoke());
         }
 
         private void BuildLogPanel()
