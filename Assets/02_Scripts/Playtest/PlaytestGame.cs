@@ -453,7 +453,7 @@ namespace CaseFileOmission.Playtest
             body.enableAutoSizing = true;
             body.fontSizeMin = 12;
             body.fontSizeMax = 17;
-            body.enableWordWrapping = true;
+            body.textWrappingMode = TMPro.TextWrappingModes.Normal;
             body.overflowMode = TMPro.TextOverflowModes.Ellipsis;
             body.margin = new Vector4(2, 1, 2, 1);
         }
@@ -565,7 +565,7 @@ namespace CaseFileOmission.Playtest
             Ui.Anchor(t.rectTransform, 0.04f, 0.05f, 0.96f, 0.80f);
             t.lineSpacing = 1f;
             t.margin = new Vector4(2, 1, 2, 1);
-            t.enableWordWrapping = false;
+            t.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             t.overflowMode = TMPro.TextOverflowModes.Ellipsis;
         }
 
