@@ -161,8 +161,9 @@ namespace CaseFileOmission.Playtest
             // 롤러는 타자기 뒤쪽에 있으므로 카메라에서 먼 쪽 가장자리를 사용한다.
             float centerRight = (minRight + maxRight) * 0.5f;
             float platenDepth = minDepth - 0.012f;
+            // 종이 아래쪽이 롤러에 걸치되, 타자기 본체가 종이 뒤에 완전히 가려지지 않게 조금 겹친다.
             Vector3 paperBottom = right * centerRight
-                + up * (maxUp + 0.006f)
+                + up * (maxUp - (maxUp - minUp) * 0.22f)
                 + normal * platenDepth;
             Vector3 paperCenter = paperBottom + up * (paperHeight * 0.5f);
 
@@ -187,13 +188,12 @@ namespace CaseFileOmission.Playtest
 
             var canvasRect = canvasObject.GetComponent<RectTransform>();
             canvasRect.sizeDelta = new Vector2(paperPixelWidth, paperPixelHeight);
-            canvasRect.SetParent(typewriter, true);
+            // 월드 공간 종이는 타자기 본체의 축/음수 스케일을 상속하지 않게 독립시킨다.
+            // 자식으로 둘 경우 FBX 축 변환에 따라 종이 글씨가 뒤집히거나 반전될 수 있다.
+            canvasRect.SetParent(null, true);
             canvasRect.position = paperCenter;
             canvasRect.rotation = Quaternion.LookRotation(normal, up);
-
-            Vector3 parentScale = typewriter.lossyScale;
-            float averageScale = (Mathf.Abs(parentScale.x) + Mathf.Abs(parentScale.y) + Mathf.Abs(parentScale.z)) / 3f;
-            canvasRect.localScale = Vector3.one * (unitsPerPixel / Mathf.Max(0.0001f, averageScale));
+            canvasRect.localScale = Vector3.one * unitsPerPixel;
 
             _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
             ReportScreen.Sheet(
@@ -329,6 +329,13 @@ namespace CaseFileOmission.Playtest
                 _words.Build(
                     WordsForCurrentStop(report),
                     GameSession.StableSeed("ui404:" + report.CurrentGroupBlankIndices.FirstOrDefault()));
+                // 붉은 단서 글씨는 보고서 본문 타이핑이 끝난 뒤에만 나타난다.
+                wordsArea.gameObject.SetActive(false);
+                _typewriter.OnFinished = () =>
+                {
+                    if (_words != null && wordsArea != null)
+                        wordsArea.gameObject.SetActive(true);
+                };
             }
 
             int filled = report.Blanks.Count(b => b.IsFilled);
