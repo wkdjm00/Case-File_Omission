@@ -1516,9 +1516,14 @@ namespace CaseFileOmission.Playtest
                 model.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
                 model.transform.localPosition = new Vector3(0, 0.5f, 0);
             }
-            foreach (var c in model.GetComponentsInChildren<Collider>()) Destroy(c);
+            foreach (var c in model.GetComponentsInChildren<Collider>())
+            {
+                // Destroy는 프레임 끝에 처리되므로, 새 캡슐과 잠깐 중복 판정되지 않게 먼저 끈다.
+                c.enabled = false;
+                Destroy(c);
+            }
 
-            // 클릭 판정용 충돌체(외형과 분리). 플레이어만 1.2 m 크기에 맞춰 넓힌다.
+            // 클릭 판정용 충돌체(외형과 분리). 프리팹의 기존 충돌체를 끈 뒤, 말 루트에 유효한 크기 하나만 둔다.
             bool isPlayer = body == "player";
             float capsuleHeight = isPlayer ? TempLayoutV1.PlayerCollisionHeight : 1.1f;
             float capsuleRadius = isPlayer ? TempLayoutV1.PlayerCollisionRadius : 0.35f;
