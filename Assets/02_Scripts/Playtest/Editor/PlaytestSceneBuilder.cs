@@ -338,6 +338,98 @@ namespace CaseFileOmission.Playtest.Editor
             };
         }
 
+        [MenuItem("Case File/방 구조물 선택 잠금")]
+        public static void LockRoomStructurePicking()
+        {
+            SetRoomStructurePicking(true);
+        }
+
+        [MenuItem("Case File/방 구조물 선택 잠금 해제")]
+        public static void UnlockRoomStructurePicking()
+        {
+            SetRoomStructurePicking(false);
+        }
+
+        /// <summary>
+        /// Scene 뷰에서 방 루트·바닥·벽을 실수로 집어 움직이지 않도록 선택(picking)만 잠근다.
+        /// 가구·소품은 계속 선택할 수 있고, 잠금 해제 메뉴로 다시 편집할 수 있다.
+        /// </summary>
+        private static void SetRoomStructurePicking(bool locked)
+        {
+            var roots = new List<GameObject>();
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (scene.IsValid() && scene.isLoaded)
+                    roots.AddRange(scene.GetRootGameObjects());
+            }
+
+            var prefabStage = PrefabStageUtility.GetCurrentPrefabStage();
+            if (prefabStage != null && prefabStage.prefabContentsRoot != null)
+                roots.Add(prefabStage.prefabContentsRoot);
+
+            var manager = SceneVisibilityManager.instance;
+            var visited = new HashSet<int>();
+            int changed = 0;
+            foreach (var root in roots.Distinct())
+            {
+                foreach (var item in root.GetComponentsInChildren<Transform>(true))
+                {
+                    var go = item.gameObject;
+                    if (!visited.Add(go.GetInstanceID())) continue;
+                    if (!TryGetRoomStructureLockTarget(item, out bool includeDescendants)) continue;
+
+                    if (locked) manager.DisablePicking(go, includeDescendants);
+                    else manager.EnablePicking(go, includeDescendants);
+                    changed++;
+                }
+            }
+
+            Debug.Log($"[Case File] 방 구조물 선택 {(locked ? "잠금" : "해제")}: {changed}개");
+        }
+
+        private static bool TryGetRoomStructureLockTarget(Transform item, out bool includeDescendants)
+        {
+            includeDescendants = false;
+            string name = item.name;
+
+            // 방 루트 자체만 잠근다. 하위 Furniture·Props는 계속 개별 편집할 수 있다.
+            if (name.StartsWith("ROOM_") || (name.StartsWith("Room_") && name != "Room_MainMenu"))
+                return true;
+
+            // Shell은 방 프리팹의 바닥·벽 묶음, Walls는 게임보드에서 생성한 벽 묶음이다.
+            if (name == "Shell" || name == "Walls")
+            {
+                includeDescendants = true;
+                return true;
+            }
+
+            // 게임보드에서 방별로 생성되는 바닥. 프리팹 Shell 안의 Floor는 Shell 잠금에 포함된다.
+            if (name == "Floor" && !HasAncestor(item, "Shell") && HasRoomAncestor(item))
+                return true;
+
+            // Colliders 안의 벽 판정 오브젝트 등 Shell/Walls 묶음 밖에 있는 방 벽만 개별 잠근다.
+            if (name.StartsWith("Wall_") && !HasAncestor(item, "Shell") && !HasAncestor(item, "Walls") && HasRoomAncestor(item))
+                return true;
+
+            return false;
+        }
+
+        private static bool HasRoomAncestor(Transform item)
+        {
+            for (var parent = item.parent; parent != null; parent = parent.parent)
+                if (parent.name.StartsWith("ROOM_") || (parent.name.StartsWith("Room_") && parent.name != "Room_MainMenu"))
+                    return true;
+            return false;
+        }
+
+        private static bool HasAncestor(Transform item, string ancestorName)
+        {
+            for (var parent = item.parent; parent != null; parent = parent.parent)
+                if (parent.name == ancestorName) return true;
+            return false;
+        }
+
         private static GameObject Load(string path)
         {
             var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
