@@ -553,6 +553,9 @@ namespace CaseFileOmission.Playtest
             var panel = Ui.Anchor(
                 Ui.Panel(_hudLayer, "Log", new Color(0.015f, 0.018f, 0.022f, 0.82f)),
                 0.53f, 0.02f, 0.98f, 0.23f);
+            // 기록은 표시 전용이다. 3D 책상 오브젝트를 클릭할 때 입력을 가로채지 않는다.
+            var panelImage = panel.GetComponent<Image>();
+            if (panelImage != null) panelImage.raycastTarget = false;
             _hiddenDuringDialogue.Add(panel.gameObject);
 
             var heading = Ui.Label(panel, "기록", 16,
@@ -1657,14 +1660,14 @@ namespace CaseFileOmission.Playtest
             }
 
             var mouse = Mouse.current;
-            if (mouse == null || !mouse.leftButton.wasPressedThisFrame) return;
+            if (mouse == null || !mouse.leftButton.wasPressedThisFrame || MainCamera == null) return;
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
-            if (!Physics.Raycast(MainCamera.ScreenPointToRay(mouse.position.ReadValue()), out var hit, 500f)) return;
 
             if (Current == View.Desk)
             {
-                var marker = hit.collider.GetComponentInParent<DeskObjectMarker>();
-                if (marker != null) Interact(marker.Kind);
+                var ray = MainCamera.ScreenPointToRay(mouse.position.ReadValue());
+                if (Desk != null && Desk.TryPickMarker(ray, out var kind))
+                    Interact(kind);
             }
         }
 

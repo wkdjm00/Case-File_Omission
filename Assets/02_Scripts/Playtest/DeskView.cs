@@ -705,12 +705,53 @@ namespace CaseFileOmission.Playtest
             return go;
         }
 
+        /// <summary>
+        /// 책상 클릭 대상을 렌더러 경계로 판정한다.
+        /// 메인화면 FBX 모델에는 Collider가 없으므로 Physics.Raycast만 사용하면 물건 클릭이 전혀 되지 않는다.
+        /// 실제 모델에 Collider를 추가하지 않고, 각 표식이 붙은 오브젝트와 자식 Renderer의 Bounds를 검사한다.
+        /// </summary>
+        public bool TryPickMarker(Ray ray, out DeskObjectKind kind)
+        {
+            kind = default;
+            float nearestDistance = float.MaxValue;
+            bool found = false;
+
+            foreach (var marker in GetComponentsInChildren<DeskObjectMarker>(true))
+            {
+                if (marker == null || !marker.gameObject.activeInHierarchy) continue;
+
+                bool hasBounds = false;
+                Bounds bounds = default;
+                foreach (var renderer in marker.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                    if (!hasBounds)
+                    {
+                        bounds = renderer.bounds;
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(renderer.bounds);
+                    }
+                }
+
+                if (!hasBounds || !bounds.IntersectRay(ray, out float distance)) continue;
+                if (distance < 0f || distance >= nearestDistance) continue;
+
+                nearestDistance = distance;
+                kind = marker.Kind;
+                found = true;
+            }
+
+            return found;
+        }
+
         private static void AddMarker(GameObject go, DeskObjectKind kind)
         {
             if (go == null) return;
 
-            // 모델과 프리팹에 이미 설정된 Collider만 사용한다. 클릭용 BoxCollider를 런타임에 추가하지 않는다.
-            // 실제 Raycast는 자식 Collider를 맞추더라도 PlaytestGame에서 부모의 DeskObjectMarker를 찾는다.
+            // 클릭 대상은 별도 Collider 없이 DeskObjectMarker와 자식 Renderer의 Bounds로 선택한다.
             var marker = go.GetComponent<DeskObjectMarker>();
             if (marker == null) marker = go.AddComponent<DeskObjectMarker>();
             marker.Kind = kind;
