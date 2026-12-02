@@ -150,6 +150,7 @@ namespace CaseFileOmission.Playtest
                 return false;
 
             RebuildItems();
+            _g.SaveCheckpoint();
             return true;
         }
 
@@ -408,6 +409,7 @@ namespace CaseFileOmission.Playtest
             if (item != null && rt != null)
                 rt.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             UpdatePinsAndThreads();
+            _g.SaveCheckpoint();
         }
 
         private void OnClicked(BoardCardDrag card)
@@ -434,17 +436,23 @@ namespace CaseFileOmission.Playtest
             }
 
             bool exists = _state.Links.Any(l => l.Connects(_threadFrom, card.ItemId));
+            bool changed = false;
             if (exists)
             {
-                _state.Disconnect(_threadFrom, card.ItemId);
+                changed = _state.Disconnect(_threadFrom, card.ItemId);
             }
-            else if (!_state.Connect(_threadFrom, card.ItemId))
+            else if (_state.Connect(_threadFrom, card.ItemId))
+            {
+                changed = true;
+            }
+            else
             {
                 _g.Toast("이 두 자료는 연결할 수 없습니다.");
             }
 
             _threadFrom = null;
             RebuildItems();
+            if (changed) _g.SaveCheckpoint();
         }
 
         private void UpdatePinsAndThreads()
