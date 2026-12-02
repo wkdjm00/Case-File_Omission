@@ -78,21 +78,27 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void WitnessTestimony_ComesOnlyFromLivingDirectWitnesses_WhoKnowIt()
+        public void DiscoveryWitness_GivesOnlyDiscoveryStatement_NotPerpetratorIdentification()
         {
             for (int seed = 0; seed < 15; seed++)
             {
                 var g = Make(seed);
-                var testimonies = g.Materials.Materials.Where(m => m.MaterialId.EndsWith("witness-testimony")).ToList();
+                var discovery = g.Timeline.Discovery;
+                var testimony = g.Materials.Materials.Single(m => m.MaterialId.EndsWith("discovery-testimony"));
 
-                CollectionAssert.IsNotEmpty(testimonies, "목격자 역할 인물은 실제로 목격했으므로 증언이 있다.");
-                foreach (var t in testimonies)
+                Assert.IsTrue(discovery.ParticipantIds.Contains(Witness));
+                Assert.IsTrue(g.Timeline.HasGrant(Witness, discovery.InfoId));
+                Assert.IsFalse(g.Timeline.HasGrant(Witness, g.Timeline.CoreIncident.InfoId));
+                Assert.AreEqual(Witness, testimony.SourceNpcId);
+                Assert.IsFalse(testimony.IdentifiesPerpetrator);
+                Assert.IsFalse(testimony.IsDirectPerpetratorEvidence);
+                Assert.AreEqual(discovery.InfoId, testimony.StatedInfoIds.Single());
+
+                foreach (var directWitness in g.Materials.Materials.Where(m => m.MaterialId.EndsWith("witness-testimony")))
                 {
-                    Assert.AreNotEqual(Victim, t.SourceNpcId, "사망한 피해자는 증언하지 않는다.");
-                    Assert.AreNotEqual(Perp, t.SourceNpcId);
-                    Assert.IsTrue(g.Timeline.HasGrant(t.SourceNpcId, g.Timeline.CoreIncident.InfoId));
-                    Assert.IsTrue(t.IdentifiesPerpetrator);
-                    Assert.AreEqual($"talk:{t.SourceNpcId}", t.ToClueDefinition().AcquisitionCondition);
+                    Assert.AreNotEqual(Witness, directWitness.SourceNpcId);
+                    Assert.IsTrue(g.Timeline.HasGrant(directWitness.SourceNpcId, g.Timeline.CoreIncident.InfoId));
+                    Assert.IsTrue(directWitness.IdentifiesPerpetrator);
                 }
             }
         }
