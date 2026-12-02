@@ -75,6 +75,12 @@ namespace CaseFileOmission.Playtest
         private SettingsScreen _settings;
         private DeskMood _mood;
 
+        // 임시 테스트 세션 전용 자동 플레이. 이 세션은 저장 슬롯을 읽거나 덮어쓰지 않는다.
+        private Coroutine _autoPlayRoutine;
+        private bool _autoPlaySession;
+        private const int AutoPlayMaxBlocks = 3;
+        private const int AutoPlayMaxMeetingSteps = 48;
+
         private void Awake()
         {
             Ui.Font = UiFont != null ? UiFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -105,7 +111,7 @@ namespace CaseFileOmission.Playtest
             Stage.LecternPrefab = MeetingLecternPrefab;
             _finalReport = new FinalReportScreen(this);
             _title = new TitleScreen(Art);
-            _settings = new SettingsScreen();
+            _settings = new SettingsScreen(Art);
             _settings.ApplySaved();
         }
 
@@ -183,6 +189,7 @@ namespace CaseFileOmission.Playtest
 
         private void StartNewSession(int seed)
         {
+            _autoPlaySession = false;
             _seed = seed;
             Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
             Session.StartNewGame();
@@ -848,6 +855,7 @@ namespace CaseFileOmission.Playtest
 
         private void SaveGame(int slot)
         {
+            if (_autoPlaySession) { Toast("임시 자동 플레이에서는 저장 슬롯을 변경하지 않습니다."); return; }
             if (Session == null || !Session.CanSave) { Toast("지금은 저장할 수 없습니다(상태 처리 중)."); return; }
             try
             {
@@ -870,7 +878,7 @@ namespace CaseFileOmission.Playtest
 
         private void AutoSave()
         {
-            if (Session == null || !Session.CanSave) return;
+            if (_autoPlaySession || Session == null || !Session.CanSave) return;
             try { Session.SaveToSlot(Slots, SaveSlotStore.AutoSlot); }
             catch (Exception e) { Log("자동 저장 실패: " + e.Message); }
         }
@@ -911,6 +919,8 @@ namespace CaseFileOmission.Playtest
 
         private void LoadGame(int slot)
         {
+            if (_autoPlayRoutine != null) { StopCoroutine(_autoPlayRoutine); _autoPlayRoutine = null; }
+            _autoPlaySession = false;
             try
             {
                 if (!Slots.TryRead(slot, out var data)) { Toast("불러오기 실패: 저장 파일이 없거나 손상되었습니다(백업도 실패)."); return; }
@@ -987,14 +997,19 @@ namespace CaseFileOmission.Playtest
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(Keyboard.current);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
-            if (Session == null) return;
 
             var kb = Keyboard.current;
+            if (kb != null && kb.f8Key.wasPressedThisFrame)
+            {
+                HandleTemporaryAutoPlayHotkey();
+                return;
+            }
+            if (Session == null) return;
             if (kb != null)
             {
                 if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
                 if (kb.f5Key.wasPressedThisFrame) SaveGame();
-                if (kb.f9Key.wasPressedThisFrame && AnySave) LoadGame();
+                if (kb.f9Key.wasPressedThisFrame && !_autoPlaySession && AnySave) LoadGame();
                 // 책상 버튼 목록이 없어져 타이틀로는 Esc(열린 창·통화·확대 시점이 없을 때만).
                 if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_deskFocused && !_cameraMoving
                     && WindowLayer.childCount == 0 && _modalLayer.childCount == 0) { ShowTitle(); return; }
@@ -1042,6 +1057,364 @@ namespace CaseFileOmission.Playtest
             {
                 var marker = hit.collider.GetComponentInParent<DeskObjectMarker>();
                 if (marker != null) Interact(marker.Kind);
+            }
+        }
+
+
+        // ───────────────────────── 임시 자동 플레이(F8) ─────────────────────────
+
+        /// <summary>
+        /// 타이틀 화면에서 F8: 저장 데이터와 분리된 테스트 세션을 만들고, 조사·회의를 자동으로 진행한다.
+        /// 조사 자동 진행은 카드 선택 화면에서 멈춘다. 손패를 골라 회의를 시작한 뒤 F8을 누르면 회의도 자동 진행한다.
+        /// </summary>
+        private void HandleTemporaryAutoPlayHotkey()
+        {
+            if (_autoPlayRoutine != null)
+            {
+                StopCoroutine(_autoPlayRoutine);
+                _autoPlayRoutine = null;
+                Toast("임시 자동 플레이를 중단했습니다.");
+                return;
+            }
+
+            if (!_autoPlaySession)
+            {
+                if (Session != null && Current != View.Title)
+                {
+                    Toast("현재 세션은 바꾸지 않았습니다. 타이틀 화면으로 돌아가 F8을 누르면 임시 자동 플레이가 시작됩니다.");
+                    return;
+                }
+                StartTemporaryAutoPlaySession();
+                return;
+            }
+
+            if (Session == null || Session.IsGameOver)
+            {
+                Toast("임시 세션이 끝났습니다. 타이틀 화면에서 F8을 다시 눌러 시작하세요.");
+                return;
+            }
+
+            if (Session.State.CurrentPhase == GamePhase.Investigation)
+            {
+                if (Session.State.IsTimeBlockEnded)
+                {
+                    if (Current == View.Meeting)
+                        Toast("카드 선택 화면입니다. 카드를 직접 고르고 '회의 시작'을 누른 다음 F8을 누르세요.");
+                    else
+                    {
+                        GoMeeting();
+                        Toast("카드 선택 화면에서 멈췄습니다. 손패를 고른 뒤 회의를 시작하세요.");
+                    }
+                    return;
+                }
+
+                _autoPlayRoutine = StartCoroutine(TemporaryAutoPlayInvestigation());
+                return;
+            }
+
+            if (Session.State.CurrentPhase == GamePhase.Meeting)
+            {
+                _autoPlayRoutine = StartCoroutine(TemporaryAutoPlayMeeting());
+                return;
+            }
+
+            Toast("자동 플레이는 조사 또는 회의 단계에서만 진행할 수 있습니다.");
+        }
+
+        private void StartTemporaryAutoPlaySession()
+        {
+            _autoPlaySession = true;
+            _seed = Mathf.Max(1, DefaultSeed);
+            _resultShownFor = null;
+            _endingShown = null;
+
+            try
+            {
+                // StartNewSession()은 자동 저장을 수행하므로 호출하지 않는다. 임시 세션은 사용자 저장 데이터를 건드리지 않는다.
+                Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = null });
+                Session.StartNewGame();
+                Session.CompletePrologue();
+                Session.OfferContract();
+                if (Session.PendingOffer == null)
+                    throw new InvalidOperationException("테스트 의뢰를 생성하지 못했습니다.");
+
+                var accepted = Session.AcceptContract();
+                if (!accepted.Success)
+                    throw new InvalidOperationException(PlaytestTexts.Failure(accepted.Failure));
+
+                Log($"임시 자동 플레이 시작(시드 {_seed}). 사용자 저장 슬롯은 사용하지 않습니다.");
+                GoBoard();
+                _autoPlayRoutine = StartCoroutine(TemporaryAutoPlayInvestigation());
+            }
+            catch (Exception ex)
+            {
+                _autoPlayRoutine = null;
+                _autoPlaySession = false;
+                Toast("임시 자동 플레이 시작 실패: " + ex.Message);
+            }
+        }
+
+        private bool HasUntalkedNpcInRoom(string roomId, HashSet<string> talkedNpcIds)
+        {
+            if (Session?.CurrentContract == null || roomId == null) return false;
+            return Session.Npcs.GetByContract(Session.CurrentContract.ContractId).Any(n =>
+                n.IsAlive && !talkedNpcIds.Contains(n.NpcId)
+                && Session.Occupancy.HasPosition(n.NpcId)
+                && Session.Occupancy.GetRoom(n.NpcId) == roomId);
+        }
+
+        private void CloseDialogueForAutoPlay()
+        {
+            _field?.CloseDialogue();
+            foreach (var go in _hiddenDuringDialogue)
+                if (go != null) go.SetActive(true);
+        }
+
+        private bool AutoPlayHasSupportingEvidence(string clueId)
+        {
+            if (Session?.CurrentContract == null || string.IsNullOrEmpty(clueId)) return false;
+            var material = PlaytestTexts.FindMaterial(Session, clueId);
+            if (material == null) return false;
+
+            return Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId).Any(otherId =>
+            {
+                if (otherId == clueId) return false;
+                var other = PlaytestTexts.FindMaterial(Session, otherId);
+                return other != null && !other.IsFalseOrFabricated
+                    && other.AboutMinute == material.AboutMinute
+                    && other.AboutRoomId == material.AboutRoomId;
+            });
+        }
+
+        private System.Collections.IEnumerator TemporaryAutoPlayInvestigation()
+        {
+            var visitedRooms = new HashSet<string>();
+            var talkedNpcIds = new HashSet<string>();
+            int completedBlocks = 0;
+
+            try
+            {
+                while (Session != null && !Session.IsGameOver
+                       && Session.State.CurrentPhase == GamePhase.Investigation
+                       && completedBlocks < AutoPlayMaxBlocks)
+                {
+                    while (!Session.State.IsTimeBlockEnded && !Session.IsGameOver)
+                    {
+                        // 우선 새로운 방을 조사하고, 조사한 방에는 다시 방문해 남은 인물과 대화한다.
+                        var targetRoom = Session.Rooms.AllRoomIds
+                            .Where(roomId =>
+                                (Session.State.RemainingTimeSlots >= GameSession.InvestigateCost && !visitedRooms.Contains(roomId))
+                                || HasUntalkedNpcInRoom(roomId, talkedNpcIds))
+                            .OrderBy(roomId => visitedRooms.Contains(roomId) ? 1 : 0)
+                            .ThenBy(roomId => roomId, StringComparer.Ordinal)
+                            .FirstOrDefault();
+
+                        if (targetRoom == null) break;
+
+                        if (Session.PlayerRoom != targetRoom)
+                        {
+                            var path = Session.Rooms.FindPath(Session.PlayerRoom, targetRoom);
+                            if (path == null)
+                            {
+                                visitedRooms.Add(targetRoom);
+                                continue;
+                            }
+
+                            foreach (var stepRoom in path)
+                            {
+                                if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
+                                    break;
+                                var move = Session.MovePlayer(stepRoom);
+                                if (move.Success) AfterStateChange(false);
+                                else break;
+                                yield return new WaitForSeconds(0.04f);
+                            }
+                            if (Session.State.CurrentPhase != GamePhase.Investigation || Session.IsGameOver)
+                                break;
+                            if (Session.PlayerRoom != targetRoom)
+                            {
+                                visitedRooms.Add(targetRoom);
+                                continue;
+                            }
+                        }
+
+                        if (!visitedRooms.Contains(targetRoom)
+                            && Session.State.RemainingTimeSlots >= GameSession.InvestigateCost)
+                        {
+                            var result = Session.InvestigateRoom();
+                            if (result.Success)
+                            {
+                                visitedRooms.Add(targetRoom);
+                                AfterStateChange(false);
+                            }
+                            else if (Session.State.IsTimeBlockEnded) break;
+                            else
+                            {
+                                Log("자동 조사 건너뜀: " + PlaytestTexts.Failure(result.Failure));
+                                visitedRooms.Add(targetRoom);
+                            }
+                            yield return new WaitForSeconds(0.04f);
+                        }
+
+                        // 같은 방에 있는 인물과는 의뢰 중 한 번씩만 대화한다.
+                        var presentNpcs = Session.Npcs.GetByContract(Session.CurrentContract.ContractId)
+                            .Where(n => n.IsAlive && !talkedNpcIds.Contains(n.NpcId)
+                                && Session.Occupancy.HasPosition(n.NpcId)
+                                && Session.Occupancy.GetRoom(n.NpcId) == targetRoom)
+                            .OrderBy(n => n.NpcId, StringComparer.Ordinal)
+                            .ToList();
+
+                        foreach (var npc in presentNpcs)
+                        {
+                            if (Session.State.RemainingTimeSlots < GameSession.TalkCost) break;
+                            var result = Session.TalkTo(npc.NpcId);
+                            talkedNpcIds.Add(npc.NpcId);
+                            if (result.Success) AfterStateChange(false);
+                            yield return new WaitForSeconds(0.04f);
+                            if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
+                                break;
+                        }
+
+                        if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
+                            break;
+                        if (Session.State.RemainingTimeSlots < GameSession.TalkCost
+                            && Session.State.RemainingTimeSlots < GameSession.InvestigateCost)
+                            break;
+                    }
+
+                    if (Session.State.CurrentPhase != GamePhase.Investigation || Session.IsGameOver)
+                        break;
+
+                    if (!Session.State.IsTimeBlockEnded)
+                    {
+                        var end = Session.EndInvestigationEarly();
+                        if (!end.Success) break;
+                        AfterStateChange(false);
+                    }
+
+                    completedBlocks++;
+                    int heldCount = Session.Clues.GetHeldByPlayerClueIds(Session.CurrentContract.ContractId).Count;
+                    if (heldCount >= 5 || completedBlocks >= AutoPlayMaxBlocks)
+                        break;
+
+                    var advance = Session.AdvanceToNextTimeBlock();
+                    if (!advance.Success) break;
+                    AfterStateChange(false);
+                    yield return new WaitForSeconds(0.08f);
+                }
+
+                if (Session != null && !Session.IsGameOver
+                    && Session.State.CurrentPhase == GamePhase.Investigation
+                    && Session.State.IsTimeBlockEnded)
+                {
+                    GoMeeting();
+                    int held = Session.Clues.GetHeldByPlayerClueIds(Session.CurrentContract.ContractId).Count;
+                    Toast($"임시 조사 완료: 보유 자료 {held}장. 카드 선택 화면에서 멈췄습니다. 손패를 고르고 회의를 시작하세요.");
+                }
+                else if (Session != null && Session.IsGameOver)
+                    Toast("임시 자동 플레이 중 게임 오버 경로에 도달했습니다.");
+                else
+                    Toast("임시 조사 자동 플레이가 종료되었습니다. F8로 다시 진행할 수 있습니다.");
+            }
+            finally
+            {
+                _autoPlayRoutine = null;
+            }
+        }
+
+        private System.Collections.IEnumerator TemporaryAutoPlayMeeting()
+        {
+            var session = Session;
+            int steps = 0;
+            bool participantRoundFinished = false;
+
+            try
+            {
+                CloseDialogueForAutoPlay();
+                while (Session == session && !session.IsGameOver
+                       && session.State.CurrentPhase == GamePhase.Meeting
+                       && steps++ < AutoPlayMaxMeetingSteps)
+                {
+                    var question = session.MeetingResolver?.PendingCarriedOverQuestions.FirstOrDefault()
+                        ?? session.MeetingResolver?.Questions.FirstOrDefault(q =>
+                            !q.IsClosed && q.State == CaseFileOmission.Meeting.CardQuestionState.Open);
+
+                    if (question != null)
+                    {
+                        var response = AutoPlayHasSupportingEvidence(question.ClueId)
+                            ? session.RespondToQuestion(question.QuestionId, true)
+                            : session.GiveUpQuestion(question.QuestionId);
+                        if (!response.Success)
+                        {
+                            response = session.GiveUpQuestion(question.QuestionId);
+                            if (!response.Success)
+                            {
+                                Toast("자동 회의가 의문 처리에서 멈췄습니다: " + PlaytestTexts.Failure(response.Failure));
+                                break;
+                            }
+                        }
+                        AfterStateChange(false);
+                        _meeting.RefreshAfterAutomatedAction();
+                        yield return new WaitForSeconds(0.04f);
+                        continue;
+                    }
+
+                    if (session.MeetingFlow == null || session.MeetingFlow.CurrentTurnId != session.PlayerId)
+                    {
+                        Toast("자동 회의가 플레이어 차례가 아닌 상태에서 멈췄습니다.");
+                        break;
+                    }
+
+                    if (session.MeetingFlow.PlayerHand.Count == 0)
+                    {
+                        // 플레이어 손패를 모두 낸 뒤 NPC·경찰의 반응 차례를 한 번 진행한다.
+                        if (!participantRoundFinished)
+                        {
+                            var turnResult = session.EndPlayerTurn();
+                            if (turnResult.Success)
+                            {
+                                participantRoundFinished = true;
+                                AfterStateChange(false);
+                                _meeting.RefreshAfterAutomatedAction();
+                                yield return new WaitForSeconds(0.08f);
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+
+                    string cardId = session.MeetingFlow.PlayerHand[0];
+                    var cardResult = session.PresentCard(cardId, CaseFileOmission.Evidence.CardManipulation.None,
+                        lying: false, hasSupportingEvidence: AutoPlayHasSupportingEvidence(cardId));
+                    if (!cardResult.Success)
+                    {
+                        Toast("자동 회의가 카드 제시에서 멈췄습니다: " + PlaytestTexts.Failure(cardResult.Failure));
+                        break;
+                    }
+
+                    _meeting.RecordAutomatedCard(cardId);
+                    AfterStateChange(false);
+                    yield return new WaitForSeconds(0.06f);
+                }
+
+                if (session != null && !session.IsGameOver && session.State.CurrentPhase == GamePhase.Meeting)
+                {
+                    var leave = session.LeaveMeeting();
+                    if (leave.Success)
+                    {
+                        AfterStateChange(false);
+                        Toast("임시 회의 자동 진행 완료. 다음 조사 시간대로 돌아왔습니다.");
+                    }
+                    else Toast("자동 회의를 마치지 못했습니다: " + PlaytestTexts.Failure(leave.Failure));
+                }
+                else if (session != null && session.IsGameOver)
+                    Toast("임시 자동 회의가 게임 오버 경로에서 끝났습니다.");
+                else
+                    Toast("임시 자동 회의가 종료되었습니다.");
+            }
+            finally
+            {
+                _autoPlayRoutine = null;
             }
         }
 
