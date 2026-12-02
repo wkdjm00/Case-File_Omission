@@ -179,9 +179,10 @@ namespace CaseFileOmission.Playtest
             var listener = cam.GetComponent<AudioListener>();
             if (listener != null) listener.enabled = false;
 
-            // 기존 GameBoard와 같은 부모·위치·회전·크기로 접이식 FBX를 교체한다.
+            // 기존 GameBoard를 접이식 FBX로 교체한다. 프리팹에서 빠졌다면 책상 위 기본 위치에 복구한다.
             EnsureFoldingBoardAssets();
-            ReplaceGameBoardModel(Find("GameBoard"));
+            var gameBoard = EnsureDeskGameBoard(room.transform);
+            ReplaceGameBoardModel(gameBoard);
 
             // 전화기: 씬 인스턴스를 프리팹 전화기 자리로.
             var prefabPhone = Find("Telephone");
@@ -223,6 +224,34 @@ namespace CaseFileOmission.Playtest
                 MakeRingIndicator(Top(Telephone) + Vector3.up * 0.3f, 0.22f);
             }
             return true;
+        }
+
+        /// <summary>메인 책상 프리팹에서 게임보드가 누락되었거나 비활성화된 경우 복구한다.</summary>
+        private Transform EnsureDeskGameBoard(Transform roomRoot)
+        {
+            if (roomRoot == null) return null;
+
+            var existing = roomRoot.Find("GameBoard");
+            if (existing != null)
+            {
+                if (!existing.gameObject.activeSelf) existing.gameObject.SetActive(true);
+                return existing;
+            }
+
+            if (FoldingGameBoardPrefab == null)
+            {
+                Debug.LogWarning("[P0] 책상 위 GameBoard가 없고 접이식 보드 프리팹도 찾지 못했습니다.");
+                return null;
+            }
+
+            var restored = Instantiate(FoldingGameBoardPrefab, roomRoot, false);
+            restored.name = "GameBoard";
+            // Room_MainMenu의 책상 상판에 놓이던 기존 GameBoard 좌표를 복원한다.
+            restored.transform.localPosition = new Vector3(10.3169f, 1.722f, -2.88f);
+            restored.transform.localRotation = Quaternion.Euler(0f, 5.49f, 0f);
+            restored.transform.localScale = new Vector3(1.147f, 1f, 1.001f);
+            Debug.Log("[P0] 책상 프리팹에서 빠진 GameBoard를 책상 위 기본 위치에 복구했습니다.");
+            return restored.transform;
         }
 
         private GameObject _foldingBoardRoot;
@@ -441,9 +470,9 @@ namespace CaseFileOmission.Playtest
                         break;
                     }
 
-                    Vector3 up = Typewriter.up.sqrMagnitude > 0.001f
-                        ? Typewriter.up.normalized
-                        : Vector3.up;
+                    // 타자기 FBX의 로컬 위쪽 축은 모델 축 변환 때문에 월드 수직과 다르다.
+                    // 종이와 카메라 구도는 화면의 실제 위쪽(월드 Y)을 기준으로 계산한다.
+                    Vector3 up = Vector3.up;
                     Vector3 toCamera = referencePosition - bounds.center;
                     if (toCamera.sqrMagnitude < 0.001f)
                         toCamera = -Typewriter.forward;
@@ -500,30 +529,24 @@ namespace CaseFileOmission.Playtest
                 return true;
             }
 
-            if (kind == DeskObjectKind.CaseBoard && _markerObjects.TryGetValue(kind, out var board) && CameraPose != null)
+            if (kind == DeskObjectKind.CaseBoard && CameraPose != null
+                && TryGetCaseBoardSurface(out var boardCenter, out _, out var boardUp, out var boardNormal,
+                    out var surfaceWidth, out var surfaceHeight, out _))
             {
-                var rs = board.GetComponentsInChildren<Renderer>();
-                if (rs.Length == 0) return false;
-                var b = rs[0].bounds;
-                foreach (var r in rs) b.Encapsulate(r.bounds);
-
-                var center = b.center;
-                var toCam = CameraPose.position - center;
-                toCam.y = 0;
-                var normal = Mathf.Abs(toCam.x) > Mathf.Abs(toCam.z)
-                    ? new Vector3(Mathf.Sign(toCam.x), 0, 0)
-                    : new Vector3(0, 0, Mathf.Sign(toCam.z));
-                fov = 30f;
-                float width = Mathf.Max(b.size.x, b.size.z) * 0.94f;
-                float height = b.size.y * 0.92f;
-                float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                // 실제 판의 가로·세로 비율과 화면 비율에 맞춰 거리를 계산한다.
+                // 나무 프레임까지 화면의 97%를 채우되 가장자리는 잘리지 않게 한다.
+                fov = 28f;
                 float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
-                const float screenFill = 0.92f;
-                float dist = Mathf.Max(
-                    height / (2f * half * screenFill),
-                    width / (2f * half * aspect * screenFill));
-                position = center + normal * dist + Vector3.up * 0.03f;
-                rotation = Quaternion.LookRotation(center - position, Vector3.up);
+                float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                float frameWidth = surfaceWidth / 0.86f;
+                float frameHeight = surfaceHeight / 0.84f;
+                const float screenFill = 0.97f;
+                float distance = Mathf.Max(
+                    frameHeight / (2f * halfFov * screenFill),
+                    frameWidth / (2f * halfFov * aspect * screenFill));
+
+                position = boardCenter + boardNormal * distance;
+                rotation = Quaternion.LookRotation(boardCenter - position, boardUp);
                 return true;
             }
 
@@ -725,6 +748,10 @@ namespace CaseFileOmission.Playtest
                 foreach (var renderer in marker.GetComponentsInChildren<Renderer>(true))
                 {
                     if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                    // 전화기는 본체와 수화기만 선택한다. 전화선과 통화 표시 오브젝트는 선택 범위에서 제외한다.
+                    if (marker.Kind == DeskObjectKind.Telephone
+                        && !IsTelephoneBodyOrHandsetRenderer(marker.transform, renderer.transform))
+                        continue;
                     if (!hasBounds)
                     {
                         bounds = renderer.bounds;
@@ -745,6 +772,20 @@ namespace CaseFileOmission.Playtest
             }
 
             return found;
+        }
+
+        private static bool IsTelephoneBodyOrHandsetRenderer(Transform telephoneRoot, Transform candidate)
+        {
+            for (var current = candidate; current != null && current != telephoneRoot; current = current.parent)
+            {
+                string part = current.name;
+                if (part.IndexOf("Cord", StringComparison.OrdinalIgnoreCase) >= 0
+                    || part.Equals("PhoneCall", StringComparison.OrdinalIgnoreCase)
+                    || part.IndexOf("CallerText", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return false;
+            }
+
+            return candidate == telephoneRoot || candidate.IsChildOf(telephoneRoot);
         }
 
         private static void AddMarker(GameObject go, DeskObjectKind kind)

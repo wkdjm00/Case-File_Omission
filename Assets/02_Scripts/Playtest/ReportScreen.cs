@@ -27,9 +27,10 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<int, string> _feedback = new Dictionary<int, string>();
         private int _frontFolder;
 
-        // 사건보드를 확대해 둔 상태에서 여는 보고서 탭. 별도 전체 화면이 아니라 아래쪽 서류 띠만 겹친다.
+        // 사건보드 위에 실제 의뢰 보고서를 그대로 겹쳐 띄운다. 단서 사진을 위로 드래그하면 아래 보드 면에 놓인다.
         private RectTransform _boardTabRoot;
         private RectTransform _boardTabDragGhost;
+        private Vector2 _clueImageDragStart;
         private bool _boardMode;
 
         public ReportScreen(PlaytestGame g) => _g = g;
@@ -226,6 +227,7 @@ namespace CaseFileOmission.Playtest
                 || S == null || !S.Clues.Exists(_selectedClue))
                 return;
 
+            _clueImageDragStart = e.position;
             if (_boardTabDragGhost != null)
                 UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
 
@@ -279,8 +281,11 @@ namespace CaseFileOmission.Playtest
                 || _g.CaseBoard == null || !_g.CaseBoard.IsOpen)
                 return;
 
-            // 화면 아래 보고서 종이에 놓으면 아무 일도 하지 않는다.
-            if (e.position.y < Screen.height * 0.34f)
+            // 아래·옆으로 옮기는 동작은 보고서 안에서 읽는 동작이다.
+            // 충분히 위쪽으로 끌어 올려 보드 영역에 놓았을 때만 사건보드에 추가한다.
+            float upwardDistance = e.position.y - _clueImageDragStart.y;
+            if (upwardDistance < Mathf.Max(36f, Screen.height * 0.045f)
+                || e.position.y < Screen.height * 0.52f)
                 return;
 
             if (_g.CaseBoard.TryAddFromReport(_selectedClue, e.position))
@@ -304,41 +309,30 @@ namespace CaseFileOmission.Playtest
             if (_tab == ClueFormat.Recording) _tab = ClueFormat.Document;
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:의뢰 보고서"));
-            if (_boardMode)
-            {
-                // 기존 보고서의 단서 목록과 상세 사진만 하단에 펼친다. 위쪽 실제 사건보드 모델은 계속 보인다.
-                _boardTabRoot = root;
-            }
-            else
-            {
-                root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.75f);
-                Sheet(Mock(root, "Cover", 60, 14, 1340, 768), art.ReportCover, CoverUv, Ui.PanelColor);
+            _boardTabRoot = _boardMode ? root : null;
 
-                var close = Ui.Button(root, "✕", () => { _g.CloseWindow(); _g.RefreshHud(); }, true, 40, new Color(0.12f, 0.10f, 0.08f, 0.95f), 24);
-                var crt = (RectTransform)close.transform;
-                Ui.Anchor(crt, 1290 / MockW, 1 - 70 / MockH, 1330 / MockW, 1 - 30 / MockH);
-            }
+            // 책상에서 여는 것과 똑같은 실제 의뢰 보고서가 사건보드 위에 겹친다.
+            // 보드 전용 축약 UI를 따로 만들지 않고 기존 커버·작성지·단서 목록·사진을 그대로 사용한다.
+            root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, _boardMode ? 0.88f : 0.75f);
+            Sheet(Mock(root, "Cover", 60, 14, 1340, 768), art.ReportCover, CoverUv, Ui.PanelColor);
+
+            var close = Ui.Button(root, "✕", () =>
+            {
+                if (_boardMode) CloseBoardTab();
+                else { _g.CloseWindow(); _g.RefreshHud(); }
+            }, true, 40, new Color(0.12f, 0.10f, 0.08f, 0.95f), 24);
+            var crt = (RectTransform)close.transform;
+            Ui.Anchor(crt, 1290 / MockW, 1 - 70 / MockH, 1330 / MockW, 1 - 30 / MockH);
 
             if (report == null || s.CurrentContract == null)
             {
-                var none = Ui.Label(root, "진행 중인 의뢰가 없습니다.", 26, _boardMode ? Ink : Chalk, TextAnchor.MiddleCenter);
+                var none = Ui.Label(root, "진행 중인 의뢰가 없습니다.", 26, Chalk, TextAnchor.MiddleCenter);
                 Ui.Stretch(none.rectTransform);
                 return;
             }
 
             s.RefreshReportUnlocks();
             var clues = s.Clues.GetAllClueIds(s.CurrentContract.ContractId);
-
-            if (_boardMode)
-            {
-                // 기존 ReportListPaper / ReportItem / ReportDetail / ReportPhoto 자산과
-                // BuildTabs·BuildClueTab·BuildClueDetail을 그대로 재사용한다.
-                var listPaper = Sheet(Mock(root, "ClueList", 35, 530, 520, 754), art.ReportListPaper, ListUv, TabPaper);
-                BuildTabs(root);
-                BuildClueTab(listPaper, s, clues);
-                BuildClueDetail(root, s);
-                return;
-            }
 
             BuildWriting(root, s, report, clues);
             var normalListPaper = Sheet(Mock(root, "ClueList", 723, 112, 1157, 392), art.ReportListPaper, ListUv, TabPaper);
@@ -466,10 +460,10 @@ namespace CaseFileOmission.Playtest
         {
             // 기록·증언·물증은 항상 단서 목록 종이의 위쪽에 둔다.
             var kinds = new[] { ClueFormat.Document, ClueFormat.Testimony, ClueFormat.PhysicalObject };
-            float x0 = _boardMode ? 42f : 727f;
-            float width = _boardMode ? 132f : 138f;
-            float gap = _boardMode ? 10f : 5f;
-            float top = _boardMode ? 486f : 64f;
+            const float x0 = 727f;
+            const float width = 138f;
+            const float gap = 5f;
+            const float top = 64f;
             for (int i = 0; i < kinds.Length; i++)
                 TabButton(root, FormatName(kinds[i]), kinds[i],
                     x0 + i * (width + gap), x0 + i * (width + gap) + width, top, top + 44f);
@@ -526,8 +520,7 @@ namespace CaseFileOmission.Playtest
             rule.offsetMax = new Vector2(0, 2);
             var area = Ui.Anchor(Ui.Rect(listPaper, "Scroll"), 0.04f, 0.05f, 0.96f, 0.82f);
             var content = Ui.Scroll(area, new Color(0, 0, 0, 0));
-            if (!_boardMode)
-                ScrollBar((RectTransform)listPaper.parent, area, 1178, 160, 1190, 340);
+            ScrollBar((RectTransform)listPaper.parent, area, 1178, 160, 1190, 340);
             return content;
         }
 
@@ -627,56 +620,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 아래: 펼친 노트(오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래 = 출처·상태)와 그 위에 겹친 단서 사진.</summary>
         private void BuildClueDetail(RectTransform root, GameSession s)
         {
-            if (_boardMode)
-            {
-                // 사건보드 위에 얹는 영역은 기존 보고서의 사진·노트 자산을 사용한다.
-                var notebook = Sheet(Mock(root, "ClueDetail", 535, 530, 1340, 754), Art.ReportDetail, DetailUv, TabPaper);
-                var photo = Sheet(Mock(root, "CluePhoto", 550, 542, 800, 742), Art.ReportPhoto, PhotoUv, TabPaper);
-                photo.localRotation = Quaternion.Euler(0, 0, 1.5f);
-
-                var heading = Ui.Label(notebook, "선택한 단서", 20, InkDim, TextAnchor.MiddleLeft);
-                Ui.Anchor(heading.rectTransform, 0.35f, 0.82f, 0.96f, 0.97f);
-                var detail = Ui.Scroll(Ui.Anchor(Ui.Rect(notebook, "Detail"),
-                    0.35f, 0.06f, 0.96f, 0.80f), new Color(0, 0, 0, 0));
-
-                if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
-                {
-                    Ui.Line(detail, "왼쪽 보고서 목록에서 단서를 고르면 사진과 전체 내용이 여기에 펼쳐집니다.", 17, InkDim);
-                    return;
-                }
-
-                var m = PlaytestTexts.FindMaterial(s, _selectedClue);
-                var texture = Art.ClueImageFor(
-                    m?.Title ?? PlaytestTexts.MaterialTitle(s, _selectedClue),
-                    s.Clues.GetDefinition(_selectedClue).Format);
-                if (texture != null)
-                {
-                    var holder = Ui.Anchor(Ui.Rect(photo, "Hole"), 0.07f, 0.18f, 0.93f, 0.94f);
-                    var pic = Ui.Stretch(Ui.Rect(holder, "Image"));
-                    var raw = pic.gameObject.AddComponent<RawImage>();
-                    raw.texture = texture;
-                    raw.raycastTarget = true;
-                    var fit = pic.gameObject.AddComponent<AspectRatioFitter>();
-                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                    fit.aspectRatio = (float)texture.width / Mathf.Max(1, texture.height);
-                }
-
-                var caption = Ui.Label(photo, PlaytestTexts.MaterialTitle(s, _selectedClue), 15, Ink, TextAnchor.MiddleCenter);
-                Ui.Anchor(caption.rectTransform, 0.05f, 0.015f, 0.95f, 0.19f);
-                caption.enableAutoSizing = true;
-                caption.fontSizeMin = 10;
-                caption.fontSizeMax = 15;
-                caption.overflowMode = TextOverflowModes.Ellipsis;
-
-                var drag = photo.gameObject.AddComponent<ReportClueImageDrag>();
-                drag.Owner = this;
-
-                Ui.Line(detail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
-                Ui.Line(detail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
-                Ui.Line(detail, "사진을 위쪽 사건보드로 드래그하면 해당 위치에 붙습니다.", 14, InkDim);
-                return;
-            }
-
+            // 의뢰 보고서의 원래 단서 사진·상세 노트를 사용한다. 사건보드 모드에서도 이 배치는 바꾸지 않는다.
             // 일반 보고서 화면에서도 기존 사진을 더 크게 보여 주고, 오른쪽 노트에 상세 설명을 펼친다.
             var normalNotebook = Sheet(Mock(root, "ClueDetail", 880, 437, 1340, 742), Art.ReportDetail, DetailUv, TabPaper);
             var normalHeading = Ui.Label(normalNotebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
@@ -686,6 +630,11 @@ namespace CaseFileOmission.Playtest
 
             var normalPhoto = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
             normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
+            if (_boardMode)
+            {
+                var drag = normalPhoto.gameObject.AddComponent<ReportClueImageDrag>();
+                drag.Owner = this;
+            }
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
             {
@@ -718,6 +667,8 @@ namespace CaseFileOmission.Playtest
 
             Ui.Line(normalDetail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
             Ui.Line(normalDetail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
+            if (_boardMode)
+                Ui.Line(normalDetail, "단서 사진을 위쪽 사건보드로 끌어 올리면 보드에 붙습니다.", 14, InkDim);
             if (record.WorldState != ClueWorldState.HeldByPlayer)
                 Ui.Line(normalDetail, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
             if (record.ConfirmedByPoliceIds.Count > 0)

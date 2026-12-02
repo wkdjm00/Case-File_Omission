@@ -102,6 +102,8 @@ namespace CaseFileOmission.Playtest
         public GameObject[] NpcBodyPrefabs = new GameObject[5];
         [Tooltip("사망한 NPC(시신) 모델. 누운 자세로 만든 모델이라 따로 눕히지 않는다. 비우면 NPC_Body_03을 눕혀 대신한다.")]
         public GameObject VictimPrefab;
+        [Tooltip("방 프리팹에 있는 촛대 위에 빠진 촛불을 채울 프리팹(SM_candle_13).")]
+        public GameObject CandleOnStandPrefab;
         public List<PropPlacement> Props = new List<PropPlacement>();
 
         /// <summary>얼굴 오브젝트 스프라이트 시트(가로로 프레임이 늘어선 한 장). 얼굴 이름은 PlaytestTexts.FaceObject/PoliceFaceObject와 같다.</summary>
@@ -340,6 +342,7 @@ namespace CaseFileOmission.Playtest
             inst.name = "RoomPrefab_" + entry.Prefab.name;
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
+            PlaceCandlesOnStands(inst.transform);
             _roomPrefabInstances[room.RoomId] = inst.transform;
 
             Transform floor = null;
@@ -360,6 +363,46 @@ namespace CaseFileOmission.Playtest
             ClearDoorwayObstructions(inst.transform, room, colliders);
 
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
+        }
+
+        /// <summary>
+        /// 방 프리팹 안의 촛대 중 촛불이 없는 것에만 SM_candle_13을 올린다.
+        /// 현관 홀처럼 촛불이 가까이 배치된 촛대는 중복 생성하지 않는다.
+        /// </summary>
+        private void PlaceCandlesOnStands(Transform roomPrefab)
+        {
+            if (roomPrefab == null) return;
+#if UNITY_EDITOR
+            if (CandleOnStandPrefab == null)
+                CandleOnStandPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/00_Art/09_export/Candles_Pack/Prefabs/SM_candle_13.prefab");
+#endif
+            if (CandleOnStandPrefab == null) return;
+
+            var all = roomPrefab.GetComponentsInChildren<Transform>(true);
+            var stands = all.Where(t => t != null
+                && t.name.StartsWith("Candlestick", StringComparison.OrdinalIgnoreCase)).ToList();
+            var existingCandles = all.Where(t => t != null
+                && (t.name.StartsWith("SM_candle", StringComparison.OrdinalIgnoreCase)
+                    || t.name.StartsWith("Candle_", StringComparison.OrdinalIgnoreCase))).ToList();
+
+            foreach (var stand in stands)
+            {
+                // 기존 촛불은 촛대의 자식이 아닐 수도 있으므로 월드 거리도 확인한다.
+                float duplicateRadius = Mathf.Max(0.12f, stand.lossyScale.magnitude * 0.08f);
+                bool alreadyHasCandle = existingCandles.Any(c =>
+                    (c.position - stand.position).sqrMagnitude <= duplicateRadius * duplicateRadius);
+                if (alreadyHasCandle) continue;
+
+                var candle = Instantiate(CandleOnStandPrefab, stand, false);
+                candle.name = "SM_candle_13_OnCandlestick";
+                // Room_Hall의 기존 쌍(촛대 scale 0.6, 촛불 scale 0.26/0.331)과 같은 비율.
+                candle.transform.localPosition = new Vector3(0f, 0.0367f, 0.0317f);
+                candle.transform.localRotation = Quaternion.identity;
+                candle.transform.localScale = new Vector3(0.4336f, 0.5511f, 0.4336f);
+                foreach (var collider in candle.GetComponentsInChildren<Collider>(true))
+                    collider.enabled = false;
+            }
         }
 
         private static void ClearDoorwayObstructions(Transform roomPrefab, RoomRect room, Transform colliders)

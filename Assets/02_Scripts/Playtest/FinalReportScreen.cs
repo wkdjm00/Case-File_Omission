@@ -116,9 +116,9 @@ namespace CaseFileOmission.Playtest
                 bounds = new Bounds(typewriter.position, new Vector3(0.8f, 0.35f, 0.5f));
             }
 
-            Vector3 up = typewriter.up.sqrMagnitude > 0.001f
-                ? typewriter.up.normalized
-                : Vector3.up;
+            // 타자기 FBX는 Blender 축 변환으로 로컬 up이 기울어져 있다.
+            // 종이는 화면의 실제 수직 방향으로 세워야 거꾸로 돌지 않는다.
+            Vector3 up = Vector3.up;
             Vector3 towardCamera = Vector3.ProjectOnPlane(
                 _g.MainCamera.transform.position - bounds.center, up);
             if (towardCamera.sqrMagnitude < 0.001f)
@@ -157,11 +157,10 @@ namespace CaseFileOmission.Playtest
             float unitsPerPixel = paperWidth / paperPixelWidth;
             float paperHeight = paperPixelHeight * unitsPerPixel;
 
-            // 종이의 아래쪽 가장자리를 타자기 상단·뒤쪽 급지부에 맞춘다.
-            // 종이 면은 확대 카메라 쪽을 향하고, 세로축은 타자기의 위쪽 축과 일치한다.
+            // 종이의 아래쪽 가장자리를 옛날 타자기의 위쪽 롤러에 걸친다.
+            // 롤러는 타자기 뒤쪽에 있으므로 카메라에서 먼 쪽 가장자리를 사용한다.
             float centerRight = (minRight + maxRight) * 0.5f;
-            // 종이 면이 기계 본체 뒤에 묻히지 않도록 카메라 쪽 가장자리보다 조금 앞으로 놓는다.
-            float platenDepth = maxDepth + 0.025f;
+            float platenDepth = minDepth - 0.012f;
             Vector3 paperBottom = right * centerRight
                 + up * (maxUp + 0.006f)
                 + normal * platenDepth;

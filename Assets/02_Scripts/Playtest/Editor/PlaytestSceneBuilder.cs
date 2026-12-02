@@ -86,6 +86,7 @@ namespace CaseFileOmission.Playtest.Editor
             board.CriminalPrefab = Load(Pieces + "Criminal_Body.prefab");
             board.NpcBodyPrefabs = Enumerable.Range(0, 5).Select(i => Load($"{Pieces}NPC_Body_0{i}.prefab")).ToArray();
             board.VictimPrefab = Load(Pieces + "Victim.prefab");
+            board.CandleOnStandPrefab = Load(Candles + "SM_candle_13.prefab");
             board.Props = BuildProps();
             board.FaceSheets = LoadFaceSheets();
             board.ClueObjectImages = LoadClueImages();
@@ -158,8 +159,14 @@ namespace CaseFileOmission.Playtest.Editor
                 var existing = contents.transform.Find("GameBoard");
                 if (existing == null)
                 {
-                    Debug.LogWarning("[P0] Room_MainMenu 프리팹에서 GameBoard를 찾지 못했습니다.");
-                    return false;
+                    // GameBoard가 프리팹에서 삭제된 경우 원래 책상 상판 위치를 가진 기준 오브젝트를 만든다.
+                    var placeholder = new GameObject("GameBoard");
+                    existing = placeholder.transform;
+                    existing.SetParent(contents.transform, false);
+                    existing.localPosition = new Vector3(10.3169f, 1.722f, -2.88f);
+                    existing.localRotation = Quaternion.Euler(0f, 5.49f, 0f);
+                    existing.localScale = new Vector3(1.147f, 1f, 1.001f);
+                    Debug.LogWarning("[P0] Room_MainMenu의 GameBoard가 없어 책상 상판 위치에 복구합니다.");
                 }
 
                 Transform parent = existing.parent;
@@ -418,6 +425,7 @@ namespace CaseFileOmission.Playtest.Editor
                 Undo.RecordObject(game.Board, "얼굴 오브젝트·단서·방 프리팹 연결");
                 game.Board.FaceSheets = LoadFaceSheets();
                 game.Board.ClueObjectImages = LoadClueImages();
+                game.Board.CandleOnStandPrefab = Load(Candles + "SM_candle_13.prefab");
                 game.Board.RoomPrefabs = LoadRoomPrefabs();
                 EditorUtility.SetDirty(game.Board);
             }
