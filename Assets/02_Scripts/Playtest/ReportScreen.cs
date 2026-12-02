@@ -844,7 +844,6 @@ namespace CaseFileOmission.Playtest
             _g.AfterStateChange();
         }
     }
-    }
 
     /// <summary>목록 행은 클릭만 처리하고, 선택된 큰 단서 사진에서 드래그를 시작할 때만 사건보드로 옮긴다.</summary>
     public sealed class ReportClueImageDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
