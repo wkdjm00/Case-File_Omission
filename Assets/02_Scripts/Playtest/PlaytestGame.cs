@@ -368,7 +368,12 @@ namespace CaseFileOmission.Playtest
             {
                 _resultShownFor = Session.LastContract.ContractId;
                 Current = View.Desk;
-                MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
+                // 현장 플레이 동안 키운 책상 프리팹을 결과 화면을 보여 주기 전에 반드시 원래 크기·위치로 복구한다.
+                // 복구하지 않으면 Desk.CameraPose와 전화기 포커스가 확대된 책상 좌표에 남는다.
+                LeaveGiantBoard();
+                Desk?.SetCaseBoardFocusOcclusion(false);
+                if (Desk != null && Desk.CameraPose != null)
+                    MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
                 ShowResult();
                 RefreshHud();
                 return;
@@ -804,6 +809,20 @@ namespace CaseFileOmission.Playtest
         private void StartPhoneCall()
         {
             var s = Session;
+
+            // 의뢰 종료 후 책상으로 돌아온 경우에도 책상 확대 상태가 남지 않게 하고,
+            // 전화기 카메라 구도를 현재 프리팹 위치 기준으로 다시 계산한다.
+            if (Current == View.Desk)
+            {
+                LeaveGiantBoard();
+                Desk?.SetCaseBoardFocusOcclusion(false);
+                if (Desk != null
+                    && Desk.TryGetFocus(DeskObjectKind.Telephone, out var phonePos, out var phoneRot, out var phoneFov))
+                {
+                    _phone.SetFocus(phonePos, phoneRot, phoneFov);
+                }
+            }
+
             CloseWindow();
             Ui.Clear(_hudLayer);
             var steps = new List<CallStep>();
