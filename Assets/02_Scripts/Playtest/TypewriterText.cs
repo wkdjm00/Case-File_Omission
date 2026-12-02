@@ -49,9 +49,10 @@ namespace CaseFileOmission.Playtest
             _return ??= MakeReturn();
 
             // 문자열과 글꼴 색상은 한 번만 지정한다. 이후에는 표시 문자 수만 늘린다.
+            FullText = FullText ?? "";
             Target.richText = false;
             Target.color = new Color(0.055f, 0.032f, 0.018f, 1f);
-            Target.text = FullText ?? "";
+            Target.text = FullText;
             Target.maxVisibleCharacters = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
             CreateCaret();
             Target.ForceMeshUpdate();
