@@ -267,7 +267,9 @@ namespace CaseFileOmission.Playtest
                 _camYaw = fwd.sqrMagnitude < 0.01f ? 0f : Quaternion.LookRotation(fwd).eulerAngles.y;
                 CameraPose(me, out _boardCamPos, out _boardCamRot);
             }
-            MainCamera.transform.SetPositionAndRotation(_boardCamPos, _boardCamRot);
+            // 펼치기 코루틴 중에는 현재 보드 위 카메라를 유지한다.
+            if (!_unfoldTransition)
+                MainCamera.transform.SetPositionAndRotation(_boardCamPos, _boardCamRot);
             Board.HighlightRooms(Session);
             Board.ShowExchanges(Session);
             RefreshHud();
@@ -660,6 +662,8 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 책상 상호작용 ─────────────────────────
 
         private bool _deskFocused, _cameraMoving;
+        // 보드 펼치기 연출 중에는 책상 복귀 카메라와 현장 카메라가 끼어들지 않는다.
+        private bool _unfoldTransition;
 
         /// <summary>
         /// 책상 물건을 누르면 그 물건을 보는 구도(Blender 확인용 카메라·사건보드 정면)로 카메라가 돌아간 뒤 창을 연다.
@@ -720,6 +724,7 @@ namespace CaseFileOmission.Playtest
         private System.Collections.IEnumerator UnfoldBoard()
         {
             if (Desk == null || !Desk.TryGetBoardTop(out var top)) { GoBoard(); yield break; }
+            _unfoldTransition = true;
             var cam = MainCamera.transform;
             var toCam = cam.position - top;
             toCam.y = 0f;
@@ -755,10 +760,18 @@ namespace CaseFileOmission.Playtest
             Vector3 cameraAboveBoard = cam.position;
             Quaternion aboveRotation = cam.rotation;
             GoBoard(); // 맵을 만들고, 보드를 확대해 맵이 놓일 기준면을 맞춘다
-            if (Current != View.Board) yield break;
+            if (Current != View.Board)
+            {
+                _unfoldTransition = false;
+                yield break;
+            }
 
+            // 맵과 말을 준비하되, 플레이어 시점은 맵이 다 솟은 뒤에만 적용한다.
             Vector3 fieldPos = cam.position;
             Quaternion fieldRot = cam.rotation;
+            var transitionPlayer = Board.PlayerPiece(Session);
+            if (transitionPlayer != null)
+                CameraPose(transitionPlayer, out fieldPos, out fieldRot);
             Desk.RefreshBoardTop();
             Desk.TryGetBoardTop(out var giantBoardTop);
             float k = Desk.transform.localScale.x;
@@ -791,6 +804,7 @@ namespace CaseFileOmission.Playtest
             }
             cam.SetPositionAndRotation(fieldPos, fieldRot);
             _cameraMoving = false;
+            _unfoldTransition = false;
         }
 
         private System.Collections.IEnumerator MoveCameraTo(Vector3 pos, Quaternion rot, float fov, Action then)
@@ -817,7 +831,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>책상 화면에서 창이 모두 닫히면 기본 구도로 돌아간다.</summary>
         private void UpdateDeskFocusReturn()
         {
-            if (!_deskFocused || _cameraMoving) return;
+            if (!_deskFocused || _cameraMoving || _unfoldTransition) return;
             if (Current != View.Desk) { _deskFocused = false; return; }
             // 실제 모델 위 사건보드·타자기 종이는 WindowLayer 바깥에 있으므로 별도로 포커스를 유지한다.
             if ((_caseBoard != null && _caseBoard.IsOpen) || (_finalReport != null && _finalReport.IsOpen)) return;
