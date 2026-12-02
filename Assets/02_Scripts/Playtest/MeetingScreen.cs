@@ -41,6 +41,47 @@ namespace CaseFileOmission.Playtest
             ShowNextOpenQuestionDialogue();
         }
 
+        /// <summary>자동 플레이 전용: 회의 준비 화면에서 멈추지 않고 기존 규칙에 맞춰 보유 자료 중 앞에서부터 손패 한도를 선택한다.</summary>
+        public bool StartAutomatedMeeting(out int selectedCount, out int availableCount, out string failureReason)
+        {
+            selectedCount = 0;
+            availableCount = 0;
+            failureReason = null;
+            if (S?.CurrentContract == null)
+            {
+                failureReason = "진행 중인 의뢰가 없습니다.";
+                return false;
+            }
+            if (S.State.CurrentPhase != GamePhase.Investigation || !S.State.IsTimeBlockEnded)
+            {
+                failureReason = "조사 시간대가 종료된 상태가 아니어서 회의를 시작할 수 없습니다.";
+                return false;
+            }
+
+            var held = S.Clues.GetHeldByPlayerClueIds(S.CurrentContract.ContractId);
+            availableCount = held.Count;
+            int required = Mathf.Min(CardPresentationLimits.PlayerNormalTurnLimit, held.Count);
+            var hand = held.Take(required).ToList();
+            var result = S.StartMeeting(hand);
+            if (!result.Success)
+            {
+                failureReason = PlaytestTexts.Failure(result.Failure);
+                _message = failureReason;
+                Rebuild();
+                return false;
+            }
+
+            selectedCount = hand.Count;
+            _chosen.Clear();
+            foreach (var id in hand) _chosen.Add(id);
+            _accused = S.Report?.GetSection(Reports.ReportSection.Perpetrator).ClaimedNpcId;
+            _message = string.Empty;
+            _g.Log($"자동 회의 시작 — 손패 {S.MeetingFlow.PlayerHand.Count}장, 보유 자료 {availableCount}장");
+            _g.SaveCheckpoint();
+            Rebuild();
+            return true;
+        }
+
         private void Rebuild()
         {
             Ui.Clear(_g.WindowLayer);
