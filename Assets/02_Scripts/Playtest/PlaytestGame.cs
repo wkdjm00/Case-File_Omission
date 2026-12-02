@@ -48,6 +48,7 @@ namespace CaseFileOmission.Playtest
         public GameSession Session { get; private set; }
         public View Current { get; private set; } = View.Title;
         public RectTransform WindowLayer { get; private set; }
+        public CaseBoardScreen CaseBoard => _caseBoard;
 
         private RectTransform _hudLayer, _modalLayer, _toastLayer, _debugLayer, _worldLayer, _dialogueLayer;
         private FieldHud _field;
@@ -229,6 +230,9 @@ namespace CaseFileOmission.Playtest
 
         public void GoDesk()
         {
+            _caseBoard?.CloseVisuals();
+            Desk?.SetCaseBoardFocusOcclusion(false);
+            _deskFocused = false;
             CloseWindow();
             _field.CloseDialogue();
             _field.HideWorldUi();
@@ -279,6 +283,7 @@ namespace CaseFileOmission.Playtest
         public void CloseWindow()
         {
             _finalReport?.DestroyVisual();
+            _report?.DestroyBoardTabVisual();
             Ui.Clear(WindowLayer);
             if (Stage != null) Stage.Hide();
         }
@@ -292,7 +297,11 @@ namespace CaseFileOmission.Playtest
         private void ClearLayers()
         {
             _meetingResultOpen = false;
+            _caseBoard?.CloseVisuals();
+            Desk?.SetCaseBoardFocusOcclusion(false);
+            _deskFocused = false;
             _finalReport?.DestroyVisual();
+            _report?.DestroyBoardTabVisual();
             Ui.Clear(_hudLayer);
             Ui.Clear(WindowLayer);
             Ui.Clear(_modalLayer);
@@ -520,7 +529,23 @@ namespace CaseFileOmission.Playtest
         private void FocusDesk(DeskObjectKind kind, Action open)
         {
             if (_cameraMoving) return;
-            if (Current != View.Desk || Desk == null || !Desk.TryGetFocus(kind, out var pos, out var rot, out var fov)) { open(); return; }
+            if (kind == DeskObjectKind.CaseBoard && _caseBoard != null && _caseBoard.IsOpen)
+            {
+                open();
+                return;
+            }
+            if (Current != View.Desk || Desk == null) { open(); return; }
+
+            if (kind == DeskObjectKind.CaseBoard)
+                Desk.SetCaseBoardFocusOcclusion(true);
+
+            if (!Desk.TryGetFocus(kind, out var pos, out var rot, out var fov))
+            {
+                if (kind == DeskObjectKind.CaseBoard) Desk.SetCaseBoardFocusOcclusion(false);
+                open();
+                return;
+            }
+
             _deskFocused = true;
             StartCoroutine(MoveCameraTo(pos, rot, fov, open));
         }
@@ -616,6 +641,8 @@ namespace CaseFileOmission.Playtest
         {
             if (!_deskFocused || _cameraMoving) return;
             if (Current != View.Desk) { _deskFocused = false; return; }
+            // 실제 모델 위 사건보드·타자기 종이는 WindowLayer 바깥에 있으므로 별도로 포커스를 유지한다.
+            if ((_caseBoard != null && _caseBoard.IsOpen) || (_finalReport != null && _finalReport.IsOpen)) return;
             if (WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _phone.InCall) return;
             _deskFocused = false;
             StartCoroutine(MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null));
@@ -629,13 +656,14 @@ namespace CaseFileOmission.Playtest
                 case DeskObjectKind.Telephone: StartPhoneCall(); break;
                 case DeskObjectKind.Computer: FocusDesk(kind, () => OpenWindow(_computer.Open)); break;
                 case DeskObjectKind.Report:
-                    // 보고서 뭉치 → 보고서 목록(UI 시안 1). 진행 중 의뢰의 서류철을 누르면 보고서가 열린다.
-                    if (Session.CurrentContract == null && Session.LastContract == null) Toast("보고서가 없습니다.");
+                    // 사건보드를 확대해 둔 동안에는 보고서를 아래쪽 탭으로 펼쳐 단서를 위로 끌어 올린다.
+                    if (_caseBoard != null && _caseBoard.IsOpen) _report.OpenBoardTab();
+                    else if (Session.CurrentContract == null && Session.LastContract == null) Toast("보고서가 없습니다.");
                     else OpenWindow(_report.OpenList);
                     break;
                 case DeskObjectKind.CaseBoard:
                     if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
-                    else FocusDesk(kind, () => OpenWindow(_caseBoard.Open));
+                    else if (_caseBoard == null || !_caseBoard.IsOpen) FocusDesk(kind, () => _caseBoard.Open());
                     break;
                 case DeskObjectKind.Typewriter: FocusDesk(kind, () => OpenWindow(_finalReport.Open)); break;
                 case DeskObjectKind.ToScene:
@@ -1331,15 +1359,34 @@ namespace CaseFileOmission.Playtest
                 if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
                 if (kb.f5Key.wasPressedThisFrame) SaveGame();
                 if (kb.f9Key.wasPressedThisFrame && !_autoPlaySession && AnySave) LoadGame();
-                // 최종 보고서 종이는 확대된 타자기 앞에서 Escape로 접는다.
+
+                if (_caseBoard != null && _caseBoard.IsOpen && kb.tabKey.wasPressedThisFrame)
+                {
+                    if (_report.IsBoardTabOpen) _report.CloseBoardTab();
+                    else _report.OpenBoardTab();
+                    return;
+                }
+
                 if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving)
                 {
+                    if (_report != null && _report.IsBoardTabOpen)
+                    {
+                        _report.CloseBoardTab();
+                        return;
+                    }
                     if (_finalReport != null && _finalReport.IsOpen)
                     {
                         _finalReport.Close();
                         return;
                     }
-
+                    if (_caseBoard != null && _caseBoard.IsOpen)
+                    {
+                        _caseBoard.CloseVisuals();
+                        Desk.SetCaseBoardFocusOcclusion(false);
+                        _deskFocused = false;
+                        StartCoroutine(MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null));
+                        return;
+                    }
                     if (!_deskFocused && WindowLayer.childCount == 0 && _modalLayer.childCount == 0)
                     {
                         ShowTitle();
@@ -1353,7 +1400,8 @@ namespace CaseFileOmission.Playtest
             Desk.SetLabelsVisible(!_phone.InCall && !_deskFocused);
             UpdateDeskFocusReturn();
 
-            bool blocked = _phone.InCall || _cameraMoving || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen;
+            bool blocked = _phone.InCall || _cameraMoving || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen
+                || (_caseBoard != null && _caseBoard.IsOpen);
             // 마우스 시점(사용자 지정): 현장에서 창·대화·조사 메뉴가 없으면 커서를 잠그고 마우스 움직임으로 카메라를 돌린다.
             // 커서가 필요한 화면(창·대화창·모달·조사 메뉴)이나 Alt를 누르는 동안은 커서를 풀어 UI를 클릭할 수 있게 한다.
             bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
