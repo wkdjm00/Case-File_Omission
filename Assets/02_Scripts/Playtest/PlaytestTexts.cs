@@ -77,7 +77,7 @@ namespace CaseFileOmission.Playtest
 
         public static string Condition(GameSession s, OrganizationCondition c)
         {
-            if (c == null || !c.HasCondition) return "추가 조건 없음 — 의뢰인의 요청대로 사건을 해결하면 된다.";
+            if (c == null || !c.HasCondition) return "추가 조건은 없다.";
             string target = string.IsNullOrEmpty(c.TargetId) ? "" : $" (대상: {TargetName(s, c.TargetId)})";
             string text = c.Type switch
             {
