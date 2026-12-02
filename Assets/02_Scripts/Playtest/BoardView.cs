@@ -199,7 +199,8 @@ namespace CaseFileOmission.Playtest
                 BuildPassageFloor(_house, passage);
             BuildWalls(_house);
             foreach (var prop in Props)
-                if (!HasRoomPrefab(prop.RoomId)) PlaceProp(_house, prop);
+                if (prop.RoomId != HouseLayoutFactory.EntranceHall && !HasRoomPrefab(prop.RoomId))
+                    PlaceProp(_house, prop);
             Physics.SyncTransforms();
         }
 
@@ -347,6 +348,24 @@ namespace CaseFileOmission.Playtest
 
         private static void ClearDoorwayObstructions(Transform roomPrefab, RoomRect room, Transform colliders)
         {
+            // 현관 홀에는 장식·작은 소품도 두지 않는다. Shell(바닥·벽)과 Colliders(구조 판정)는
+            // PlaceRoomPrefab에서 이미 꺼 두었으며, 여기서는 남은 가시 오브젝트와 충돌체를 전부 정리한다.
+            if (room.RoomId == HouseLayoutFactory.EntranceHall)
+            {
+                var shell = roomPrefab.Find("Shell");
+                foreach (var renderer in roomPrefab.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (renderer == null) continue;
+                    if (shell != null && (renderer.transform == shell || renderer.transform.IsChildOf(shell))) continue;
+                    renderer.enabled = false;
+                }
+
+                if (colliders != null)
+                    foreach (var obstacle in colliders.GetComponentsInChildren<Collider>(true))
+                        if (obstacle != null) obstacle.enabled = false;
+                return;
+            }
+
             var clearZones = new List<Bounds>();
             foreach (var door in TempLayoutV1.Doors)
             {
@@ -359,14 +378,14 @@ namespace CaseFileOmission.Playtest
                 if (outward.sqrMagnitude < 0.0001f) continue;
                 outward.Normalize();
 
-                // 문 중심부터 방 안쪽으로 1.7 m, 플레이어 반지름 0.35 m만큼 폭을 넓혀 비운다.
-                const float clearDepth = 1.7f;
-                const float playerClearance = 0.7f;
+                // 문 안팎의 더 넓은 영역을 비운다. 작은 소품도 시야·이동을 막지 않도록 여유 폭을 둔다.
+                const float clearDepth = 2.4f;
+                const float playerClearance = 1.1f;
                 bool onXWall = Mathf.Abs(outward.x) >= Mathf.Abs(outward.z);
                 var size = onXWall
-                    ? new Vector3(clearDepth, 2.3f, door.Width + playerClearance)
-                    : new Vector3(door.Width + playerClearance, 2.3f, clearDepth);
-                var center = new Vector3(x, 1.15f, z) - outward * (clearDepth * 0.5f - 0.1f);
+                    ? new Vector3(clearDepth, 3.0f, door.Width + playerClearance)
+                    : new Vector3(door.Width + playerClearance, 3.0f, clearDepth);
+                var center = new Vector3(x, 1.5f, z) - outward * (clearDepth * 0.5f - 0.1f);
                 clearZones.Add(new Bounds(center, size));
             }
 
@@ -382,16 +401,20 @@ namespace CaseFileOmission.Playtest
                 }
             }
 
-            // 충돌체만 비활성화하면 가구가 문을 막는 것처럼 계속 보이므로, 문 통로와 겹치는 가구 모델도 숨긴다.
-            var furniture = roomPrefab.Find("Furniture");
-            if (furniture == null) return;
-            foreach (Transform item in furniture)
+            // 가구뿐 아니라 장식·작은 소품을 포함한 모든 비구조 오브젝트를 검사한다.
+            // 프리팹 루트 바로 아래의 카테고리별 오브젝트 단위로 숨겨 기존 배치의 나머지는 유지한다.
+            foreach (Transform category in roomPrefab)
             {
-                if (item == null || !item.gameObject.activeSelf) continue;
-                bool blocksDoor = item.GetComponentsInChildren<Renderer>(true)
-                    .Any(renderer => renderer != null && renderer.enabled &&
-                                     clearZones.Any(zone => zone.Intersects(renderer.bounds)));
-                if (blocksDoor) item.gameObject.SetActive(false);
+                if (category == null || category.name == "Shell" || category.name == "Colliders") continue;
+
+                foreach (Transform item in category)
+                {
+                    if (item == null || !item.gameObject.activeSelf) continue;
+                    bool blocksDoor = item.GetComponentsInChildren<Renderer>(true)
+                        .Any(renderer => renderer != null && renderer.enabled &&
+                                         clearZones.Any(zone => zone.Intersects(renderer.bounds)));
+                    if (blocksDoor) item.gameObject.SetActive(false);
+                }
             }
         }
 
