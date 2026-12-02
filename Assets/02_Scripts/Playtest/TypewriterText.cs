@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace CaseFileOmission.Playtest
@@ -18,7 +17,6 @@ namespace CaseFileOmission.Playtest
         public int StartLength;
         public float StageDelay = 0.03f;
         public float ReturnDelay = 0.18f;
-        public Dictionary<int, int> RevealedRanges = new Dictionary<int, int>();
         public Action<int> OnProgress;
         public Action OnFinished;
 
