@@ -339,16 +339,35 @@ namespace CaseFileOmission.Playtest
 
         private void InitializeGameBoardAnimation(GameObject model)
         {
-            if (model == null || GameBoardUnfoldClip == null || GameBoardUnfoldClip.length <= 0f)
-                return;
+            if (model == null) return;
 
+            _foldingBoardRoot = model;
             _foldingBoardAnimator = model.GetComponent<Animator>();
             if (_foldingBoardAnimator == null) _foldingBoardAnimator = model.AddComponent<Animator>();
             _foldingBoardAnimator.avatar = GameBoardAvatar;
             _foldingBoardAnimator.applyRootMotion = false;
             _foldingBoardAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            if (_foldingBoardGraph.IsValid()) _foldingBoardGraph.Destroy();
+            // 씬 시작 시 FBX 애니메이션의 첫 프레임을 미리 평가하지 않는다.
+            // 이 클립에는 보드의 가시 상태까지 들어 있으므로, 시작 프레임 평가가
+            // 프리팹에서는 보이던 보드를 플레이 진입과 동시에 숨길 수 있다.
+            // 실제 펼치기 입력을 받았을 때만 PlayableGraph를 만들고 클립을 적용한다.
+            _foldingBoardAnimationReady = GameBoardUnfoldClip != null && GameBoardUnfoldClip.length > 0f;
+            _foldingBoardIsUnfolded = false;
+            _foldingBoardIsUnfolding = false;
+
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+                if (renderer != null) renderer.enabled = true;
+        }
+
+        private bool EnsureGameBoardAnimationGraph()
+        {
+            if (!_foldingBoardAnimationReady || GameBoardUnfoldClip == null || _foldingBoardAnimator == null)
+                return false;
+
+            if (_foldingBoardGraph.IsValid())
+                return true;
+
             _foldingBoardGraph = PlayableGraph.Create("GameBoard_Unfold");
             _foldingBoardGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             var output = AnimationPlayableOutput.Create(_foldingBoardGraph, "GameBoard_Unfold", _foldingBoardAnimator);
@@ -357,21 +376,32 @@ namespace CaseFileOmission.Playtest
             _foldingBoardPlayable.SetTime(0d);
             _foldingBoardPlayable.SetSpeed(0d);
             output.SetSourcePlayable(_foldingBoardPlayable);
-            _foldingBoardGraph.Play();
-            _foldingBoardGraph.Evaluate(0f);
-            _foldingBoardAnimationReady = true;
-            _foldingBoardIsUnfolded = false;
-            _foldingBoardIsUnfolding = false;
+            _foldingBoardGraph.Stop();
+            return true;
         }
 
         /// <summary>게임보드를 접힌 시작 포즈로 되돌린다. 메인화면으로 복귀할 때 호출한다.</summary>
         public void ResetGameBoardFoldedPose()
         {
-            if (!_foldingBoardAnimationReady || !_foldingBoardGraph.IsValid()) return;
-            _foldingBoardPlayable.SetSpeed(0d);
-            _foldingBoardPlayable.SetTime(0d);
-            _foldingBoardGraph.Play();
-            _foldingBoardGraph.Evaluate(0f);
+            if (!_foldingBoardAnimationReady) return;
+
+            if (_foldingBoardGraph.IsValid())
+            {
+                _foldingBoardPlayable.SetSpeed(0d);
+                _foldingBoardPlayable.SetTime(0d);
+                _foldingBoardGraph.Play();
+                _foldingBoardGraph.Evaluate(0f);
+                // 정지 포즈만 남기고 클립이 매 프레임 렌더러 가시 상태를 덮어쓰지 않게 한다.
+                _foldingBoardGraph.Stop();
+            }
+
+            if (_foldingBoardRoot != null)
+            {
+                _foldingBoardRoot.SetActive(true);
+                foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
+                    if (renderer != null) renderer.enabled = true;
+            }
+
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = false;
             RefreshBoardTop();
@@ -380,7 +410,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>가져온 FBX의 GameBoard_Unfold 클립을 처음부터 재생한다.</summary>
         public System.Collections.IEnumerator PlayGameBoardUnfold()
         {
-            if (!HasGameBoardUnfoldAnimation || !_foldingBoardGraph.IsValid()) yield break;
+            if (!HasGameBoardUnfoldAnimation || !EnsureGameBoardAnimationGraph()) yield break;
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = true;
             _foldingBoardPlayable.SetTime(0d);
@@ -495,22 +525,25 @@ namespace CaseFileOmission.Playtest
 
                     float modelWidth = ProjectedHalfExtent(cameraRight) * 2f;
                     float modelHeight = ProjectedHalfExtent(cameraUp) * 2f;
-                    float paperWidth = Mathf.Clamp(modelWidth * 0.72f, 0.34f, 0.52f);
+                    float paperWidth = Mathf.Clamp(modelWidth * 0.82f, 0.42f, 0.62f);
                     float paperHeight = paperWidth * (1240f / 920f);
 
-                    // 종이는 타자기 위쪽으로 펼쳐진다. 두 영역을 모두 담되 중심은 화면 중앙에 둔다.
-                    float frameWidth = Mathf.Max(modelWidth, paperWidth);
-                    float frameHeight = modelHeight + paperHeight * Mathf.Abs(Vector3.Dot(up, cameraUp));
-                    Vector3 frameCenter = bounds.center + up * (paperHeight * 0.5f);
+                    // 종이 아래쪽의 타자 위치가 화면 아래에 오도록 종이 자체를 프레임 기준으로 삼는다.
+                    // 타자기 본체 전체를 프레임에 넣지 않아 종이가 화면 대부분을 차지한다.
+                    float frameWidth = paperWidth * 1.08f;
+                    float frameHeight = paperHeight * 1.08f;
+                    float paperBackOffset = ProjectedHalfExtent(cameraDirection) + 0.012f;
+                    Vector3 frameCenter = bounds.center
+                        + up * (modelHeight * 0.5f + paperHeight * 0.5f)
+                        - cameraDirection * paperBackOffset;
 
-                    fov = 24f;
+                    fov = 21f;
                     float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
                     float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
-                    const float screenFill = 0.80f;
+                    const float screenFill = 0.91f;
                     float distance = Mathf.Max(
                         frameHeight / (2f * halfFov * screenFill),
                         frameWidth / (2f * halfFov * aspect * screenFill));
-                    distance += Mathf.Max(0.08f, bounds.extents.magnitude * 0.08f);
 
                     position = frameCenter + cameraDirection * distance;
                     rotation = Quaternion.LookRotation(frameCenter - position, up);
