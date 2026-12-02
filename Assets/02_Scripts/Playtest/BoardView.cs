@@ -93,7 +93,8 @@ namespace CaseFileOmission.Playtest
     public sealed class BoardView : MonoBehaviour
     {
         /// <summary>벽 높이(시각). 말 1 m가 사람 1.7 m에 해당하므로 2.2 m ≈ 사람 기준 3.7 m 벽. 방 내부가 더 분명히 구분되도록 높였다.</summary>
-        public const float WallVisualHeight = 2.2f;
+        // 방 프리팹 벽 높이(약 3 m)에 맞춘다. 메인화면 책상 프리팹에는 적용되지 않는다.
+        public const float WallVisualHeight = 3.0f;
         private const float PieceTargetHeight = 1.0f;
         private const float PlayerTargetHeight = TempLayoutV1.PlayerHeight;
 
@@ -756,9 +757,31 @@ namespace CaseFileOmission.Playtest
             return new Vector3(x0, 0, z0 + s);
         }
 
-        /// <summary>조사 오브젝트를 방 프리팹의 가구 표면에 배치한다. 창고와 계단 통로는 기존 바닥 배치를 유지한다.</summary>
+        /// <summary>형태상 바닥에 있어야 하는 단서는 가구 표면 후보를 거치지 않고 바닥에 배치한다.</summary>
+        private static bool IsFloorClue(string objectName)
+        {
+            string clue = objectName ?? string.Empty;
+            return clue.Contains("신발") || clue.Contains("출입 흔적")
+                || clue.Contains("이동 흔적") || clue.Contains("떨어진 물건")
+                || clue.Contains("사건별 흔적") || clue.Contains("깨진 장식품");
+        }
+
+        /// <summary>조사 오브젝트를 방 프리팹의 적합한 표면에 배치한다.</summary>
         private Vector3 ResolveObjectMarkerPosition(string roomId, string objectName, int index, int count)
         {
+            var roomRect = TempLayoutV1.GetRoom(roomId);
+            if (roomRect == null) return Vector3.zero;
+
+            if (IsFloorClue(objectName))
+            {
+                // 신발은 현관 출입구 가까이에, 떨어진 물건·흔적은 방 둘레의 바닥에 둔다.
+                if (roomId == HouseLayoutFactory.EntranceHall && (objectName ?? string.Empty).Contains("신발"))
+                    return new Vector3(roomRect.MinX + 0.75f, 0.025f, roomRect.CenterZ + 0.15f);
+                var floorPosition = ObjectPosition(roomId, index, count);
+                floorPosition.y = 0.025f;
+                return floorPosition;
+            }
+
             if (roomId == HouseLayoutFactory.PantryUtility || roomId == HouseLayoutFactory.CorridorStairs)
                 return ObjectPosition(roomId, index, count);
 
@@ -1548,6 +1571,61 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 표시 ─────────────────────────
 
         /// <summary>플레이어 방·이동 가능한 방·사건 현장을 바닥 색으로 표시한다.</summary>
+        /// <summary>
+        /// 코드로 그린 벽은 보행 콜라이더를 갖지 않으므로, 카메라만 벽의 시각 경계에서 멈춘다.
+        /// 프리팹 콜라이더를 추가하거나 변경하지 않는다.
+        /// </summary>
+        public Vector3 ResolveCameraPosition(Vector3 focus, Vector3 desiredPosition, float padding = 0.12f)
+        {
+            var walls = _house != null ? _house.Find("Walls") : null;
+            if (walls == null) return desiredPosition;
+
+            Vector3 delta = desiredPosition - focus;
+            float length = delta.magnitude;
+            if (length < 0.001f) return desiredPosition;
+
+            float nearest = 1f;
+            foreach (Transform wall in walls)
+            {
+                if (wall == null || !wall.gameObject.activeInHierarchy) continue;
+                var renderer = wall.GetComponent<Renderer>();
+                if (renderer == null || !renderer.enabled) continue;
+                Bounds bounds = renderer.bounds;
+                bounds.Expand(padding * 2f);
+                if (SegmentIntersectsBounds(focus, delta, bounds, out float hit) && hit >= 0f && hit < nearest)
+                    nearest = hit;
+            }
+
+            if (nearest >= 1f) return desiredPosition;
+            float safeT = Mathf.Clamp01(nearest - padding / length);
+            return focus + delta * safeT;
+        }
+
+        private static bool SegmentIntersectsBounds(Vector3 origin, Vector3 delta, Bounds bounds, out float enter)
+        {
+            float minT = 0f, maxT = 1f;
+            Vector3 min = bounds.min, max = bounds.max;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                float o = axis == 0 ? origin.x : axis == 1 ? origin.y : origin.z;
+                float d = axis == 0 ? delta.x : axis == 1 ? delta.y : delta.z;
+                float lo = axis == 0 ? min.x : axis == 1 ? min.y : min.z;
+                float hi = axis == 0 ? max.x : axis == 1 ? max.y : max.z;
+                if (Mathf.Abs(d) < 0.00001f)
+                {
+                    if (o < lo || o > hi) { enter = 0f; return false; }
+                    continue;
+                }
+                float a = (lo - o) / d, b = (hi - o) / d;
+                if (a > b) { float swap = a; a = b; b = swap; }
+                minT = Mathf.Max(minT, a);
+                maxT = Mathf.Min(maxT, b);
+                if (minT > maxT) { enter = 0f; return false; }
+            }
+            enter = minT;
+            return maxT >= 0f && minT <= 1f;
+        }
+
         public void HighlightRooms(GameSession s)
         {
             string here = s.PlayerRoom;
