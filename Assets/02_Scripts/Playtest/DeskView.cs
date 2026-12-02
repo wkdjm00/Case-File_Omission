@@ -100,26 +100,26 @@ namespace CaseFileOmission.Playtest
                 Telephone.transform.localRotation = TelephoneLocalRotation;
                 Telephone.transform.localScale = Vector3.one * TelephoneScale;
             }
-            if (Telephone != null) AddMarker(Telephone, DeskObjectKind.Telephone, true);
+            if (Telephone != null) AddMarker(Telephone, DeskObjectKind.Telephone);
 
             var monitor = Box("Computer", new Vector3(0.1f, 1.08f, 0.45f), new Vector3(0.9f, 0.6f, 0.08f), new Color(0.12f, 0.13f, 0.14f));
             Box("ComputerScreen", new Vector3(0.1f, 1.08f, 0.40f), new Vector3(0.8f, 0.5f, 0.01f), new Color(0.15f, 0.35f, 0.25f)).transform.SetParent(monitor.transform, true);
             Box("ComputerBase", new Vector3(0.1f, 0.83f, 0.45f), new Vector3(0.4f, 0.08f, 0.3f), new Color(0.12f, 0.13f, 0.14f));
-            AddMarker(monitor, DeskObjectKind.Computer, false);
+            AddMarker(monitor, DeskObjectKind.Computer);
 
             var report = Box("ReportFolder", new Vector3(0.95f, 0.81f, -0.25f), new Vector3(0.45f, 0.04f, 0.6f), new Color(0.75f, 0.62f, 0.38f));
-            AddMarker(report, DeskObjectKind.Report, false);
+            AddMarker(report, DeskObjectKind.Report);
 
             var typewriter = Box("Typewriter", new Vector3(-0.2f, 0.88f, -0.35f), new Vector3(0.6f, 0.2f, 0.4f), new Color(0.1f, 0.1f, 0.1f));
             Typewriter = typewriter.transform;
-            AddMarker(typewriter, DeskObjectKind.Typewriter, false);
+            AddMarker(typewriter, DeskObjectKind.Typewriter);
 
             var board = Box("CaseBoard", new Vector3(0, 1.9f, 1.6f), new Vector3(2.6f, 1.4f, 0.06f), new Color(0.62f, 0.45f, 0.28f));
             CaseBoard = board.transform;
-            AddMarker(board, DeskObjectKind.CaseBoard, false);
+            AddMarker(board, DeskObjectKind.CaseBoard);
 
             var door = Box("OfficeDoor_ToScene", new Vector3(3.2f, 1.0f, 0.8f), new Vector3(0.1f, 2.0f, 1.0f), new Color(0.3f, 0.2f, 0.15f));
-            AddMarker(door, DeskObjectKind.ToScene, false);
+            AddMarker(door, DeskObjectKind.ToScene);
 
             if (CandlePrefab != null)
             {
@@ -201,7 +201,7 @@ namespace CaseFileOmission.Playtest
             {
                 var t = Find(child);
                 if (t == null) return;
-                AddMarker(t.gameObject, kind, true);
+                AddMarker(t.gameObject, kind);
                 _markerObjects[kind] = t.gameObject;
                 if (kind == DeskObjectKind.Typewriter) Typewriter = t;
                 if (kind == DeskObjectKind.CaseBoard) CaseBoard = t;
@@ -705,20 +705,15 @@ namespace CaseFileOmission.Playtest
             return go;
         }
 
-        private static void AddMarker(GameObject go, DeskObjectKind kind, bool addBoundsCollider)
+        private static void AddMarker(GameObject go, DeskObjectKind kind)
         {
-            go.AddComponent<DeskObjectMarker>().Kind = kind;
-            if (!addBoundsCollider) return;
+            if (go == null) return;
 
-            // 전화기 모델은 충돌체가 없어 렌더러 전체를 감싸는 클릭 상자를 붙인다(외형과 분리).
-            var rs = go.GetComponentsInChildren<Renderer>();
-            if (rs.Length == 0) return;
-            var b = rs[0].bounds;
-            foreach (var r in rs) b.Encapsulate(r.bounds);
-            var box = go.AddComponent<BoxCollider>();
-            box.center = go.transform.InverseTransformPoint(b.center);
-            var s = go.transform.lossyScale;
-            box.size = new Vector3(b.size.x / Mathf.Max(s.x, 1e-4f), b.size.y / Mathf.Max(s.y, 1e-4f), b.size.z / Mathf.Max(s.z, 1e-4f));
+            // 모델과 프리팹에 이미 설정된 Collider만 사용한다. 클릭용 BoxCollider를 런타임에 추가하지 않는다.
+            // 실제 Raycast는 자식 Collider를 맞추더라도 PlaytestGame에서 부모의 DeskObjectMarker를 찾는다.
+            var marker = go.GetComponent<DeskObjectMarker>();
+            if (marker == null) marker = go.AddComponent<DeskObjectMarker>();
+            marker.Kind = kind;
         }
 
         /// <summary>책상 물건 이름 글씨는 사용자 지정(2026-12-01)으로 띄우지 않는다.</summary>
