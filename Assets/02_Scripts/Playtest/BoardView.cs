@@ -145,6 +145,7 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, string> _victimBodies = new Dictionary<string, string>();
         private string _victimBodiesContractId;
         private readonly Dictionary<string, Renderer> _floors = new Dictionary<string, Renderer>();
+        private readonly Dictionary<string, Transform> _roomPrefabInstances = new Dictionary<string, Transform>();
         private readonly Dictionary<string, Transform> _interactionPoints = new Dictionary<string, Transform>();
         private readonly Dictionary<string, Color> _floorColors = new Dictionary<string, Color>();
         private Transform _piecesRoot;
@@ -188,6 +189,7 @@ namespace CaseFileOmission.Playtest
 
         private void BuildHouse(HouseLayout layout = null)
         {
+            _roomPrefabInstances.Clear();
             // 계약 수락 전에는 기본 배치, 실제 계약에는 EnsureLayoutFor가 전달한 랜덤 배치를 사용한다.
             // 가구·조명·프리팹은 그대로 두고 방 크기와 벽·바닥을 선택된 레이아웃에 맞춘다.
             TempLayoutV1.Use(layout ?? TempLayoutV1.CreateV1());
@@ -338,6 +340,7 @@ namespace CaseFileOmission.Playtest
             inst.name = "RoomPrefab_" + entry.Prefab.name;
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
+            _roomPrefabInstances[room.RoomId] = inst.transform;
 
             Transform floor = null;
             var shell = inst.transform.Find("Shell");
@@ -736,7 +739,7 @@ namespace CaseFileOmission.Playtest
                     {
                         var list = group.ToList();
                         for (int i = 0; i < list.Count; i++)
-                            _objectMarkers[list[i].ObjectId] = MakeObjectMarker(list[i].ObjectId, list[i].Name, ObjectPosition(group.Key, i, list.Count));
+                            _objectMarkers[list[i].ObjectId] = MakeObjectMarker(list[i].ObjectId, list[i].Name, ResolveObjectMarkerPosition(group.Key, list[i].Name, i, list.Count));
                     }
                 }
             }
@@ -774,6 +777,170 @@ namespace CaseFileOmission.Playtest
             if (s < w) return new Vector3(x0 + w - s, 0, z0);
             s -= w;
             return new Vector3(x0, 0, z0 + s);
+        }
+
+        /// <summary>조사 오브젝트를 방 프리팹의 가구 표면에 배치한다. 창고와 계단 통로는 기존 바닥 배치를 유지한다.</summary>
+        private Vector3 ResolveObjectMarkerPosition(string roomId, string objectName, int index, int count)
+        {
+            if (roomId == HouseLayoutFactory.PantryUtility || roomId == HouseLayoutFactory.CorridorStairs)
+                return ObjectPosition(roomId, index, count);
+
+            if (!_roomPrefabInstances.TryGetValue(roomId, out var roomRoot) || roomRoot == null)
+                return ObjectPosition(roomId, index, count);
+
+            var preferences = SurfacePreferences(roomId, objectName);
+            var candidates = new List<(Transform item, Bounds bounds, int priority)>();
+            foreach (var item in RoomFurnitureCandidates(roomRoot))
+            {
+                if (item == null || !item.gameObject.activeInHierarchy || !IsUsableSurface(item.name))
+                    continue;
+
+                int priority = SurfacePriority(item.name, preferences);
+                if (priority < 0 || !TryGetSurfaceBounds(item, out var bounds))
+                    continue;
+
+                if (bounds.size.x < 0.15f || bounds.size.z < 0.15f || bounds.max.y < 0.25f)
+                    continue;
+                candidates.Add((item, bounds, priority));
+            }
+
+            if (candidates.Count == 0)
+                return ObjectPosition(roomId, index, count);
+
+            candidates = candidates
+                .OrderBy(c => c.priority)
+                .ThenBy(c => c.item.name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.bounds.center.x)
+                .ThenBy(c => c.bounds.center.z)
+                .ToList();
+
+            // 적합한 책상·선반·탁자를 순환해 조사 대상 표시가 바닥과 한 위치에 몰리지 않게 한다.
+            var chosen = candidates[index % candidates.Count];
+            int repeat = index / candidates.Count;
+            float offsetX = repeat == 0 ? 0f : ((repeat % 3) - 1) * 0.12f;
+            float offsetZ = repeat == 0 ? 0f : (((repeat + 1) % 3) - 1) * 0.12f;
+            return new Vector3(
+                chosen.bounds.center.x + offsetX,
+                chosen.bounds.max.y + 0.015f,
+                chosen.bounds.center.z + offsetZ);
+        }
+
+        private static string[] SurfacePreferences(string roomId, string objectName)
+        {
+            string clue = objectName ?? string.Empty;
+
+            if (roomId == HouseLayoutFactory.EntranceHall)
+            {
+                if (clue.Contains("우산")) return new[] { "UmbrellaStand", "HallSideTable", "Sideboard" };
+                if (clue.Contains("외투") || clue.Contains("모자")) return new[] { "CoatRack", "HallSideTable", "Sideboard" };
+                return new[] { "HallSideTable", "Sideboard", "Bookcase" };
+            }
+
+            if (roomId == HouseLayoutFactory.Reception)
+                return new[] { "CoffeeTable", "RoundTable", "Sideboard", "HallSideTable", "Bookcase" };
+
+            if (roomId == HouseLayoutFactory.Dining)
+                return new[] { "Table_04", "DiningTable", "Sideboard", "HallSideTable", "Bookcase" };
+
+            if (roomId == HouseLayoutFactory.Bedroom)
+            {
+                if (clue.Contains("옷")) return new[] { "Sideboard", "HallSideTable", "SingleBed", "DoubleBed" };
+                return new[] { "HallSideTable", "Sideboard", "RoundTable", "SingleBed", "DoubleBed", "Bookcase" };
+            }
+
+            if (roomId == HouseLayoutFactory.Study)
+            {
+                if (clue.Contains("타자기")) return new[] { "SecretaryDesk", "Sideboard", "RoundTable" };
+                return new[] { "SecretaryDesk", "Sideboard", "CoffeeTable", "RoundTable", "DocumentLocker", "Bookcase" };
+            }
+
+            if (roomId == HouseLayoutFactory.Kitchen)
+            {
+                if (clue.Contains("병") || clue.Contains("용기") || clue.Contains("포장재"))
+                    return new[] { "PantryShelf_02_Set", "PantryShelf", "KitchenCabinets", "DiningTable", "KitchenDrawerBase" };
+                return new[] { "KitchenCabinets", "KitchenDrawerBase", "DiningTable", "PantryShelf_02_Set", "PantryShelf", "KitchenWallCabinet" };
+            }
+
+            return new[] { "Sideboard", "HallSideTable", "DiningTable", "Table_04", "SecretaryDesk", "Bookcase" };
+        }
+
+        private static IEnumerable<Transform> RoomFurnitureCandidates(Transform roomRoot)
+        {
+            var result = new List<Transform>();
+            foreach (Transform child in roomRoot)
+            {
+                if (child == null)
+                    continue;
+
+                if (child.name == "Furniture")
+                {
+                    foreach (Transform item in child)
+                        if (item != null && !IsStructuralRoomGroup(item.name))
+                            result.Add(item);
+                    continue;
+                }
+
+                if (IsStructuralRoomGroup(child.name))
+                    continue;
+
+                // Kitchen/Reception과 일부 변형은 가구가 방 루트 바로 아래에 저장되어 있다.
+                result.Add(child);
+            }
+
+            return result.Distinct().ToList();
+        }
+
+        private static bool IsStructuralRoomGroup(string name)
+        {
+            return name == "Shell" || name == "Colliders" || name == "Lights"
+                || name == "Furniture" || name == "Props" || name == "Decor"
+                || name.StartsWith("Wall_", StringComparison.Ordinal);
+        }
+
+        private static bool IsUsableSurface(string name)
+        {
+            string[] tokens =
+            {
+                "SecretaryDesk", "DiningTable", "Table_04", "CoffeeTable", "RoundTable",
+                "Sideboard", "HallSideTable", "PantryShelf", "KitchenCabinets",
+                "KitchenDrawerBase", "KitchenWallCabinet", "Bookcase", "DocumentLocker",
+                "SingleBed", "DoubleBed", "UmbrellaStand", "CoatRack"
+            };
+            return tokens.Any(token => name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private static int SurfacePriority(string name, IReadOnlyList<string> preferences)
+        {
+            for (int i = 0; i < preferences.Count; i++)
+                if (name.IndexOf(preferences[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                    return i;
+            return -1;
+        }
+
+        private static bool TryGetSurfaceBounds(Transform item, out Bounds bounds)
+        {
+            bounds = default;
+            bool found = false;
+            foreach (var renderer in item.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
+                    continue;
+                if (renderer.transform.name.StartsWith("Col_", StringComparison.Ordinal))
+                    continue;
+                if (!found) { bounds = renderer.bounds; found = true; }
+                else bounds.Encapsulate(renderer.bounds);
+            }
+
+            if (found) return true;
+
+            foreach (var collider in item.GetComponentsInChildren<Collider>(true))
+            {
+                if (collider == null || !collider.enabled || !collider.gameObject.activeInHierarchy)
+                    continue;
+                if (!found) { bounds = collider.bounds; found = true; }
+                else bounds.Encapsulate(collider.bounds);
+            }
+            return found;
         }
 
         /// <summary>

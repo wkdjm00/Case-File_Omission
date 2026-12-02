@@ -2266,7 +2266,7 @@ namespace CaseFileOmission.Game
                 case ClueTruthStatus.Fabricated:
                     presentedFalseInformation = true;
                     break;
-                case ClueTruthStatus.Partial:
+                case ClueTruthStatus.PartiallyFactual:
                     // 현재 정보 ID는 부분 사실의 참·거짓 부분을 나누지 않는다.
                     // 일부가 참이라는 이유로 전체를 믿었다고 기록하지 않는다.
                     if (!presenterIsLying && !wasDistorted) return;
