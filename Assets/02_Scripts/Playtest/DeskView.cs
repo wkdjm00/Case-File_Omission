@@ -38,13 +38,19 @@ namespace CaseFileOmission.Playtest
         public GameObject CandlePrefab;
         [Tooltip("메인화면 배치 프리팹(Room_MainMenu). 있으면 임시 책상 대신 이 배치를 쓰고, 카메라는 프리팹의 MainMenuCamera 자리·화각을 쓴다.")]
         public GameObject RoomPrefab;
+        [Tooltip("실제 사건보드에 꽂을 3D 압정 모델(Assets/00_Art/03_Models/MainMenu/Pushpin.fbx).")]
+        public GameObject CaseBoardPinPrefab;
         /// <summary>책상 위 타자기 모델. 최종 보고서 종이를 실제 확대 장면 안에 붙이는 기준점이다.</summary>
         public Transform Typewriter { get; private set; }
+        /// <summary>메인 책상 위 실제 사건보드 모델.</summary>
+        public Transform CaseBoard { get; private set; }
         public Transform CameraPose { get; private set; }
         /// <summary>책상 화면 카메라 세로 화각(프리팹 카메라 값). 프리팹이 없으면 null(기본 화각 유지).</summary>
         public float? CameraFov { get; private set; }
         private GameObject _ringIndicator;
         private readonly System.Collections.Generic.List<GameObject> _labels = new System.Collections.Generic.List<GameObject>();
+        private GameObject _scaleOccluder, _scaleChainsOccluder;
+        private bool _scaleWasActive, _scaleChainsWereActive, _boardOcclusionApplied;
 
         /// <summary>통화 중에는 책상 라벨을 숨긴다(통화 화면에 겹치지 않게).</summary>
         public void SetLabelsVisible(bool visible)
@@ -98,6 +104,7 @@ namespace CaseFileOmission.Playtest
             AddMarker(typewriter, DeskObjectKind.Typewriter, false);
 
             var board = Box("CaseBoard", new Vector3(0, 1.9f, 1.6f), new Vector3(2.6f, 1.4f, 0.06f), new Color(0.62f, 0.45f, 0.28f));
+            CaseBoard = board.transform;
             AddMarker(board, DeskObjectKind.CaseBoard, false);
 
             var door = Box("OfficeDoor_ToScene", new Vector3(3.2f, 1.0f, 0.8f), new Vector3(0.1f, 2.0f, 1.0f), new Color(0.3f, 0.2f, 0.15f));
@@ -182,12 +189,16 @@ namespace CaseFileOmission.Playtest
                 AddMarker(t.gameObject, kind, true);
                 _markerObjects[kind] = t.gameObject;
                 if (kind == DeskObjectKind.Typewriter) Typewriter = t;
+                if (kind == DeskObjectKind.CaseBoard) CaseBoard = t;
                 LabelAbove(labels, label, t.gameObject);
             }
             Mark("MainScreen_Computer", DeskObjectKind.Computer, "컴퓨터");
             Mark("Typewriter", DeskObjectKind.Typewriter, "타자기(최종 보고서)");
             Mark("DocumentStack", DeskObjectKind.Report, "의뢰 보고서");
             Mark("CaseBoard", DeskObjectKind.CaseBoard, "사건보드");
+            // 보드 확대 시 시야를 가리는 저울과 체인을 잠시 숨겼다가 돌아올 때 복구한다.
+            _scaleOccluder = Find("Scale") != null ? Find("Scale").gameObject : null;
+            _scaleChainsOccluder = Find("ScaleChains") != null ? Find("ScaleChains").gameObject : null;
             // 임시 버튼 목록을 없애며(사용자 지정 2026-12-01) 현장 이동은 게임보드를 눌러서 한다.
             Mark("GameBoard", DeskObjectKind.ToScene, "현장으로");
             if (_markerObjects.TryGetValue(DeskObjectKind.ToScene, out var board))
@@ -245,20 +256,77 @@ namespace CaseFileOmission.Playtest
                 if (rs.Length == 0) return false;
                 var b = rs[0].bounds;
                 foreach (var r in rs) b.Encapsulate(r.bounds);
-                // 코르크 면(판 위쪽)을 메인 카메라 쪽에서 본다. 책상 위 모니터에 가리지 않게 면 가운데보다 조금 높은 곳에서 살짝 내려다본다.
-                var center = new Vector3(b.center.x, b.min.y + b.size.y * 0.72f, b.center.z);
+                // 사건보드 중앙을 정면에 두고 판 전체가 거의 화면에 차도록 확대한다.
+                var center = b.center;
                 var toCam = CameraPose.position - center;
                 toCam.y = 0;
-                var normal = Mathf.Abs(toCam.x) > Mathf.Abs(toCam.z) ? new Vector3(Mathf.Sign(toCam.x), 0, 0) : new Vector3(0, 0, Mathf.Sign(toCam.z));
-                fov = 40f;
-                float width = Mathf.Max(b.size.x, b.size.z), height = b.size.y * 0.45f;
+                var normal = Mathf.Abs(toCam.x) > Mathf.Abs(toCam.z)
+                    ? new Vector3(Mathf.Sign(toCam.x), 0, 0)
+                    : new Vector3(0, 0, Mathf.Sign(toCam.z));
+                fov = 30f;
+                float width = Mathf.Max(b.size.x, b.size.z) * 0.94f;
+                float height = b.size.y * 0.92f;
                 float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                float dist = Mathf.Max(height * 0.55f / half, width * 0.55f / (half * 16f / 9f));
-                position = center + normal * dist + Vector3.up * 0.2f;
+                float dist = Mathf.Max(height * 0.56f / half, width * 0.56f / (half * 16f / 9f));
+                position = center + normal * dist + Vector3.up * 0.03f;
                 rotation = Quaternion.LookRotation(center - position, Vector3.up);
                 return true;
             }
             return false;
+        }
+
+        /// <summary>실제 사건보드의 표면 프레임(월드 좌표). 카드 캔버스와 압정·실이 같은 면을 사용한다.</summary>
+        public bool TryGetCaseBoardSurface(out Vector3 center, out Vector3 right, out Vector3 up, out Vector3 normal, out float width, out float height, out float thickness)
+        {
+            center = default;
+            right = default;
+            up = default;
+            normal = default;
+            width = height = thickness = 0f;
+            if (CaseBoard == null) return false;
+
+            var renderers = CaseBoard.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return false;
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+
+            up = CaseBoard.up.normalized;
+            bool thinX = bounds.size.x < bounds.size.z;
+            normal = thinX ? CaseBoard.right.normalized : CaseBoard.forward.normalized;
+            float widthExtent = thinX ? bounds.size.z : bounds.size.x;
+            thickness = thinX ? bounds.size.x : bounds.size.z;
+
+            var towardCamera = CameraPose != null ? CameraPose.position - bounds.center : transform.position - bounds.center;
+            if (Vector3.Dot(normal, towardCamera) < 0f) normal = -normal;
+            right = Vector3.Cross(up, normal).normalized;
+            if (right.sqrMagnitude < 0.5f) right = CaseBoard.right.normalized;
+
+            // 가장자리 나무 프레임에 종이가 걸치지 않도록 판 안쪽에 7% 여백을 둔다.
+            width = widthExtent * 0.86f;
+            height = bounds.size.y * 0.84f;
+            center = bounds.center + normal * (thickness * 0.5f + 0.018f);
+            return width > 0.05f && height > 0.05f;
+        }
+
+        /// <summary>사건보드를 확대해 보는 동안 전경의 저울과 체인을 감춘다.</summary>
+        public void SetCaseBoardFocusOcclusion(bool hide)
+        {
+            if (hide)
+            {
+                if (_boardOcclusionApplied) return;
+                _scaleWasActive = _scaleOccluder != null && _scaleOccluder.activeSelf;
+                _scaleChainsWereActive = _scaleChainsOccluder != null && _scaleChainsOccluder.activeSelf;
+                if (_scaleOccluder != null) _scaleOccluder.SetActive(false);
+                if (_scaleChainsOccluder != null) _scaleChainsOccluder.SetActive(false);
+                _boardOcclusionApplied = true;
+            }
+            else
+            {
+                if (!_boardOcclusionApplied) return;
+                if (_scaleOccluder != null) _scaleOccluder.SetActive(_scaleWasActive);
+                if (_scaleChainsOccluder != null) _scaleChainsOccluder.SetActive(_scaleChainsWereActive);
+                _boardOcclusionApplied = false;
+            }
         }
 
         [Tooltip("전화가 울릴 때 전화기 위에 띄우는 화살표(타이틀 화면 선택 화살표 그림). 비우면 빨간 공.")]
