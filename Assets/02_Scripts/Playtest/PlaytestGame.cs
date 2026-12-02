@@ -81,6 +81,7 @@ namespace CaseFileOmission.Playtest
         private Coroutine _autoPlayRoutine;
         private bool _autoPlaySession;
         private const int AutoPlayMaxBlocks = 3;
+        private const int AutoPlayMaxContractCycles = 4;
         private const int AutoPlayMaxMeetingSteps = 48;
 
         // 자동 플레이 진단 로그. 테스트 실행 중에만 Unity 오류와 경고를 수집한다.
@@ -1398,11 +1399,24 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private void AutoPlayTryConcludeMeeting(GameSession session)
+        private void AutoPlayTryConcludeMeeting(GameSession session, bool forceConclusion = false)
         {
             if (session == null || session.IsGameOver || session.CurrentContract == null
                 || session.State.CurrentPhase != CaseFileOmission.Core.GamePhase.Meeting)
                 return;
+
+            if (AutoPlayOrgActionStillNeedsInvestigation() && !forceConclusion)
+            {
+                AutoPlayTrace("ORG_OBJECTIVE_NOT_MET_YET",
+                    $"condition={session.CurrentContract.OrgCondition.Type}; 회수/은폐 조건이 미달성이라 이번 회의에서는 결론을 내리지 않고 다음 조사 시간대로 돌아감. {AutoPlaySnapshot()}", true);
+                return;
+            }
+
+            if (AutoPlayOrgActionStillNeedsInvestigation() && forceConclusion)
+            {
+                AutoPlayTrace("ORG_OBJECTIVE_LIMIT_REACHED",
+                    $"condition={session.CurrentContract.OrgCondition.Type}; 자동 조사 반복 한도에 도달해 실제 게임 규칙으로 결론을 시도함. 조건 달성 여부는 종료 후 판정됨. {AutoPlaySnapshot()}", true);
+            }
 
             AutoPlayTryWriteContractReport();
             string accusedId = AutoPlayConclusionTarget();
@@ -1636,7 +1650,7 @@ namespace CaseFileOmission.Playtest
             });
         }
 
-        private System.Collections.IEnumerator TemporaryAutoPlayInvestigation()
+        private System.Collections.IEnumerator TemporaryAutoPlayInvestigation(bool nested = false, int cycle = 1)
         {
             // StartCoroutine가 반환해 코루틴 핸들을 저장할 수 있게 첫 프레임을 양보한다.
             yield return null;
@@ -1647,7 +1661,7 @@ namespace CaseFileOmission.Playtest
 
             try
             {
-                AutoPlayTrace("INVESTIGATION_BEGIN", AutoPlaySnapshot(), true);
+                AutoPlayTrace("INVESTIGATION_BEGIN", $"cycle={cycle}/{AutoPlayMaxContractCycles}; {AutoPlaySnapshot()}", true);
                 while (Session != null && !Session.IsGameOver
                        && Session.State.CurrentPhase == GamePhase.Investigation
                        && completedBlocks < AutoPlayMaxBlocks)
@@ -1809,7 +1823,7 @@ namespace CaseFileOmission.Playtest
                 {
                     AutoPlayTryWriteContractReport();
                     AutoPlayTryConcealOrganizationTargets();
-                    yield return TemporaryAutoPlayMeetingWithAutomaticHand(true);
+                    yield return TemporaryAutoPlayMeetingWithAutomaticHand(true, forceConclusion: cycle >= AutoPlayMaxContractCycles);
                     if (_autoPlayMeetingStartFailed)
                     {
                         completionStatus = "회의 시작 실패";
@@ -1828,6 +1842,44 @@ namespace CaseFileOmission.Playtest
                         AutoPlayTrace("RUN_CONTRACT_RESULT_VISIBLE",
                             "의뢰가 종료되어 책상 결과 창을 표시했습니다. 사용자가 확인할 수 있도록 결과 창은 자동으로 닫지 않습니다. " + AutoPlaySnapshot(), true);
                         Toast("의뢰가 종료됐습니다. 책상 위 결과 창에서 조직 조건과 경찰 의심도를 확인하세요.");
+                    }
+                    else if (Session != null && Session.CurrentContract != null
+                        && Session.State.CurrentPhase == GamePhase.Investigation
+                        && AutoPlayOrgActionStillNeedsInvestigation() && cycle < AutoPlayMaxContractCycles)
+                    {
+                        AutoPlayTrace("ORG_OBJECTIVE_CYCLE_CONTINUE",
+                            $"cycle={cycle}/{AutoPlayMaxContractCycles}; 조직 조건이 아직 달성되지 않아 추가 조사·회의를 진행함. {AutoPlaySnapshot()}", true);
+                        yield return TemporaryAutoPlayInvestigation(true, cycle + 1);
+
+                        if (Session != null && Session.CurrentContract == null && Session.LastContract != null)
+                        {
+                            completionStatus = "의뢰 종료 및 결과 화면 표시";
+                            AutoPlayLogFinalContractResult();
+                            AutoPlayTrace("RUN_CONTRACT_RESULT_VISIBLE",
+                                "자동 진행 반복 후 의뢰 결과 창을 책상에 표시했습니다. " + AutoPlaySnapshot(), true);
+                            Toast("의뢰 결과 창을 열었습니다. 조직 조건과 경찰 의심도를 확인하세요.");
+                        }
+                        else if (Session != null && Session.IsGameOver)
+                        {
+                            completionStatus = "추가 조사 중 게임 오버";
+                            AutoPlayTrace("RUN_GAME_OVER", AutoPlaySnapshot(), true);
+                            Toast("추가 조사 중 게임 오버 경로에 도달했습니다. 진단 로그를 확인하세요.");
+                        }
+                        else
+                        {
+                            completionStatus = "조직 조건 미달성 또는 종료 미확인";
+                            AutoPlayTrace("RUN_INCOMPLETE", $"cycle={cycle + 1}; {AutoPlaySnapshot()}", true);
+                            Toast("조직 조건을 달성하지 못했거나 의뢰 종료를 확인하지 못했습니다. 진단 로그를 확인하세요.");
+                        }
+                    }
+                    else if (Session != null && Session.CurrentContract != null
+                        && Session.State.CurrentPhase == GamePhase.Investigation
+                        && AutoPlayOrgActionStillNeedsInvestigation())
+                    {
+                        completionStatus = "조직 조건 반복 한도 도달 후 종료 미확인";
+                        AutoPlayTrace("ORG_OBJECTIVE_LIMIT_RESULT",
+                            $"cycle={cycle}/{AutoPlayMaxContractCycles}; 조건이 여전히 미달성 상태입니다. {AutoPlaySnapshot()}", true);
+                        Toast("자동 조사 반복 한도에 도달했지만 의뢰가 종료되지 않았습니다. 진단 로그를 확인하세요.");
                     }
                     else if (Session != null && Session.State.CurrentPhase == GamePhase.Investigation)
                     {
@@ -1857,12 +1909,15 @@ namespace CaseFileOmission.Playtest
             }
             finally
             {
-                if (_autoPlayDiagnosticsActive) EndAutoPlayDiagnostics(completionStatus);
-                _autoPlayRoutine = null;
+                if (!nested)
+                {
+                    if (_autoPlayDiagnosticsActive) EndAutoPlayDiagnostics(completionStatus);
+                    _autoPlayRoutine = null;
+                }
             }
         }
 
-        private System.Collections.IEnumerator TemporaryAutoPlayMeetingWithAutomaticHand(bool nested = false)
+        private System.Collections.IEnumerator TemporaryAutoPlayMeetingWithAutomaticHand(bool nested = false, bool forceConclusion = false)
         {
             yield return null;
             string completionStatus = "회의 손패 자동 선택 미완료";
@@ -1893,7 +1948,7 @@ namespace CaseFileOmission.Playtest
 
                 RecordAutoPlayAction("회의 손패 자동 선택 및 시작", true, $"보유 자료={availableCount}; 선택한 카드={selectedCount}");
                 AutoPlayTrace("MEETING_BEGIN", AutoPlaySnapshot(), true);
-                yield return TemporaryAutoPlayMeeting(true);
+                yield return TemporaryAutoPlayMeeting(true, forceConclusion);
 
                 if (Session != null && Session.IsGameOver)
                 {
@@ -1928,7 +1983,7 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private System.Collections.IEnumerator TemporaryAutoPlayMeeting(bool nested = false)
+        private System.Collections.IEnumerator TemporaryAutoPlayMeeting(bool nested = false, bool forceConclusion = false)
         {
             // 중단 키(F8)가 코루틴을 안정적으로 멈출 수 있게 핸들을 저장한 다음 시작한다.
             yield return null;
@@ -2017,7 +2072,7 @@ namespace CaseFileOmission.Playtest
                 if (session != null && !session.IsGameOver
                     && session.State.CurrentPhase == GamePhase.Meeting && session.CurrentContract != null)
                 {
-                    AutoPlayTryConcludeMeeting(session);
+                    AutoPlayTryConcludeMeeting(session, forceConclusion);
 
                     // 결론 판정에서 예외 등이 나면 테스트를 UI 상태에 두지 않고 기존 회의 종료 흐름으로 복구한다.
                     if (Session == session && !session.IsGameOver && session.CurrentContract != null
