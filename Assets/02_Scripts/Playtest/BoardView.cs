@@ -278,6 +278,8 @@ namespace CaseFileOmission.Playtest
             float floorExpand = TempLayoutV1.WallThickness;
             floor.transform.localScale = new Vector3(room.Width + floorExpand, 0.1f, room.Depth + floorExpand);
             floor.transform.localPosition = new Vector3(0, -0.05f, 0);
+            // 보드가 코드로 생성한 바닥은 시각용이다. 충돌 판정은 프리팹에 실제로 배치된 콜라이더만 사용한다.
+            Destroy(floor.GetComponent<Collider>());
             floor.AddComponent<RoomFloorMarker>().RoomId = room.RoomId;
             var renderer = floor.GetComponent<Renderer>();
             var color = FloorColor(room.RoomId);
@@ -568,6 +570,8 @@ namespace CaseFileOmission.Playtest
             float y = bottom + height * 0.5f;
             wall.transform.position = axis == 'X' ? new Vector3(coord, y, mid) : new Vector3(mid, y, coord);
             wall.transform.localScale = axis == 'X' ? new Vector3(t, height, len) : new Vector3(len, height, t);
+            // 코드 생성 벽은 시각용만 둔다. 이동을 막는 콜라이더는 프리팹에 배치된 것만 허용한다.
+            Destroy(wall.GetComponent<Collider>());
             var r = wall.GetComponent<Renderer>();
             r.sharedMaterial = mat;
             if (!Mathf.Approximately(tilesX, 1f))
@@ -1620,10 +1624,9 @@ namespace CaseFileOmission.Playtest
             foreach (var pair in _floors)
             {
                 var c = _floorColors[pair.Key];
-                // 프리팹 재질 바닥은 무늬가 묻히지 않게 옅게만 물들인다.
+                // 바닥에 임의의 노란색 강조를 덧씌우지 않는다. 프리팹/방별 바닥 재질을 그대로 유지한다.
                 bool textured = HasRoomPrefab(pair.Key);
-                if (pair.Key == here) c = Color.Lerp(c, new Color(0.95f, 0.85f, 0.4f), textured ? 0.2f : 0.45f);
-                else if (here != null && s.Rooms.RoomExists(pair.Key) && s.Rooms.AreConnected(here, pair.Key))
+                if (here != null && pair.Key != here && s.Rooms.RoomExists(pair.Key) && s.Rooms.AreConnected(here, pair.Key))
                     c = Color.Lerp(c, new Color(0.4f, 0.75f, 0.45f), textured ? 0.15f : 0.35f);
                 pair.Value.material.color = c;
             }
