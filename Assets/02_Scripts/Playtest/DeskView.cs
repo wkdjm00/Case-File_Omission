@@ -38,6 +38,8 @@ namespace CaseFileOmission.Playtest
         public GameObject CandlePrefab;
         [Tooltip("메인화면 배치 프리팹(Room_MainMenu). 있으면 임시 책상 대신 이 배치를 쓰고, 카메라는 프리팹의 MainMenuCamera 자리·화각을 쓴다.")]
         public GameObject RoomPrefab;
+        /// <summary>책상 위 타자기 모델. 최종 보고서 종이를 실제 확대 장면 안에 붙이는 기준점이다.</summary>
+        public Transform Typewriter { get; private set; }
         public Transform CameraPose { get; private set; }
         /// <summary>책상 화면 카메라 세로 화각(프리팹 카메라 값). 프리팹이 없으면 null(기본 화각 유지).</summary>
         public float? CameraFov { get; private set; }
@@ -90,6 +92,7 @@ namespace CaseFileOmission.Playtest
             AddMarker(report, DeskObjectKind.Report, false);
 
             var typewriter = Box("Typewriter", new Vector3(-0.2f, 0.88f, -0.35f), new Vector3(0.6f, 0.2f, 0.4f), new Color(0.1f, 0.1f, 0.1f));
+            Typewriter = typewriter.transform;
             AddMarker(typewriter, DeskObjectKind.Typewriter, false);
 
             var board = Box("CaseBoard", new Vector3(0, 1.9f, 1.6f), new Vector3(2.6f, 1.4f, 0.06f), new Color(0.62f, 0.45f, 0.28f));
@@ -176,6 +179,7 @@ namespace CaseFileOmission.Playtest
                 if (t == null) return;
                 AddMarker(t.gameObject, kind, true);
                 _markerObjects[kind] = t.gameObject;
+                if (kind == DeskObjectKind.Typewriter) Typewriter = t;
                 LabelAbove(labels, label, t.gameObject);
             }
             Mark("MainScreen_Computer", DeskObjectKind.Computer, "컴퓨터");
