@@ -86,8 +86,8 @@ namespace CaseFileOmission.Playtest
     }
 
     /// <summary>
-    /// 3D 사건 현장 게임판. 방의 가구·소품 배치는 Rooms 폴더의 프리팹이 직접 정의한다.
-    /// 방 사이 배치는 고정 좌표를 사용하고, 실행 중 방 안 오브젝트의 위치나 크기를 다시 변형하지 않는다.
+    /// 3D 사건 현장 게임판. 참고 이미지형 방 위치는 의뢰 시드로 배치하고,
+    /// 방 안의 가구·소품 위치와 크기는 Rooms 폴더의 프리팹에 저장된 값을 사용한다.
     /// 게임 상태의 인물 위치는 말로 표시한다.
     /// </summary>
     public sealed class BoardView : MonoBehaviour
