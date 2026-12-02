@@ -5,96 +5,47 @@ using System.Linq;
 namespace CaseFileOmission.Rooms
 {
     /// <summary>
-    /// 참고 이미지의 집 평면처럼 현관 홀을 중심으로 응접실·식당·주방·창고를 한쪽 날개에,
-    /// 복도 홀 양쪽에 침실·서재를 배치한다. 기존 게임 규칙의 연결 그래프와 방 종류는 유지한다.
-    /// 의뢰 시드마다 좌우·앞뒤 반전과 작은 위치 차이를 줘 배치가 달라지며, 연결된 방 사이에는 폭 3.4 m 통로를 만든다.
-    /// 통로는 어느 방에도 속하지 않고, 같은 시드는 항상 같은 배치를 만든다.
+    /// 무작위 방 배치(사용자 지정 2026-12-01: 계단 제거, 방 무작위 배치, 방 사이 공간은 복도로 연결).
+    /// 방을 격자 칸에 하나씩 놓되, 연결된 두 방(<see cref="HouseLayoutFactory.Connections"/>)은 반드시 옆 칸에 놓고
+    /// 두 방 벽 사이를 폭 <see cref="PassageWidth"/>의 통로로 잇는다. 연결 그래프가 나무 모양이라 통로끼리 엇갈리지 않는다.
+    /// 통로는 어느 방에도 속하지 않는 이동 공간이다. 격자 간격은 가장 큰 방 크기에 맞춰 자동 계산한다.
+    /// 같은 시드는 같은 배치를 만든다(의뢰 ID로 시드를 정하면 저장·불러오기 후에도 같은 집).
     /// </summary>
     public static class RandomHouseLayout
     {
         /// <summary>랜덤 배치 통로 폭: 1.2 m 플레이어가 여유 있게 통과하도록 확장한 3.4 m.</summary>
         public const float PassageWidth = 3.4f;
-        /// <summary>참고 배치의 방 간격 기준값: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기 변경 시 테스트와 배치 도구의 기준으로 함께 갱신된다.</summary>
+        /// <summary>격자 칸 크기: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기가 바뀌면 무작위 배치 간격도 자동으로 바뀐다.</summary>
         public static float CellSize => TempLayoutV1.CreateV1().Rooms.Max(r => Math.Max(r.Width, r.Depth)) + PassageWidth + TempLayoutV1.WallThickness;
+        private const int GridSize = 4;
+
         /// <summary>복도 노드는 세 방과 이어지므로 랜덤 배치에서는 6.3 m 정사각형 연결 홀로 쓴다.</summary>
         private const float CorridorHallSize = 6.3f;
 
         public static HouseLayout Generate(int seed)
         {
             var random = new Random(seed);
-            var authored = TempLayoutV1.CreateV1();
-            var sizes = authored.Rooms.ToDictionary(r => r.RoomId);
-            const float separation = PassageWidth + TempLayoutV1.WallThickness;
-
-            float Jitter(float extent) => ((float)random.NextDouble() * 2f - 1f) * extent;
-            RoomRect Make(string id, float x, float z, float width, float depth) =>
-                new RoomRect { RoomId = id, CenterX = x, CenterZ = z, Width = width, Depth = depth };
-            RoomRect Sized(string id, float x, float z)
+            var adjacency = HouseLayoutFactory.AllRoomIds.ToDictionary(id => id, _ => new List<string>());
+            foreach (var (a, b) in HouseLayoutFactory.Connections)
             {
-                var s = sizes[id];
-                float width = id == HouseLayoutFactory.CorridorStairs ? CorridorHallSize : s.Width;
-                float depth = id == HouseLayoutFactory.CorridorStairs ? CorridorHallSize : s.Depth;
-                return Make(id, x, z, width, depth);
+                adjacency[a].Add(b);
+                adjacency[b].Add(a);
             }
 
-            // 중심 현관 홀과 그 위의 연결용 복도. 가구가 있는 방들의 가로·세로 방향은 유지한다.
-            var hall = Sized(HouseLayoutFactory.EntranceHall, 0f, 0f);
-            var reception = Sized(
-                HouseLayoutFactory.Reception,
-                hall.MinX - separation - sizes[HouseLayoutFactory.Reception].Width * 0.5f,
-                Jitter(0.45f));
-            var corridor = Sized(
-                HouseLayoutFactory.CorridorStairs,
-                Jitter(0.65f),
-                hall.MaxZ + separation + CorridorHallSize * 0.5f);
+            Dictionary<string, (int x, int z)> cells = null;
+            for (int attempt = 0; attempt < 200 && cells == null; attempt++)
+                cells = TryPlace(random, adjacency);
+            if (cells == null) return TempLayoutV1.CreateV1(); // 이론상 오지 않는다(나무 그래프, 4×4 격자)
 
-            // 응접실에서 식당, 주방, 식료품 창고로 이어지는 생활 공간의 한쪽 날개.
-            var dining = Sized(
-                HouseLayoutFactory.Dining,
-                reception.CenterX + Jitter(0.6f),
-                reception.MinZ - separation - sizes[HouseLayoutFactory.Dining].Depth * 0.5f);
-            var kitchen = Sized(
-                HouseLayoutFactory.Kitchen,
-                dining.MaxX + separation + sizes[HouseLayoutFactory.Kitchen].Width * 0.5f,
-                dining.CenterZ + Jitter(0.3f));
-            var pantry = Sized(
-                HouseLayoutFactory.PantryUtility,
-                kitchen.MaxX + separation + sizes[HouseLayoutFactory.PantryUtility].Width * 0.5f,
-                kitchen.CenterZ + Jitter(0.45f));
-
-            // 복도 홀 양옆에 침실과 서재를 둔다. 욕실·지하실은 현재 게임의 방 연결 규칙에 없으므로 추가하지 않는다.
-            var bedroom = Sized(
-                HouseLayoutFactory.Bedroom,
-                corridor.MinX - separation - sizes[HouseLayoutFactory.Bedroom].Width * 0.5f,
-                corridor.CenterZ + Jitter(0.45f));
-            var study = Sized(
-                HouseLayoutFactory.Study,
-                corridor.MaxX + separation + sizes[HouseLayoutFactory.Study].Width * 0.5f,
-                corridor.CenterZ + Jitter(0.45f));
-
-            // 시드마다 반전 방향을 고른다. 방 프리팹의 자체 방향은 바꾸지 않아 창문·가구 방향이 유지된다.
-            int orientation = ((seed % 4) + 4) % 4;
-            float signX = (orientation & 1) == 0 ? 1f : -1f;
-            float signZ = (orientation & 2) == 0 ? 1f : -1f;
-            var byId = new Dictionary<string, RoomRect>
-            {
-                [HouseLayoutFactory.EntranceHall] = hall,
-                [HouseLayoutFactory.Reception] = reception,
-                [HouseLayoutFactory.Dining] = dining,
-                [HouseLayoutFactory.Kitchen] = kitchen,
-                [HouseLayoutFactory.PantryUtility] = pantry,
-                [HouseLayoutFactory.CorridorStairs] = corridor,
-                [HouseLayoutFactory.Bedroom] = bedroom,
-                [HouseLayoutFactory.Study] = study
-            };
-
-            var layout = new HouseLayout { Name = $"REFERENCE_{seed}" };
+            var layout = new HouseLayout { Name = $"RANDOM_{seed}" };
+            var v1 = TempLayoutV1.CreateV1();
             foreach (var id in HouseLayoutFactory.AllRoomIds)
             {
-                var room = byId[id];
-                room.CenterX *= signX;
-                room.CenterZ *= signZ;
-                layout.Rooms.Add(room);
+                var size = v1.Rooms.First(r => r.RoomId == id);
+                float w = size.Width, d = size.Depth;
+                if (id == HouseLayoutFactory.CorridorStairs) w = d = CorridorHallSize;
+                var (cx, cz) = cells[id];
+                layout.Rooms.Add(new RoomRect { RoomId = id, CenterX = cx * CellSize, CenterZ = cz * CellSize, Width = w, Depth = d });
             }
 
             int n = 1;
@@ -105,6 +56,35 @@ namespace CaseFileOmission.Rooms
                 AddPassage(layout, random, ra, rb, $"PASSAGE_{n++:00}");
             }
             return layout;
+        }
+
+        private static Dictionary<string, (int x, int z)> TryPlace(Random random, Dictionary<string, List<string>> adjacency)
+        {
+            var cells = new Dictionary<string, (int x, int z)>();
+            var used = new HashSet<(int, int)>();
+            var root = HouseLayoutFactory.EntranceHall;
+            var start = (random.Next(GridSize), random.Next(GridSize));
+            cells[root] = start;
+            used.Add(start);
+            var queue = new Queue<string>();
+            queue.Enqueue(root);
+            var dirs = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
+            while (queue.Count > 0)
+            {
+                var id = queue.Dequeue();
+                foreach (var next in adjacency[id].Where(x => !cells.ContainsKey(x)).OrderBy(_ => random.Next()))
+                {
+                    var (x, z) = cells[id];
+                    var free = dirs.Select(dd => (x + dd.Item1, z + dd.Item2))
+                        .Where(c => c.Item1 >= 0 && c.Item1 < GridSize && c.Item2 >= 0 && c.Item2 < GridSize && !used.Contains(c))
+                        .OrderBy(_ => random.Next()).ToList();
+                    if (free.Count == 0) return null;
+                    cells[next] = free[0];
+                    used.Add(free[0]);
+                    queue.Enqueue(next);
+                }
+            }
+            return cells.Count == HouseLayoutFactory.AllRoomIds.Length ? cells : null;
         }
 
         /// <summary>옆 칸의 두 방을 잇는 통로와, 통로가 두 방 벽과 만나는 개구부(문)를 더한다.</summary>
