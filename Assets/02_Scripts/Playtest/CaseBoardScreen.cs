@@ -56,8 +56,8 @@ namespace CaseFileOmission.Playtest
     public sealed class CaseBoardScreen
     {
         private const float CanvasPixelWidth = 1200f;
-        private const float NoteWidth = 150f;
-        private const float NoteHeight = 190f;
+        private const float NoteWidth = 220f;
+        private const float NoteHeight = 270f;
         private const float PaperPlaneOffset = 0.006f;
         private const float PinPlaneOffset = 0.055f;
         private const float PinScale = 0.10f;
@@ -100,7 +100,7 @@ namespace CaseFileOmission.Playtest
 
             BuildWorldCanvas();
             RebuildItems();
-            _g.Toast("Tab: 보고서 단서 탭 열기 · Shift-클릭 두 번: 붉은 실 연결 · Esc: 책상으로");
+            _g.Toast("Tab: 기존 보고서 열기 · Shift-클릭 두 번: 붉은 실 연결 · Esc: 책상으로");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
@@ -188,18 +188,7 @@ namespace CaseFileOmission.Playtest
 
             _cardsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "CluePapers"));
 
-            // 보드 모델 가장자리에 작은 서류 탭을 붙인다. 별도 보드 UI를 열지 않고 이 탭 또는 키보드 Tab으로 보고서를 펼친다.
-            var reportTab = Ui.Anchor(Ui.Rect(_canvasRect, "PhysicalReportTab"), 0.018f, 0.015f, 0.17f, 0.105f);
-            var tabImage = reportTab.gameObject.AddComponent<Image>();
-            tabImage.color = new Color(0.91f, 0.86f, 0.75f, 0.98f);
-            tabImage.raycastTarget = true;
-            reportTab.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1f, -2f);
-            var tabText = Ui.Label(reportTab, "보고서", 20, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Stretch(tabText.rectTransform);
-            var tabButton = reportTab.gameObject.AddComponent<Button>();
-            tabButton.transition = Selectable.Transition.None;
-            tabButton.targetGraphic = tabImage;
-            tabButton.onClick.AddListener(() => _g.Report.OpenBoardTab());
+
         }
 
         private void RebuildItems()
