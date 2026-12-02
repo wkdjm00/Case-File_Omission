@@ -21,6 +21,7 @@ namespace CaseFileOmission.Playtest
     {
         private readonly PlaytestGame _g;
         private string _selectedClue;
+        private float _clueListScrollPosition = 1f;
         private ClueFormat _tab = ClueFormat.Document;
         private readonly Dictionary<int, string> _drafts = new Dictionary<int, string>();
         private readonly Dictionary<int, string> _feedback = new Dictionary<int, string>();
@@ -453,7 +454,12 @@ namespace CaseFileOmission.Playtest
             var button = rt.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
             button.targetGraphic = g;
-            button.onClick.AddListener(() => { _tab = tab; Rebuild(); });
+            button.onClick.AddListener(() =>
+            {
+                _tab = tab;
+                _clueListScrollPosition = 1f;
+                Rebuild();
+            });
             var text = Ui.Label(rt, label, 18, active ? Ink : InkDim, TextAnchor.MiddleCenter);
             text.fontStyle = active ? FontStyles.Bold : FontStyles.Normal;
             Ui.Stretch(text.rectTransform);
@@ -515,8 +521,20 @@ namespace CaseFileOmission.Playtest
             {
                 string cid = id;
                 float tilt = noteIndex++ % 2 == 0 ? -0.25f : 0.25f;
-                ClueStrip(list, Art, PlaytestTexts.MaterialTitle(s, cid), cid == _selectedClue, () => { _selectedClue = cid; Rebuild(); }, tilt);
+                ClueStrip(list, Art, PlaytestTexts.MaterialTitle(s, cid), cid == _selectedClue, () =>
+                {
+                    var scroll = list.GetComponentInParent<ScrollRect>();
+                    if (scroll != null)
+                        _clueListScrollPosition = scroll.verticalNormalizedPosition;
+                    _selectedClue = cid;
+                    Rebuild();
+                }, tilt);
             }
+
+            // 단서 선택 뒤 화면을 다시 그려도 목록이 맨 위로 튀지 않도록 스크롤 위치를 유지한다.
+            var listScroll = list.GetComponentInParent<ScrollRect>();
+            if (listScroll != null)
+                listScroll.verticalNormalizedPosition = _clueListScrollPosition;
         }
 
         /// <summary>
