@@ -206,8 +206,8 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 방 사이 배치는 고정 좌표를 사용한다. 방 안의 오브젝트 배치는 Rooms 폴더의 프리팹에서 직접 편집한다.
-        /// 계약이 바뀌어도 방 배치 데이터는 다시 무작위 생성하지 않는다.
+        /// 참고 이미지형 방 배치를 의뢰 ID 시드로 한 번 생성한다. 같은 의뢰에서는 저장·불러오기 후에도 위치가 유지되고,
+        /// 방 내부 가구 배치는 Rooms 폴더 프리팹에 저장된 배치를 그대로 사용한다.
         /// </summary>
         private void EnsureLayoutFor(GameSession s)
         {
