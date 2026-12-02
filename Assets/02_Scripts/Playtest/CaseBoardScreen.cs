@@ -67,7 +67,6 @@ namespace CaseFileOmission.Playtest
         private GameObject _canvasObject;
         private RectTransform _canvasRect;
         private RectTransform _cardsLayer;
-        private RectTransform _fallbackPinsLayer;
         private readonly Dictionary<string, RectTransform> _cards = new Dictionary<string, RectTransform>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _pins = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
@@ -111,7 +110,6 @@ namespace CaseFileOmission.Playtest
             _canvasObject = null;
             _canvasRect = null;
             _cardsLayer = null;
-            _fallbackPinsLayer = null;
             _state = null;
             _threadFrom = null;
         }
@@ -186,7 +184,6 @@ namespace CaseFileOmission.Playtest
             _canvasRect.localScale = Vector3.one * scale;
 
             _cardsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "CluePapers"));
-            _fallbackPinsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "PinFallbacks"));
         }
 
         private void RebuildItems()
@@ -196,7 +193,6 @@ namespace CaseFileOmission.Playtest
             ClearWorldObjects();
             _cards.Clear();
             Ui.Clear(_cardsLayer);
-            Ui.Clear(_fallbackPinsLayer);
 
             // 붉은 실은 종이 뒤, 3D 압정은 종이 앞에 둔다.
             foreach (var link in _state.Links)
@@ -211,7 +207,7 @@ namespace CaseFileOmission.Playtest
                 if (_g.Desk.CaseBoardPinPrefab != null)
                     CreateModelPin(item);
                 else
-                    CreateFallbackPin(item, art);
+                    CreateFallbackPin(item, art, card);
             }
 
             UpdatePinsAndThreads();
@@ -324,14 +320,13 @@ namespace CaseFileOmission.Playtest
             _pins[item.ItemId] = pin;
         }
 
-        private void CreateFallbackPin(CaseBoardItem item, FieldArt art)
+        private void CreateFallbackPin(CaseBoardItem item, FieldArt art, RectTransform card)
         {
-            var pin = Ui.Rect(_fallbackPinsLayer, "Pin_" + item.ItemId);
+            // 모델이 연결되지 않은 환경에서도 압정 표식은 종이의 상단에 붙어서 함께 이동한다.
+            var pin = Ui.Rect(card, "Pin_" + item.ItemId);
             pin.anchorMin = pin.anchorMax = new Vector2(0.5f, 0.5f);
-            pin.sizeDelta = new Vector2(38, 38);
-            pin.anchoredPosition = NormalizedToCanvas(item.X, item.Y)
-                + new Vector2(0, NoteHeight * 0.5f - 15f);
-            pin.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
+            pin.sizeDelta = new Vector2(34, 34);
+            pin.anchoredPosition = new Vector2(0, NoteHeight * 0.5f - 15f);
             if (art.CaseBoardPin != null)
             {
                 var raw = pin.gameObject.AddComponent<RawImage>();
