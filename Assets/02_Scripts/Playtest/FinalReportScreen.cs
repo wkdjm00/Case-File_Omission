@@ -151,7 +151,7 @@ namespace CaseFileOmission.Playtest
                 IncludeProjection(bounds, normal, ref minDepth, ref maxDepth);
             }
 
-            float paperWidth = Mathf.Clamp((maxRight - minRight) * 0.72f, 0.34f, 0.52f);
+            float paperWidth = Mathf.Clamp((maxRight - minRight) * 0.82f, 0.42f, 0.62f);
             const float paperPixelWidth = 920f;
             const float paperPixelHeight = 1240f;
             float unitsPerPixel = paperWidth / paperPixelWidth;
