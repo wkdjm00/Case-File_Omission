@@ -345,6 +345,10 @@ namespace CaseFileOmission.Playtest
             inst.name = "RoomPrefab_" + entry.Prefab.name;
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
+            // 원본 방 프리팹의 구조 벽·바닥·천장 충돌체는 고정 배치용이다.
+            // 랜덤 배치에서는 이 충돌체가 새 통로 위치를 무시하고 출입구를 막으므로,
+            // 구조 충돌체만 비활성화하고 가구(Col_*) 충돌체는 그대로 유지한다.
+            ConfigureRoomPrefabColliders(inst.transform);
             PlaceCandlesOnStands(inst.transform);
             _roomPrefabInstances[room.RoomId] = inst.transform;
 
@@ -359,6 +363,28 @@ namespace CaseFileOmission.Playtest
             // 프리팹의 Colliders와 가구 배치는 런타임 코드에서 비활성화하거나 이동하지 않는다.
             // 충돌 판정은 프리팹 안에 실제로 설정된 콜라이더만 사용한다.
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
+        }
+
+        /// <summary>
+        /// 고정 방 배치의 구조 충돌체를 끈다. 통로에 대응하는 벽과 바닥은
+        /// 현재 랜덤 레이아웃에서 다시 생성하므로, 원본의 전체 벽 콜라이더가 문을 막으면 안 된다.
+        /// 가구용 Col_* 충돌체는 건드리지 않는다.
+        /// </summary>
+        private static void ConfigureRoomPrefabColliders(Transform roomRoot)
+        {
+            if (roomRoot == null) return;
+            var colliderRoot = roomRoot.Find("Colliders");
+            if (colliderRoot == null) return;
+
+            foreach (var collider in colliderRoot.GetComponentsInChildren<Collider>(true))
+            {
+                if (collider == null) continue;
+                string name = collider.gameObject.name;
+                bool structural = name == "Floor"
+                    || name == "Ceiling"
+                    || name.StartsWith("Wall_", StringComparison.Ordinal);
+                if (structural) collider.enabled = false;
+            }
         }
 
         /// <summary>
@@ -501,8 +527,8 @@ namespace CaseFileOmission.Playtest
             float y = bottom + height * 0.5f;
             wall.transform.position = axis == 'X' ? new Vector3(coord, y, mid) : new Vector3(mid, y, coord);
             wall.transform.localScale = axis == 'X' ? new Vector3(t, height, len) : new Vector3(len, height, t);
-            // 코드 생성 벽은 시각용만 둔다. 이동을 막는 콜라이더는 프리팹에 배치된 것만 허용한다.
-            Destroy(wall.GetComponent<Collider>());
+            // 이 벽의 자동 BoxCollider를 유지해 보이는 벽과 실제 통행 차단을 일치시킨다.
+            // 문 개구부는 Subtract 단계에서 벽 자체를 만들지 않으므로 통로는 열린다.
             var r = wall.GetComponent<Renderer>();
             r.sharedMaterial = mat;
             if (!Mathf.Approximately(tilesX, 1f))
@@ -691,7 +717,13 @@ namespace CaseFileOmission.Playtest
             if (r != null)
                 point = new Vector3(Mathf.Clamp(point.x, r.MinX + 0.35f, r.MaxX - 0.35f), 0, Mathf.Clamp(point.z, r.MinZ + 0.35f, r.MaxZ - 0.35f));
             if (!IsSafePiecePosition(point)) point = SlotPosition(toRoom, 0, s.PlayerId);
-            if (!MovePieceAlongSafePath(piece, point)) piece.Snap(point);
+            if (!MovePieceAlongSafePath(piece, point))
+            {
+                // 우회 경로가 없으면 목표 지점으로 관통 이동하지 말고, 현재 방의 안전한 자리를 시도한다.
+                var fallback = SlotPosition(s.PlayerRoom ?? toRoom, 0, s.PlayerId);
+                if (IsSafePiecePosition(fallback))
+                    MovePieceAlongSafePath(piece, fallback);
+            }
         }
 
         public static string RoomAtPoint(Vector3 p) => RoomAt(p);
@@ -1148,7 +1180,12 @@ namespace CaseFileOmission.Playtest
             if (!_pieces.TryGetValue(playerId, out var piece) || !_interactionPoints.TryGetValue(roomId, out var point)) return;
             var target = point.position + new Vector3(TempLayoutV1.InteractionRange * 0.5f, 0, 0);
             if (!IsSafePiecePosition(target)) target = SlotPosition(roomId, 0, playerId);
-            if (!MovePieceAlongSafePath(piece, target)) piece.Snap(target);
+            if (!MovePieceAlongSafePath(piece, target))
+            {
+                var fallback = SlotPosition(roomId, 0, playerId);
+                if (IsSafePiecePosition(fallback))
+                    MovePieceAlongSafePath(piece, fallback);
+            }
         }
 
         public bool IsAnyPieceMoving => _pieces.Values.Any(p => p.IsMoving);
@@ -1244,7 +1281,8 @@ namespace CaseFileOmission.Playtest
         {
             if (piece == null) return false;
             var route = FindAvoidancePath(piece.transform.position, target);
-            if (route == null) { piece.Snap(target); return false; }
+            // 경로가 없을 때 막힌 목표점으로 순간이동시키지 않는다.
+            if (route == null) return false;
             piece.MoveAlong(route);
             return true;
         }
