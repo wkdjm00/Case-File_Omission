@@ -101,11 +101,11 @@ namespace CaseFileOmission.Rooms
             Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 12.5f, 12.5f),
             Room(HouseLayoutFactory.Reception, -12.125f, 0f, 11.25f, 7.5f),
             Room(HouseLayoutFactory.Dining, -12.75f, -7.75f, 11.25f, 7.5f),
-            Room(HouseLayoutFactory.Kitchen, -1.375f, -10.75f, 11f, 8.5f),
-            Room(HouseLayoutFactory.PantryUtility, 8.375f, -10.75f, 8f, 7f),
+            Room(HouseLayoutFactory.Kitchen, -0.875f, -11.25f, 12f, 9.5f),
+            Room(HouseLayoutFactory.PantryUtility, 10.375f, -11f, 10f, 9f),
             Room(HouseLayoutFactory.CorridorStairs, 0f, 10.5f, 4f, 8f),
             Room(HouseLayoutFactory.Bedroom, -6f, 10.5f, 7.5f, 6.25f),
-            Room(HouseLayoutFactory.Study, 7.25f, 10.75f, 10f, 8.5f),
+            Room(HouseLayoutFactory.Study, 7.75f, 11.25f, 11f, 9.5f),
         };
 
         private static readonly DoorLayout[] V1Doors =
@@ -114,7 +114,7 @@ namespace CaseFileOmission.Rooms
             Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 6.375f),
             Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -12.125f, -3.875f),
             Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -7f, -8.6875f),
-            Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 4.25f, -10.75f),
+            Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 5.25f, -11.25f),
             Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -2.125f, 10.5f),
             Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 2.125f, 10.75f),
         };
