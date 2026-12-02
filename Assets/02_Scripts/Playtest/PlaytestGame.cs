@@ -65,6 +65,7 @@ namespace CaseFileOmission.Playtest
         private float _trustAtStart, _handlerSuspicionAtStart;
         private string _resultShownFor;
         private bool _meetingResultOpen;
+        private int _meetingResultOpenedFrame = -1;
 
         private ComputerScreen _computer;
         private ReportScreen _report;
@@ -833,6 +834,7 @@ namespace CaseFileOmission.Playtest
         {
             Ui.Clear(_modalLayer);
             _meetingResultOpen = true;
+            _meetingResultOpenedFrame = Time.frameCount;
 
             var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "MeetingResultOverlay"));
             var shade = overlay.gameObject.AddComponent<Image>();
@@ -1310,6 +1312,10 @@ namespace CaseFileOmission.Playtest
             // 회의 결론 기록지는 버튼 없이 클릭 또는 Enter/Esc로 닫는다.
             if (_meetingResultOpen)
             {
+                // 판정 버튼을 누른 같은 프레임의 마우스 클릭이 결과지를 즉시 닫지 않게 한다.
+                if (Time.frameCount == _meetingResultOpenedFrame)
+                    return;
+
                 bool dismiss = kb != null &&
                     (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
                      || kb.escapeKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
