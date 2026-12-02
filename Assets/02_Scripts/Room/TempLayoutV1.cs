@@ -170,7 +170,7 @@ namespace CaseFileOmission.Rooms
             return issues;
         }
 
-        /// <summary>문이 두 방 사이 벽(두께 0.2 m) 안에 있고, 벽을 따라 문 폭 전체가 두 방 모두와 맞닿는지.</summary>
+        /// <summary>문이 두 방 사이 벽(두께 0.25 m) 안에 있고, 벽을 따라 문 폭 전체가 두 방 모두와 맞닿는지.</summary>
         public static bool DoorFitsWall(DoorLayout d, RoomRect a, RoomRect b)
         {
             const float eps = 0.01f;
