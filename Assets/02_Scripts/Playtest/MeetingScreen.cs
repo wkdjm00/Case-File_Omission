@@ -588,7 +588,7 @@ namespace CaseFileOmission.Playtest
         {
             var s = S;
             var resolution = s.LastCardResolution;
-            if (resolution == null) return pages;
+            if (resolution == null) return new List<(string, string)>();
 
             var reactions = resolution.Judgements
                 .Where(j => j.Participated && !(j.RaisesQuestion && !j.LieDetected))
