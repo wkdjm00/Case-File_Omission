@@ -29,21 +29,17 @@ namespace CaseFileOmission.Playtest
         // 사건보드를 확대해 둔 상태에서 여는 보고서 탭. 별도 전체 화면이 아니라 아래쪽 서류 띠만 겹친다.
         private RectTransform _boardTabRoot;
         private RectTransform _boardTabDragGhost;
-        private ClueFormat _boardTabFormat = ClueFormat.Document;
+        private bool _boardMode;
 
         public ReportScreen(PlaytestGame g) => _g = g;
 
         private GameSession S => _g.Session;
         private FieldArt Art => _g.Art ?? new FieldArt();
-        public bool IsBoardTabOpen => _boardTabRoot != null;
+        public bool IsBoardTabOpen => _boardMode && _boardTabRoot != null;
 
         public void Open()
         {
-            if (_g.CaseBoard != null && _g.CaseBoard.IsOpen)
-            {
-                OpenBoardTab();
-                return;
-            }
+            _boardMode = _g.CaseBoard != null && _g.CaseBoard.IsOpen;
             Rebuild();
         }
 
@@ -185,199 +181,71 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        // ───────── 사건보드에 올릴 단서 선택 탭 ─────────
+        // ───────── 사건보드에서 사용하는 기존 보고서 화면 ─────────
 
         /// <summary>
-        /// 사건보드 확대 화면을 유지하면서 아래쪽에 보고서의 단서 탭만 펼친다.
-        /// 단서 그림을 위로 끌어 실제 보드 모델 위에 놓을 수 있다.
+        /// 사건보드가 확대된 상태에서는 새 보고서 UI를 만들지 않고,
+        /// 기존 보고서의 분류 탭·단서 목록·선택 단서 사진을 아래쪽에 그대로 배치한다.
+        /// 선택한 단서 사진을 위쪽 사건보드로 드래그하면 보드에 배치된다.
         /// </summary>
         public void OpenBoardTab()
         {
             if (_g.CaseBoard == null || !_g.CaseBoard.IsOpen)
             {
+                _boardMode = false;
                 Rebuild();
                 return;
             }
-            BuildBoardTab();
+
+            _boardMode = true;
+            Rebuild();
         }
 
         public void CloseBoardTab()
         {
-            DestroyBoardTabVisual();
+            _boardMode = false;
+            _g.CloseWindow();
+            _g.RefreshHud();
         }
 
-        /// <summary>PlaytestGame의 공통 창 닫기 경로에서도 탭 참조가 남지 않게 한다.</summary>
+        /// <summary>PlaytestGame의 공통 창 닫기 경로에서 보드용 보고서 화면 참조도 정리한다.</summary>
         public void DestroyBoardTabVisual()
         {
             if (_boardTabRoot != null)
                 UnityEngine.Object.Destroy(_boardTabRoot.gameObject);
             _boardTabRoot = null;
+            if (_boardTabDragGhost != null)
+                UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
             _boardTabDragGhost = null;
         }
 
-        private void BuildBoardTab()
+        public void BeginClueImageDrag(PointerEventData e)
         {
-            DestroyBoardTabVisual();
-            _boardTabRoot = Ui.Stretch(Ui.Rect(_g.WindowLayer, "ReportTab_OnCaseBoard"));
-
-            // 종이 탭은 화면 아래쪽에만 있으며, 실제 사건보드는 위쪽에 계속 보인다.
-            var paper = Ui.Anchor(Ui.Rect(_boardTabRoot, "ReportTabPaper"), 0.012f, 0.015f, 0.988f, 0.405f);
-            var background = paper.gameObject.AddComponent<Image>();
-            background.color = new Color(0.91f, 0.87f, 0.77f, 0.985f);
-            background.raycastTarget = true;
-            paper.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0f, 5f);
-
-            var title = Ui.Label(paper, "보고서", 24, Ink, TextAnchor.MiddleLeft);
-            Ui.Anchor(title.rectTransform, 0.022f, 0.79f, 0.13f, 0.97f);
-
-            DrawBoardTabLabel(paper, "기록", ClueFormat.Document, 0.15f, 0.24f);
-            DrawBoardTabLabel(paper, "증언", ClueFormat.Testimony, 0.25f, 0.34f);
-            DrawBoardTabLabel(paper, "물증", ClueFormat.PhysicalObject, 0.35f, 0.44f);
-
-            var instruction = Ui.Label(paper, "단서 그림을 위쪽 사건보드로 끌어 놓기  ·  Esc로 접기", 17, InkDim, TextAnchor.MiddleRight);
-            Ui.Anchor(instruction.rectTransform, 0.47f, 0.79f, 0.975f, 0.97f);
-
-            var rule = Ui.Panel(paper, "ReportTabRule", InkDim);
-            Ui.Anchor(rule, 0.02f, 0.765f, 0.98f, 0.77f);
-
-            BuildBoardTabClues(paper);
-        }
-
-        private void DrawBoardTabLabel(RectTransform paper, string label, ClueFormat format, float x0, float x1)
-        {
-            bool selected = _boardTabFormat == format;
-            var tab = Ui.Anchor(Ui.Rect(paper, "Tab_" + label), x0, 0.80f, x1, 0.965f);
-            tab.gameObject.AddComponent<Image>().color = selected
-                ? new Color(0.72f, 0.66f, 0.55f, 0.75f)
-                : new Color(0f, 0f, 0f, 0f);
-            var text = Ui.Label(tab, label, 18, selected ? InkRed : InkDim, TextAnchor.MiddleCenter);
-            Ui.Stretch(text.rectTransform);
-            var button = tab.gameObject.AddComponent<Button>();
-            button.transition = Selectable.Transition.None;
-            button.targetGraphic = tab.GetComponent<Image>();
-            button.onClick.AddListener(() =>
-            {
-                _boardTabFormat = format;
-                BuildBoardTab();
-            });
-        }
-
-        private void BuildBoardTabClues(RectTransform paper)
-        {
-            var s = S;
-            if (s == null || s.CurrentContract == null)
-            {
-                var none = Ui.Label(paper, "진행 중인 의뢰가 없습니다.", 18, InkDim, TextAnchor.MiddleCenter);
-                Ui.Anchor(none.rectTransform, 0.04f, 0.10f, 0.96f, 0.70f);
+            if (!_boardMode || _boardTabRoot == null || string.IsNullOrEmpty(_selectedClue)
+                || S == null || !S.Clues.Exists(_selectedClue))
                 return;
-            }
 
-            var viewportRoot = Ui.Anchor(Ui.Rect(paper, "ClueTray"), 0.018f, 0.07f, 0.982f, 0.735f);
-            var viewport = Ui.Stretch(Ui.Rect(viewportRoot, "Viewport"));
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var viewportHit = viewport.gameObject.AddComponent<Image>();
-            viewportHit.color = new Color(0f, 0f, 0f, 0f);
-            viewportHit.raycastTarget = true;
-
-            var scroll = viewportRoot.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = true;
-            scroll.vertical = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 45f;
-            scroll.viewport = viewport;
-
-            var content = Ui.Rect(viewport, "Content");
-            content.anchorMin = new Vector2(0f, 0f);
-            content.anchorMax = new Vector2(0f, 1f);
-            content.pivot = new Vector2(0f, 0.5f);
-            content.anchoredPosition = Vector2.zero;
-
-            var clues = s.Clues.GetAllClueIds(s.CurrentContract.ContractId)
-                .Where(id =>
-                {
-                    var format = s.Clues.GetDefinition(id).Format;
-                    return _boardTabFormat == ClueFormat.Document
-                        ? format == ClueFormat.Document || format == ClueFormat.Recording
-                        : format == _boardTabFormat;
-                })
-                .ToList();
-
-            const float cardWidth = 118f;
-            const float stride = 132f;
-            content.sizeDelta = new Vector2(Mathf.Max(1f, 14f + clues.Count * stride), 0f);
-
-            if (clues.Count == 0)
-            {
-                var empty = Ui.Label(content, "아직 이 종류의 단서가 없습니다.", 18, InkDim, TextAnchor.MiddleLeft);
-                empty.rectTransform.anchorMin = empty.rectTransform.anchorMax = new Vector2(0f, 0.5f);
-                empty.rectTransform.pivot = new Vector2(0f, 0.5f);
-                empty.rectTransform.sizeDelta = new Vector2(400f, 52f);
-                empty.rectTransform.anchoredPosition = new Vector2(12f, 0f);
-            }
-
-            for (int i = 0; i < clues.Count; i++)
-            {
-                string id = clues[i];
-                var clueCard = Ui.Rect(content, "ClueDrag_" + id);
-                clueCard.anchorMin = clueCard.anchorMax = new Vector2(0f, 0.5f);
-                clueCard.pivot = new Vector2(0f, 0.5f);
-                clueCard.sizeDelta = new Vector2(cardWidth, 104f);
-                clueCard.anchoredPosition = new Vector2(8f + i * stride, 0f);
-                clueCard.gameObject.AddComponent<Image>().color = new Color(0.98f, 0.96f, 0.9f, 1f);
-                clueCard.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1f, -2f);
-
-                string titleText = PlaytestTexts.MaterialTitle(s, id);
-                var definition = s.Clues.GetDefinition(id);
-                var texture = Art.ClueImageFor(titleText, definition.Format);
-                if (texture != null)
-                {
-                    var imageArea = Ui.Anchor(Ui.Rect(clueCard, "CluePicture"), 0.09f, 0.27f, 0.91f, 0.94f);
-                    var raw = imageArea.gameObject.AddComponent<RawImage>();
-                    raw.texture = texture;
-                    raw.raycastTarget = false;
-                    var fit = imageArea.gameObject.AddComponent<AspectRatioFitter>();
-                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                    fit.aspectRatio = (float)texture.width / Mathf.Max(1, texture.height);
-                }
-
-                var caption = Ui.Label(clueCard, titleText, 12, Ink, TextAnchor.MiddleCenter);
-                Ui.Anchor(caption.rectTransform, 0.03f, 0.035f, 0.97f, 0.27f);
-                caption.enableAutoSizing = true;
-                caption.fontSizeMin = 9;
-                caption.fontSizeMax = 12;
-                caption.textWrappingMode = TextWrappingModes.Normal;
-                caption.overflowMode = TextOverflowModes.Ellipsis;
-
-                var drag = clueCard.gameObject.AddComponent<ReportClueDrag>();
-                drag.ClueId = id;
-                drag.Owner = this;
-            }
-
-            scroll.content = content;
-            scroll.horizontalNormalizedPosition = 0f;
-        }
-
-        public void BeginBoardTabDrag(ReportClueDrag drag, PointerEventData e)
-        {
-            if (_boardTabRoot == null || drag == null || S == null) return;
             if (_boardTabDragGhost != null)
                 UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
 
-            string titleText = PlaytestTexts.MaterialTitle(S, drag.ClueId);
-            var definition = S.Clues.GetDefinition(drag.ClueId);
+            string titleText = PlaytestTexts.MaterialTitle(S, _selectedClue);
+            var definition = S.Clues.GetDefinition(_selectedClue);
             var texture = Art.ClueImageFor(titleText, definition.Format);
 
-            _boardTabDragGhost = Ui.Rect(_boardTabRoot, "DraggingClue_" + drag.ClueId);
+            _boardTabDragGhost = Ui.Rect(_boardTabRoot, "DraggingReportImage_" + _selectedClue);
             _boardTabDragGhost.anchorMin = _boardTabDragGhost.anchorMax = new Vector2(0.5f, 0.5f);
             _boardTabDragGhost.pivot = new Vector2(0.5f, 0.5f);
-            _boardTabDragGhost.sizeDelta = new Vector2(140f, 132f);
+            _boardTabDragGhost.sizeDelta = new Vector2(235f, 205f);
             _boardTabDragGhost.SetAsLastSibling();
-            _boardTabDragGhost.gameObject.AddComponent<Image>().color = new Color(0.98f, 0.96f, 0.9f, 0.97f);
+
+            var paper = _boardTabDragGhost.gameObject.AddComponent<Image>();
+            paper.color = new Color(0.98f, 0.96f, 0.9f, 0.98f);
+            paper.raycastTarget = false;
             _boardTabDragGhost.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3f, -4f);
 
             if (texture != null)
             {
-                var image = Ui.Anchor(Ui.Rect(_boardTabDragGhost, "Image"), 0.08f, 0.30f, 0.92f, 0.94f);
+                var image = Ui.Anchor(Ui.Rect(_boardTabDragGhost, "Image"), 0.08f, 0.23f, 0.92f, 0.94f);
                 var raw = image.gameObject.AddComponent<RawImage>();
                 raw.texture = texture;
                 raw.raycastTarget = false;
@@ -385,37 +253,39 @@ namespace CaseFileOmission.Playtest
                 fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
                 fit.aspectRatio = (float)texture.width / Mathf.Max(1, texture.height);
             }
-            var caption = Ui.Label(_boardTabDragGhost, titleText, 12, Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(caption.rectTransform, 0.025f, 0.035f, 0.975f, 0.30f);
+
+            var caption = Ui.Label(_boardTabDragGhost, titleText, 13, Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(caption.rectTransform, 0.025f, 0.025f, 0.975f, 0.23f);
             caption.raycastTarget = false;
-            MoveBoardTabDrag(drag, e);
+            MoveClueImageDrag(e);
         }
 
-        public void MoveBoardTabDrag(ReportClueDrag drag, PointerEventData e)
+        public void MoveClueImageDrag(PointerEventData e)
         {
             if (_boardTabRoot == null || _boardTabDragGhost == null) return;
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    _boardTabRoot, e.position, null, out var local))
+                    _boardTabRoot, e.position, e.pressEventCamera, out var local))
                 _boardTabDragGhost.anchoredPosition = local;
         }
 
-        public void EndBoardTabDrag(ReportClueDrag drag, PointerEventData e)
+        public void EndClueImageDrag(PointerEventData e)
         {
             if (_boardTabDragGhost != null)
                 UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
             _boardTabDragGhost = null;
 
-            if (drag == null || _g.CaseBoard == null || !_g.CaseBoard.IsOpen)
+            if (!_boardMode || string.IsNullOrEmpty(_selectedClue)
+                || _g.CaseBoard == null || !_g.CaseBoard.IsOpen)
                 return;
 
-            // 보고서 종이 위나 화면 밖에 놓으면 보드에 올리지 않는다.
-            if (e.position.y < Screen.height * 0.40f)
+            // 화면 아래 보고서 종이에 놓으면 아무 일도 하지 않는다.
+            if (e.position.y < Screen.height * 0.34f)
                 return;
 
-            if (_g.CaseBoard.TryAddFromReport(drag.ClueId, e.position))
-                _g.Toast("단서를 사건보드에 붙였다.");
+            if (_g.CaseBoard.TryAddFromReport(_selectedClue, e.position))
+                _g.Toast("선택한 보고서 단서를 사건보드에 붙였다.");
             else
-                _g.Toast("단서 그림을 실제 사건보드 표면 위에 놓아야 한다.");
+                _g.Toast("단서 이미지를 사건보드 표면 안쪽에 놓아야 한다.");
         }
 
         // ───────── 2·3. 보고서 내용 ─────────
