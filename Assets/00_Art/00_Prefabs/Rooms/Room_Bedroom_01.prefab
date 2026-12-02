@@ -7121,7 +7121,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6002928663279676579, guid: 325491938aad6f84089be2a188a2ac50, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.15
+      value: 0.3
       objectReference: {fileID: 0}
     - target: {fileID: 6002928663279676579, guid: 325491938aad6f84089be2a188a2ac50, type: 3}
       propertyPath: m_LocalPosition.y
@@ -7129,7 +7129,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6002928663279676579, guid: 325491938aad6f84089be2a188a2ac50, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 7.92
+      value: 5.6
       objectReference: {fileID: 0}
     - target: {fileID: 6002928663279676579, guid: 325491938aad6f84089be2a188a2ac50, type: 3}
       propertyPath: m_LocalRotation.w
