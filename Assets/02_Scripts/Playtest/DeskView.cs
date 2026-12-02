@@ -267,7 +267,13 @@ namespace CaseFileOmission.Playtest
                 float width = Mathf.Max(b.size.x, b.size.z) * 0.94f;
                 float height = b.size.y * 0.92f;
                 float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                float dist = Mathf.Max(height * 0.56f / half, width * 0.56f / (half * 16f / 9f));
+                float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
+                const float screenFill = 0.92f;
+                // 세로 화각 기준 실제 화면 투영 크기로 계산한다. 이전 식은 거리 여유를 두 번 곱해
+                // 사건보드가 화면 중앙에 작게 남았으므로, 가로·세로 중 먼저 닿는 쪽에 맞춰 거의 꽉 채운다.
+                float dist = Mathf.Max(
+                    height / (2f * half * screenFill),
+                    width / (2f * half * aspect * screenFill));
                 position = center + normal * dist + Vector3.up * 0.03f;
                 rotation = Quaternion.LookRotation(center - position, Vector3.up);
                 return true;
