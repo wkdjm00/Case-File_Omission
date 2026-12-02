@@ -14,8 +14,23 @@ namespace CaseFileOmission.Playtest.Editor
     /// P0 테스트 씬(Assets/01_Scenes/P0_Playtest.unity)을 만든다. 보유 모델(말 8종·전화기·가구·소품)을 연결하고
     /// 방별 소품 배치(TEST_TEMP)를 데이터로 넣는다. 다시 실행하면 씬을 새로 만든다.
     /// </summary>
+    [InitializeOnLoad]
     public static class PlaytestSceneBuilder
     {
+        static PlaytestSceneBuilder()
+        {
+            // 방 프리팹 편집 화면을 열면 바닥·벽·충돌체를 자동으로 선택 잠금한다.
+            PrefabStage.prefabStageOpened += stage =>
+            {
+                if (stage == null || !stage.assetPath.StartsWith(RoomsDir)) return;
+                EditorApplication.delayCall += () =>
+                {
+                    if (PrefabStageUtility.GetCurrentPrefabStage() == stage)
+                        SetRoomStructurePicking(true);
+                };
+            };
+        }
+
         public const string ScenePath = "Assets/01_Scenes/P0_Playtest.unity";
 
         private const string Pieces = "Assets/00_Art/00_Prefabs/Game_Piece/";
@@ -148,9 +163,16 @@ namespace CaseFileOmission.Playtest.Editor
         {
             var map = new (string room, string file)[]
             {
-                (HouseLayoutFactory.EntranceHall, "Room_Hall"), (HouseLayoutFactory.Reception, "Room_Reception"),
-                (HouseLayoutFactory.Dining, "Room_Dining"), (HouseLayoutFactory.Kitchen, "Room_Kitchen"),
-                (HouseLayoutFactory.PantryUtility, "Room_Pantry"), (HouseLayoutFactory.Bedroom, "Room_Bedroom"),
+                (HouseLayoutFactory.EntranceHall, "Room_Hall"),
+                (HouseLayoutFactory.Reception, "Room_Reception"),
+                (HouseLayoutFactory.Dining, "Room_Dining"),
+                (HouseLayoutFactory.Kitchen, "Room_Kitchen"),
+                // 창고 2종, 침실 3종. BoardView가 같은 방 종류 중 하나를 의뢰별로 선택한다.
+                (HouseLayoutFactory.PantryUtility, "Room_Pantry_01"),
+                (HouseLayoutFactory.PantryUtility, "Room_Pantry_02"),
+                (HouseLayoutFactory.Bedroom, "Room_Bedroom_01"),
+                (HouseLayoutFactory.Bedroom, "Room_Bedroom_02"),
+                (HouseLayoutFactory.Bedroom, "Room_Bedroom_03"),
                 (HouseLayoutFactory.Study, "Room_Study")
             };
             return map.Select(m => new BoardView.RoomPrefab { RoomId = m.room, Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + m.file + ".prefab") })
@@ -398,7 +420,8 @@ namespace CaseFileOmission.Playtest.Editor
                 return true;
 
             // Shell은 방 프리팹의 바닥·벽 묶음, Walls는 게임보드에서 생성한 벽 묶음이다.
-            if (name == "Shell" || name == "Walls")
+            // Colliders는 가구 충돌체의 편집용 묶음이므로 가구 본체를 고칠 때 함께 움직이지 않게 잠근다.
+            if (name == "Shell" || name == "Walls" || name == "Colliders")
             {
                 includeDescendants = true;
                 return true;
