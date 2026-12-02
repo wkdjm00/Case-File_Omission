@@ -1382,6 +1382,7 @@ namespace CaseFileOmission.Game
         {
             public string PresenterId, MaterialId, TargetId;
             public readonly List<string> AcceptedBy = new List<string>();
+            public readonly List<CardJudgement> Judgements = new List<CardJudgement>();
         }
 
         /// <summary>마지막으로 플레이어 차례까지 진행하는 동안 다른 참가자가 낸 카드·넘김(넘김은 MaterialId null).</summary>
@@ -1443,6 +1444,7 @@ namespace CaseFileOmission.Game
             foreach (var delta in LastCardResolution.SuspicionDeltas)
                 ApplySuspicionDelta(delta);
 
+            play.Judgements.AddRange(LastCardResolution.Judgements);
             var inputs = OpinionInputsFor(known.MaterialId, distorted: false).ToList();
             foreach (var judgement in LastCardResolution.Judgements.Where(j => j.Participated && j.Accepts))
             {
