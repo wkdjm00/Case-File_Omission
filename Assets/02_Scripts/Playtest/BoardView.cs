@@ -395,8 +395,7 @@ namespace CaseFileOmission.Playtest
                 candle.transform.localPosition = new Vector3(0f, 0.0367f, 0.0317f);
                 candle.transform.localRotation = Quaternion.identity;
                 candle.transform.localScale = new Vector3(0.4336f, 0.5511f, 0.4336f);
-                foreach (var collider in candle.GetComponentsInChildren<Collider>(true))
-                    collider.enabled = false;
+                // 촛불 프리팹의 콜라이더 설정은 그대로 유지한다.
             }
         }
 
@@ -630,7 +629,7 @@ namespace CaseFileOmission.Playtest
             go.transform.position = RoomCenter(p.RoomId) + p.LocalPosition;
             go.transform.rotation = Quaternion.Euler(0, p.RotationY, 0);
             go.transform.localScale = Vector3.one * p.Scale;
-            foreach (var c in go.GetComponentsInChildren<Collider>()) c.enabled = false;
+            // 배치한 프리팹의 콜라이더를 코드에서 비활성화하지 않는다.
         }
 
         // ───────────────────────── 인물 말 ─────────────────────────
