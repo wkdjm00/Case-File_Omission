@@ -5465,7 +5465,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 336536987782831763, guid: cbc8aa5f56de4ee4cbb8032692e20f58, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 2.25
+      value: 1.45
       objectReference: {fileID: 0}
     - target: {fileID: 336536987782831763, guid: cbc8aa5f56de4ee4cbb8032692e20f58, type: 3}
       propertyPath: m_LocalPosition.y
@@ -5609,7 +5609,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2079415132111065240, guid: 90a61b15d3126ce4dab4b5e34f496f7c, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 2.8
+      value: 2.2
       objectReference: {fileID: 0}
     - target: {fileID: 2079415132111065240, guid: 90a61b15d3126ce4dab4b5e34f496f7c, type: 3}
       propertyPath: m_LocalPosition.y
@@ -5617,7 +5617,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2079415132111065240, guid: 90a61b15d3126ce4dab4b5e34f496f7c, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -1.2
+      value: -1.65
       objectReference: {fileID: 0}
     - target: {fileID: 2079415132111065240, guid: 90a61b15d3126ce4dab4b5e34f496f7c, type: 3}
       propertyPath: m_LocalRotation.w
@@ -5675,7 +5675,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5868670270830546687, guid: f242d3b80aa182c4ca66c12caf463d98, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 3.2
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 5868670270830546687, guid: f242d3b80aa182c4ca66c12caf463d98, type: 3}
       propertyPath: m_LocalPosition.y
@@ -5683,7 +5683,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5868670270830546687, guid: f242d3b80aa182c4ca66c12caf463d98, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 1.35
+      value: 1.55
       objectReference: {fileID: 0}
     - target: {fileID: 5868670270830546687, guid: f242d3b80aa182c4ca66c12caf463d98, type: 3}
       propertyPath: m_LocalRotation.w
