@@ -745,8 +745,23 @@ namespace CaseFileOmission.Playtest
         {
             var s = Session;
             var c = s.LastContract;
-            var body = Ui.Window(WindowLayer, "의뢰 결과", () => { CloseWindow(); RefreshHud(); }, out _, 0.25f, 0.15f, 0.75f, 0.85f);
-            var content = Ui.Scroll(Ui.Stretch(Ui.Rect(body, "Scroll")));
+
+            // 의뢰 결과도 별도 회색 창이 아니라 보고서처럼 종이 위에 기록한다.
+            var overlay = Ui.Stretch(Ui.Rect(WindowLayer, "ContractResultPaperOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.42f);
+
+            var paper = Ui.Anchor(Ui.Rect(overlay, "ContractResultPaper"), 0.24f, 0.055f, 0.76f, 0.945f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+
+            var heading = Ui.Label(paper, "의뢰 결과", 30, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.885f, 0.92f, 0.96f);
+            var rule = Ui.Panel(paper, "ResultRule", ReportScreen.Ink);
+            Ui.Anchor(rule, 0.29f, 0.875f, 0.71f, 0.879f);
+
+            var scrollArea = Ui.Anchor(Ui.Rect(paper, "ResultTextArea"), 0.08f, 0.17f, 0.92f, 0.84f);
+            var content = Ui.Scroll(scrollArea, new Color(0, 0, 0, 0));
             string outcome = c.OfficialConclusion.Outcome switch
             {
                 ContractOutcome.Resolved => "정상 해결 — 공식 결론 확정",
@@ -755,18 +770,51 @@ namespace CaseFileOmission.Playtest
                 ContractOutcome.HandlerPoliceDeceased => "담당 경찰 사망으로 종료(미제 처리)",
                 _ => c.OfficialConclusion.Outcome.ToString()
             };
-            Ui.Line(content, $"사건: {PlaytestTexts.Crime(c.PoliceCrimeType)}", 22);
-            Ui.Line(content, $"결과: {outcome}", 22);
+            Ui.Line(content, $"사건: {PlaytestTexts.Crime(c.PoliceCrimeType)}", 21, ReportScreen.Ink);
+            Ui.Line(content, $"결과: {outcome}", 21, ReportScreen.InkRed);
             string accused = c.OfficialConclusion.OfficiallyAccusedNpcId;
-            Ui.Line(content, $"공식 지목: {(accused == null ? "없음" : PlaytestTexts.TempName(s, accused))}", 22);
+            Ui.Line(content, $"공식 지목: {(accused == null ? "없음" : PlaytestTexts.TempName(s, accused))}", 20, ReportScreen.Ink);
             Ui.Line(content, c.OrgCondition.HasCondition
                 ? $"조직 조건: {PlaytestTexts.Condition(s, c.OrgCondition)} → {(c.OrgCondition.Achieved == true ? "달성 (+5)" : "미달성 (-5)")}"
-                : "조직 조건: 없음 (신뢰도 변화 없음)", 20);
-            Ui.Line(content, $"조직 신뢰도: {_trustAtStart:0} → {s.Organization.Trust:0}", 22);
+                : "조직 조건: 없음 (신뢰도 변화 없음)", 19, ReportScreen.Ink);
+            Ui.Line(content, $"조직 신뢰도: {_trustAtStart:0} → {s.Organization.Trust:0}", 20, ReportScreen.Ink);
             if (c.HandlerPoliceId != null)
-                Ui.Line(content, $"담당 경찰({PlaytestTexts.PoliceName(c.HandlerPoliceId)}) 의심도: {_handlerSuspicionAtStart:0} → {s.PoliceSuspicion.GetSuspicion(c.HandlerPoliceId, s.PlayerId):0}", 22);
-            Ui.Line(content, "※ 실제 진실과 공식 결론은 별개입니다. 실제 진실은 개발용 패널(F1)에서만 확인합니다.", 18, Ui.DimTextColor);
-            Ui.Button(content, "책상으로", () => { CloseWindow(); RefreshHud(); }, true, 50, Ui.AccentColor);
+                Ui.Line(content, $"담당 경찰({PlaytestTexts.PoliceName(c.HandlerPoliceId)}) 의심도: {_handlerSuspicionAtStart:0} → {s.PoliceSuspicion.GetSuspicion(c.HandlerPoliceId, s.PlayerId):0}", 19, ReportScreen.Ink);
+            Ui.Line(content, "※ 실제 진실과 공식 결론은 별개입니다. 실제 진실은 개발용 패널(F1)에서만 확인합니다.", 16, ReportScreen.InkDim);
+
+            var button = Ui.Button(paper, "책상으로", () => { CloseWindow(); RefreshHud(); }, true, 40, ReportScreen.InkRed, 17);
+            Ui.Anchor((RectTransform)button.transform, 0.34f, 0.035f, 0.66f, 0.105f);
+        }
+
+        /// <summary>회의 결론 판정을 회의장 위에 놓인 기록지처럼 표시한다.</summary>
+        public void ShowMeetingResult(string title, string details)
+        {
+            Ui.Clear(_modalLayer);
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "MeetingResultOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.28f);
+
+            var paper = Ui.Anchor(Ui.Rect(overlay, "MeetingResultPaper"), 0.30f, 0.29f, 0.70f, 0.71f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+
+            var heading = Ui.Label(paper, title, 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.78f, 0.92f, 0.92f);
+            var rule = Ui.Panel(paper, "ResultRule", ReportScreen.Ink);
+            Ui.Anchor(rule, 0.28f, 0.765f, 0.72f, 0.77f);
+
+            var result = Ui.Label(paper, details, 20, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(result.rectTransform, 0.08f, 0.34f, 0.92f, 0.72f);
+            result.enableAutoSizing = true;
+            result.fontSizeMin = 16;
+            result.fontSizeMax = 20;
+
+            var button = Ui.Button(paper, "회의로 돌아가기", () =>
+            {
+                Ui.Clear(_modalLayer);
+                _meeting.Open();
+            }, true, 38, ReportScreen.InkRed, 16);
+            Ui.Anchor((RectTransform)button.transform, 0.27f, 0.10f, 0.73f, 0.22f);
         }
 
         private void ShowEnding()
@@ -839,12 +887,32 @@ namespace CaseFileOmission.Playtest
             bool gameOver = Session.IsGameOver;
             Current = gameOver ? View.Ending : Current;
             if (gameOver) ClearLayers();
-            var body = Ui.Window(_modalLayer, gameOver ? "게임 오버" : "엔딩", null, out _, 0.25f, 0.25f, 0.75f, 0.75f);
-            Ui.Vertical(body, 14, 20);
-            Ui.Line(body, EndingName(ending), 30);
-            Ui.Line(body, gameOver ? "모든 행동이 막혔습니다. (게임 종료)" : "이 엔딩 뒤에도 의뢰 플레이는 계속됩니다.", 21, Ui.DimTextColor);
-            if (gameOver) Ui.Button(body, "타이틀로", ShowTitle, true, 52, Ui.AccentColor);
-            else Ui.Button(body, "계속", () => { Ui.Clear(_modalLayer); AfterStateChange(); }, true, 52, Ui.AccentColor);
+
+            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, gameOver ? "GameOverPaperOverlay" : "EndingPaperOverlay"));
+            var shade = overlay.gameObject.AddComponent<Image>();
+            shade.color = new Color(0, 0, 0, 0.48f);
+            var paper = Ui.Anchor(Ui.Rect(overlay, "EndingPaper"), 0.25f, 0.22f, 0.75f, 0.78f);
+            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
+                new Color(0.93f, 0.90f, 0.82f, 0.98f));
+
+            var heading = Ui.Label(paper, gameOver ? "게임 오버" : "엔딩", 28, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.08f, 0.79f, 0.92f, 0.92f);
+            var rule = Ui.Panel(paper, "EndingRule", ReportScreen.Ink);
+            Ui.Anchor(rule, 0.30f, 0.77f, 0.70f, 0.775f);
+
+            var name = Ui.Label(paper, EndingName(ending), 24, ReportScreen.InkRed, TextAnchor.MiddleCenter);
+            Ui.Anchor(name.rectTransform, 0.08f, 0.45f, 0.92f, 0.73f);
+            name.enableAutoSizing = true;
+            name.fontSizeMin = 18;
+            name.fontSizeMax = 24;
+
+            var note = Ui.Label(paper, gameOver ? "모든 행동이 막혔습니다. (게임 종료)" : "이 엔딩 뒤에도 의뢰 플레이는 계속됩니다.", 16, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(note.rectTransform, 0.08f, 0.32f, 0.92f, 0.45f);
+
+            var button = gameOver
+                ? Ui.Button(paper, "타이틀로", ShowTitle, true, 42, ReportScreen.InkRed, 17)
+                : Ui.Button(paper, "계속", () => { Ui.Clear(_modalLayer); AfterStateChange(); }, true, 42, ReportScreen.InkRed, 17);
+            Ui.Anchor((RectTransform)button.transform, 0.35f, 0.10f, 0.65f, 0.22f);
         }
 
         public static string EndingName(GameEndingType e) => e switch
