@@ -95,6 +95,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>벽 높이(시각). 말 1 m가 사람 1.7 m에 해당하므로 2.2 m ≈ 사람 기준 3.7 m 벽. 방 내부가 더 분명히 구분되도록 높였다.</summary>
         public const float WallVisualHeight = 2.2f;
         private const float PieceTargetHeight = 1.0f;
+        private const float PlayerTargetHeight = TempLayoutV1.PlayerHeight;
 
         public Font LabelFont;
         public GameObject PlayerPrefab, PolicePrefab, CriminalPrefab;
@@ -379,8 +380,8 @@ namespace CaseFileOmission.Playtest
                 outward.Normalize();
 
                 // 문 안팎의 더 넓은 영역을 비운다. 작은 소품도 시야·이동을 막지 않도록 여유 폭을 둔다.
-                const float clearDepth = 2.4f;
-                const float playerClearance = 1.1f;
+                const float clearDepth = 2.8f;
+                const float playerClearance = 1.2f;
                 bool onXWall = Mathf.Abs(outward.x) >= Mathf.Abs(outward.z);
                 var size = onXWall
                     ? new Vector3(clearDepth, 3.0f, door.Width + playerClearance)
@@ -1001,12 +1002,12 @@ namespace CaseFileOmission.Playtest
                 float angle = index * 55f * Mathf.Deg2Rad;
                 desired = new Vector3(r.CenterX + 0.6f + Mathf.Cos(angle) * radius, 0, r.CenterZ + Mathf.Sin(angle) * radius);
             }
-            desired.x = Mathf.Clamp(desired.x, r.MinX + 0.45f, r.MaxX - 0.45f);
-            desired.z = Mathf.Clamp(desired.z, r.MinZ + 0.45f, r.MaxZ - 0.45f);
+            desired.x = Mathf.Clamp(desired.x, r.MinX + 0.55f, r.MaxX - 0.55f);
+            desired.z = Mathf.Clamp(desired.z, r.MinZ + 0.55f, r.MaxZ - 0.55f);
 
-            const float edgeMargin = 0.45f;
+            const float edgeMargin = 0.55f;
             const float spacing = 0.35f;
-            const float personSpacing = 0.78f;
+            const float personSpacing = 0.95f;
             var candidates = new List<(Vector3 position, float distance)>();
             for (float x = r.MinX + edgeMargin; x <= r.MaxX - edgeMargin + 0.001f; x += spacing)
                 for (float z = r.MinZ + edgeMargin; z <= r.MaxZ - edgeMargin + 0.001f; z += spacing)
@@ -1050,9 +1051,9 @@ namespace CaseFileOmission.Playtest
 
         private static bool IsPhysicsPositionClear(Vector3 p)
         {
-            const float pieceRadius = 0.35f;
-            const float pieceHeight = 1.1f;
-            const float pieceCenter = 0.55f;
+            const float pieceRadius = TempLayoutV1.PlayerCollisionRadius;
+            const float pieceHeight = TempLayoutV1.PlayerCollisionHeight;
+            const float pieceCenter = pieceHeight * 0.5f;
             float segmentHalf = Mathf.Max(0f, pieceHeight * 0.5f - pieceRadius);
             Vector3 center = p + Vector3.up * pieceCenter;
             Vector3 bottom = center - Vector3.up * segmentHalf;
@@ -1296,7 +1297,8 @@ namespace CaseFileOmission.Playtest
             {
                 model = Instantiate(prefab, holder);
                 var bounds = RenderBounds(model);
-                float baseHeight = body == "player" || body == "criminal" ? PieceTargetHeight : PieceTargetHeight * 0.8f;
+                float baseHeight = body == "player" ? PlayerTargetHeight
+                    : body == "criminal" ? PieceTargetHeight : PieceTargetHeight * 0.8f;
                 float scale = bounds.size.y > 1e-5f ? baseHeight / bounds.size.y : 1f;
                 model.transform.localScale *= scale;
             }
@@ -1309,15 +1311,18 @@ namespace CaseFileOmission.Playtest
             }
             foreach (var c in model.GetComponentsInChildren<Collider>()) Destroy(c);
 
-            // 클릭 판정용 충돌체(외형과 분리)
+            // 클릭 판정용 충돌체(외형과 분리). 플레이어만 1.2 m 크기에 맞춰 넓힌다.
+            bool isPlayer = body == "player";
+            float capsuleHeight = isPlayer ? TempLayoutV1.PlayerCollisionHeight : 1.1f;
+            float capsuleRadius = isPlayer ? TempLayoutV1.PlayerCollisionRadius : 0.35f;
             var col = root.gameObject.AddComponent<CapsuleCollider>();
-            col.center = new Vector3(0, 0.55f, 0);
-            col.height = 1.1f;
-            col.radius = 0.35f;
+            col.center = new Vector3(0, capsuleHeight * 0.5f, 0);
+            col.height = capsuleHeight;
+            col.radius = capsuleRadius;
 
             // 캐릭터 뒤 45도 추적 카메라(가까운 거리)에 맞춘 이름표 크기.
             piece.Label = MakeLabel(root, id, 0.1f, Color.white);
-            piece.Label.transform.localPosition = new Vector3(0, 1.35f, 0);
+            piece.Label.transform.localPosition = new Vector3(0, isPlayer ? PlayerTargetHeight + 0.35f : 1.35f, 0);
             piece.Label.gameObject.AddComponent<FaceCamera>();
             // 09 §4: 인물 이름은 접근했을 때만 FieldHud가 이름 띠로 보인다. 판 위 상시 이름표는 끈다.
             piece.Label.gameObject.SetActive(false);
