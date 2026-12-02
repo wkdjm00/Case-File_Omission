@@ -95,5 +95,29 @@ namespace CaseFileOmission.Tests
             Assert.AreEqual(0.50, EvidenceMaterialGenerator.FalseAlibiChance(NpcPersonality.Greedy));
             Assert.AreEqual(0.40, EvidenceMaterialGenerator.FalseAlibiChance(NpcPersonality.Indifferent));
         }
+        [Test]
+        public void SupportingMaterials_DoNotDirectlyNameOrAttributeThePerpetrator()
+        {
+            for (int seed = 0; seed < 30; seed++)
+            {
+                var generated = new ContractPipeline(ContractGenerationConfig.CreateDefault(), new Random(seed))
+                    .Generate(() => $"clue-opacity-{seed}");
+                string perpetratorName = generated.Npcs.Get(generated.Contract.Truth.PerpetratorId).DisplayName;
+                var contextualMaterials = generated.Materials.Where(m =>
+                    m.MaterialId.Contains("tool-evidence")
+                    || m.MaterialId.Contains("motive-document")
+                    || m.MaterialId.Contains("victim-document")
+                    || m.MaterialId.Contains("relation-testimony")
+                    || m.MaterialId.Contains("subcrime-trace"));
+
+                foreach (var material in contextualMaterials)
+                {
+                    Assert.IsNull(material.SubjectNpcId, $"{material.MaterialId} must not identify a person by hidden metadata.");
+                    StringAssert.DoesNotContain(perpetratorName, material.Title ?? string.Empty, material.MaterialId);
+                    StringAssert.DoesNotContain(perpetratorName, material.Content ?? string.Empty, material.MaterialId);
+                }
+            }
+        }
+
     }
 }
