@@ -525,7 +525,7 @@ namespace CaseFileOmission.Playtest
 
                     float modelWidth = ProjectedHalfExtent(cameraRight) * 2f;
                     float modelHeight = ProjectedHalfExtent(cameraUp) * 2f;
-                    float paperWidth = Mathf.Clamp(modelWidth * 0.82f, 0.42f, 0.62f);
+                    float paperWidth = Mathf.Clamp(modelWidth * 1.45f, 0.78f, 1.05f);
                     float paperHeight = paperWidth * (1240f / 920f);
 
                     // 종이 아래쪽의 타자 위치가 화면 아래에 오도록 종이 자체를 프레임 기준으로 삼는다.
@@ -540,7 +540,7 @@ namespace CaseFileOmission.Playtest
                     fov = 21f;
                     float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
                     float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
-                    const float screenFill = 0.91f;
+                    const float screenFill = 0.96f;
                     float distance = Mathf.Max(
                         frameHeight / (2f * halfFov * screenFill),
                         frameWidth / (2f * halfFov * aspect * screenFill));
