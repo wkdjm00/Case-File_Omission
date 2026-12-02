@@ -498,12 +498,12 @@ namespace CaseFileOmission.Playtest
             body.fontSizeMax = 18 * Mathf.Min(textScale, 1.5f);
             body.overflowMode = TMPro.TextOverflowModes.Truncate;
             var title = Ui.Label(card, PlaytestTexts.MaterialTitle(s, clueId), 17, new Color(0.075f, 0.045f, 0.03f), TextAnchor.MiddleCenter);
-            // 카드 아래쪽 이름 띠의 중심에 맞추고 좌우 여백을 늘려 테두리와 겹치지 않게 한다.
-            Ui.Anchor(title.rectTransform, 0.10f, 0.065f, 0.90f, 0.145f);
+            // 카드 아래 이름 띠의 좌우 굴곡진 끝을 제외하고 중앙의 평평한 부분에만 이름을 배치한다.
+            Ui.Anchor(title.rectTransform, 0.22f, 0.065f, 0.78f, 0.145f);
             title.fontStyle = TMPro.FontStyles.Bold;
             title.enableAutoSizing = true;
-            title.fontSizeMin = 12;
-            title.fontSizeMax = 20 * Mathf.Min(textScale, 1.45f);
+            title.fontSizeMin = 9;
+            title.fontSizeMax = 18 * Mathf.Min(textScale, 1.45f);
             title.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             title.overflowMode = TMPro.TextOverflowModes.Ellipsis;
 
