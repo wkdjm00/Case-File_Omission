@@ -755,8 +755,8 @@ namespace CaseFileOmission.Playtest
             foreach (var p in plays)
             {
                 string target = p.TargetId == s.PlayerId ? "탐정" : PlaytestTexts.TempName(s, p.TargetId);
-                string line = $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\""
-                    + (p.AcceptedBy.Count > 0 ? $"\n(받아들인 사람: {string.Join(", ", p.AcceptedBy.Select(JudgeName))})" : "\n(아무도 받아들이지 않았다)");
+                // 수용 인원은 발언 문장과 분리한다. 같은 내용의 발언을 화자별로 한 번만 묶기 위해서다.
+                string line = $"\"{target}에 관해 제가 아는 게 있습니다. '{Title(p.MaterialId)}' — {PlaytestTexts.MaterialBody(s, p.MaterialId)}\"";
                 statements.Add((p.PresenterId, line, "  !"));
             }
 
