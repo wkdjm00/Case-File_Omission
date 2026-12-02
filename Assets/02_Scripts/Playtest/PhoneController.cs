@@ -84,6 +84,9 @@ namespace CaseFileOmission.Playtest
         private Vector3? _focusPos;
         private Quaternion _focusRot;
         private float _focusFov, _homeFov;
+        private Vector3? _returnPos;
+        private Quaternion _returnRot;
+        private float _returnFov;
 
         /// <summary>통화할 때 카메라가 갈 구도(메인화면 Blender 확인용 카메라 Check_Telephone). 지정하지 않으면 전화기 크기로 계산한다.</summary>
         public void SetFocus(Vector3 position, Quaternion rotation, float fov)
@@ -93,11 +96,27 @@ namespace CaseFileOmission.Playtest
             _focusFov = fov;
         }
 
+        /// <summary>통화가 끝난 뒤 복귀할 카메라 위치. 최종 보고서에서 바로 통화할 때 책상 전체 구도로 돌아간다.</summary>
+        public void SetReturnPose(Vector3 position, Quaternion rotation, float fov)
+        {
+            _returnPos = position;
+            _returnRot = rotation;
+            _returnFov = fov;
+        }
+
         private IEnumerator BeginRoutine()
         {
+            // 현재 위치(타자기)는 통화 줌인의 출발점으로 유지하고, 종료 후 돌아갈 곳만 별도로 지정한다.
             _homePos = _camera.transform.position;
             _homeRot = _camera.transform.rotation;
             _homeFov = _camera.fieldOfView;
+            if (_returnPos.HasValue)
+            {
+                _homePos = _returnPos.Value;
+                _homeRot = _returnRot;
+                _homeFov = _returnFov;
+                _returnPos = null;
+            }
             if (_focusPos.HasValue)
             {
                 yield return MoveCamera(_focusPos.Value, _focusRot, _focusFov);
