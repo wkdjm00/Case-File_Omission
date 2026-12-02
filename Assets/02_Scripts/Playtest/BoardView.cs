@@ -399,68 +399,6 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private static void ClearDoorwayObstructions(Transform roomPrefab, RoomRect room, Transform colliders)
-        {
-            // 현관 홀도 다른 방과 마찬가지로 가구·장식을 유지한다.
-            // 아래 통로 정리만 적용해 출입구 앞을 비우고, 방 전체를 빈 공간으로 만들지 않는다.
-
-            var clearZones = new List<Bounds>();
-            foreach (var door in TempLayoutV1.Doors)
-            {
-                bool isA = door.RoomA == room.RoomId;
-                if (!isA && door.RoomB != room.RoomId) continue;
-
-                float x = isA ? door.AX : door.BX;
-                float z = isA ? door.AZ : door.BZ;
-                var outward = new Vector3(x - room.CenterX, 0f, z - room.CenterZ);
-                if (outward.sqrMagnitude < 0.0001f) continue;
-                outward.Normalize();
-
-                // 문에서 방 안쪽 중심부까지 이어지는 보행로를 확보한다.
-                // 플레이어(높이 1.2 m, 충돌 지름 0.84 m)가 지날 수 있도록 폭 1.8 m를 비우고,
-                // 가구는 가능한 한 가장자리에 남긴다. 작은 방은 반대편까지 과하게 비우지 않도록 깊이를 제한한다.
-                const float minClearDepth = 2.8f;
-                const float maxClearDepth = 4.5f;
-                const float walkwayWidth = 1.8f;
-                bool onXWall = Mathf.Abs(outward.x) >= Mathf.Abs(outward.z);
-                float roomHalfSpan = onXWall ? room.Width * 0.5f : room.Depth * 0.5f;
-                float clearDepth = Mathf.Clamp(roomHalfSpan + 0.25f, minClearDepth, maxClearDepth);
-                var size = onXWall
-                    ? new Vector3(clearDepth, 3.0f, walkwayWidth)
-                    : new Vector3(walkwayWidth, 3.0f, clearDepth);
-                var center = new Vector3(x, 1.5f, z) - outward * (clearDepth * 0.5f - 0.1f);
-                clearZones.Add(new Bounds(center, size));
-            }
-
-            if (clearZones.Count == 0) return;
-
-            if (colliders != null)
-            {
-                foreach (var obstacle in colliders.GetComponentsInChildren<Collider>(true))
-                {
-                    if (obstacle == null || !obstacle.enabled) continue;
-                    if (clearZones.Any(zone => zone.Intersects(obstacle.bounds)))
-                        obstacle.enabled = false;
-                }
-            }
-
-            // 가구뿐 아니라 장식·작은 소품을 포함한 모든 비구조 오브젝트를 검사한다.
-            // 프리팹 루트 바로 아래의 카테고리별 오브젝트 단위로 숨겨 기존 배치의 나머지는 유지한다.
-            foreach (Transform category in roomPrefab)
-            {
-                if (category == null || category.name == "Shell" || category.name == "Colliders") continue;
-
-                foreach (Transform item in category)
-                {
-                    if (item == null || !item.gameObject.activeSelf) continue;
-                    bool blocksDoor = item.GetComponentsInChildren<Renderer>(true)
-                        .Any(renderer => renderer != null && renderer.enabled &&
-                                         clearZones.Any(zone => zone.Intersects(renderer.bounds)));
-                    if (blocksDoor) item.gameObject.SetActive(false);
-                }
-            }
-        }
-
         /// <summary>메시 크기 × 크기 배율(꺼진 오브젝트·프리팹 원본에서도 쓸 수 있게 렌더러 경계 대신).</summary>
         private static Vector3 MeshSize(Transform t)
         {
