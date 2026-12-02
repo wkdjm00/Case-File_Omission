@@ -16,12 +16,10 @@ namespace CaseFileOmission.Playtest
     public sealed class FinalReportScreen
     {
         private const int MaxTrapWords = 5;
-        private const float PaperWorldScale = 0.00055f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
         private int _shownLength;
-        private readonly HashSet<int> _knownFilled = new HashSet<int>();
         private FloatingWords _words;
         private TypewriterText _typewriter;
         private object _reportIdentity;
@@ -44,9 +42,6 @@ namespace CaseFileOmission.Playtest
             {
                 _reportIdentity = S.FinalReport.Report;
                 _shownLength = 0;
-                _knownFilled.Clear();
-                foreach (var b in S.FinalReport.Report.Blanks.Where(b => b.IsFilled))
-                    _knownFilled.Add(b.Index);
                 _message = "";
             }
             Rebuild();
@@ -315,17 +310,12 @@ namespace CaseFileOmission.Playtest
             _typewriter.Target = paperText;
             _typewriter.FullText = full;
             _typewriter.StartLength = Mathf.Min(_shownLength, full.Length);
-            _typewriter.RevealedRanges = NewlyRevealedRanges(report);
             _typewriter.OnProgress = n =>
             {
                 _shownLength = n;
                 if (_scroll != null && _followTail)
                     _scroll.verticalNormalizedPosition = 0f;
             };
-
-            // 이번에 새로 채워진 문구의 재배열 연출을 계산한 뒤 진행 이력을 갱신한다.
-            foreach (var b in report.Blanks.Where(b => b.IsFilled))
-                _knownFilled.Add(b.Index);
 
             if (!report.IsComplete)
             {
@@ -451,24 +441,6 @@ namespace CaseFileOmission.Playtest
             if (_paperCanvasObject == null || _paper == null || S == null)
                 yield break;
             BuildDocument(S);
-        }
-
-        private Dictionary<int, int> NewlyRevealedRanges(FinalReportState report)
-        {
-            var ranges = new Dictionary<int, int>();
-            int offset = 0;
-            foreach (var segment in FinalReportTemplate.Segments)
-            {
-                if (segment.Kind == ReportSegmentKind.Blank)
-                {
-                    if (!report.Blanks[segment.BlankIndex].IsFilled)
-                        break;
-                    if (!_knownFilled.Contains(segment.BlankIndex) && segment.Text.Length > 0)
-                        ranges[offset] = segment.Text.Length;
-                }
-                offset += segment.Text.Length;
-            }
-            return ranges;
         }
 
         private IEnumerable<string> WordsForCurrentStop(FinalReportState report)
