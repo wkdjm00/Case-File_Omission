@@ -438,15 +438,12 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
-        /// <summary>자동 플레이가 NPC·경찰 차례를 끝낸 뒤 같은 회의의 다음 행동 선택지를 보인다.</summary>
-        public void FinishAutomatedTurn()
+        /// <summary>임시 자동 플레이가 회의 상태를 바꾼 뒤 대화창 없이 카드 UI만 새로 그린다.</summary>
+        public void RefreshAfterAutomatedAction()
         {
-            if (S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver) return;
             _g.CloseDialogueForAutoPlay();
-            Rebuild();
-            var pages = TurnStatements();
-            if (pages.Count == 0) pages.Add(("회의", "다른 참가자들이 차례를 마쳤다."));
-            _g.ShowDialogue(pages, RoundChoices());
+            if (S.State.CurrentPhase == GamePhase.Meeting && !S.IsGameOver)
+                Rebuild();
         }
 
         /// <summary>드래그로 고른 조작대로 카드를 낸다. 거짓 진술 여부는 따로 고르지 않는다(뒤집기 = 왜곡).</summary>
