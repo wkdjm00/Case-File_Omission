@@ -433,32 +433,35 @@ namespace CaseFileOmission.Playtest
                 BuildBlockEndedModal();
         }
 
-        /// <summary>게임보드 HUD 아래쪽에 수화기 화면처럼 어둡고 반투명한 유리 패널로 현재 조직 의뢰를 간략히 표시한다.</summary>
+        /// <summary>게임보드 HUD 바로 아래 작은 유리 패널에 현재 조직 의뢰를 간략히 표시한다.</summary>
         private void BuildOrganizationRequestPanel(GameSession s)
         {
             var contract = s?.CurrentContract;
             if (contract == null) return;
 
-            var panel = Ui.Anchor(
-                Ui.Panel(_hudLayer, "OrganizationRequestGlass", new Color(0.015f, 0.02f, 0.025f, 0.82f)),
-                0.02f, 0.02f, 0.50f, 0.23f);
+            // BoardHud는 화면 왼쪽 위에서 (10, -8)에 시작하며 높이가 343px이다.
+            // 조직 의뢰는 화면 아래가 아니라 HUD 바로 밑에 작은 메모처럼 붙인다.
+            var panel = Ui.Panel(_hudLayer, "OrganizationRequestGlass", new Color(0.015f, 0.02f, 0.025f, 0.82f));
+            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0f, 1f);
+            panel.sizeDelta = new Vector2(340f, 78f);
+            panel.anchoredPosition = new Vector2(10f, -358f);
             _hiddenDuringDialogue.Add(panel.gameObject);
 
             var inner = Ui.Stretch(Ui.Rect(panel, "GlassInner"), 2, 2, 2, 2);
             inner.gameObject.AddComponent<Image>().color = new Color(0.48f, 0.50f, 0.49f, 0.10f);
             inner.GetComponent<Image>().raycastTarget = false;
 
-            var heading = Ui.Label(panel, "조직 의뢰", 17,
+            var heading = Ui.Label(panel, "조직 의뢰", 14,
                 new Color(0.78f, 0.79f, 0.76f, 1f), TextAnchor.MiddleLeft);
-            Ui.Anchor(heading.rectTransform, 0.045f, 0.72f, 0.95f, 0.94f);
+            Ui.Anchor(heading.rectTransform, 0.045f, 0.70f, 0.95f, 0.94f);
 
             var body = Ui.Label(panel,
-                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n조직 추가 조건: {PlaytestTexts.Condition(s, contract.OrgCondition)}",
-                17, new Color(0.96f, 0.95f, 0.90f, 1f), TextAnchor.MiddleLeft);
-            Ui.Anchor(body.rectTransform, 0.045f, 0.09f, 0.95f, 0.74f);
+                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건 · 추가 조건: {PlaytestTexts.Condition(s, contract.OrgCondition)}",
+                13, new Color(0.96f, 0.95f, 0.90f, 1f), TextAnchor.MiddleLeft);
+            Ui.Anchor(body.rectTransform, 0.045f, 0.08f, 0.95f, 0.70f);
             body.enableAutoSizing = true;
-            body.fontSizeMin = 12;
-            body.fontSizeMax = 17;
+            body.fontSizeMin = 10;
+            body.fontSizeMax = 13;
             body.textWrappingMode = TMPro.TextWrappingModes.Normal;
             body.overflowMode = TMPro.TextOverflowModes.Ellipsis;
             body.margin = new Vector4(2, 1, 2, 1);
