@@ -355,15 +355,8 @@ namespace CaseFileOmission.Playtest
                     if (t.name == "Floor") floor = t;
                     t.gameObject.SetActive(false);
                 }
-            var colliders = inst.transform.Find("Colliders");
-            if (colliders != null)
-                foreach (Transform t in colliders)
-                    if (t.name == "Floor" || t.name == "Ceiling" || t.name.StartsWith("Wall_")) t.gameObject.SetActive(false);
-
-            // 무작위 방 배치에서는 문이 방의 어느 변에 생길지 달라진다.
-            // 기존 가구가 문 입구에 걸치면 시각 모델과 충돌체를 함께 치워 통로를 확보한다.
-            ClearDoorwayObstructions(inst.transform, room, colliders);
-
+            // 프리팹의 Colliders와 가구 배치는 런타임 코드에서 비활성화하거나 이동하지 않는다.
+            // 충돌 판정은 프리팹 안에 실제로 설정된 콜라이더만 사용한다.
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
         }
 
