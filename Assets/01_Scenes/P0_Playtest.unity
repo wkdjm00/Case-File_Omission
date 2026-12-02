@@ -199,11 +199,35 @@ MonoBehaviour:
   m_EditorClassIdentifier: CaseFileOmission.Playtest::CaseFileOmission.Playtest.DeskMood
   Volume: {fileID: 46320886}
   Lights: {fileID: 1897221033}
-  SunIntensity: 1.1
+  SunIntensity: 1.96
   SunColor: {r: 0.92, g: 0.95, b: 1, a: 1}
   SunEuler: {x: 50, y: 330, z: 0}
   AmbientIntensity: 1.2
   ReflectionIntensity: 0.9
+  PostExposure: 0.6
+  Contrast: 6
+  Saturation: -8
+  ColorFilter: {r: 0.93, g: 0.95, b: 1, a: 1}
+  ShadowTint: {r: 0.82, g: 0.88, b: 1.15, a: 1}
+  VignetteIntensity: 0.1
+  VignetteSmoothness: 0.5
+  BloomIntensity: 0.65
+  BloomThreshold: 0.85
+  FilmGrainIntensity: 0.1
+  TopSoftColor: {r: 1, g: 0.94, b: 0.85, a: 1}
+  TopSoftIntensity: 3.2
+  TopSoftRange: 7.2
+  WindowLightColor: {r: 0.86, g: 0.92, b: 1, a: 1}
+  WindowLightIntensity: 14
+  WindowLightRange: 14
+  WindowLightAngle: 88
+  LampLightColor: {r: 1, g: 0.82, b: 0.6, a: 1}
+  LampLightIntensity: 4.5
+  LampLightRange: 4
+  LampLightAngle: 120
+  FrontFillColor: {r: 1, g: 0.92, b: 0.82, a: 1}
+  FrontFillIntensity: 1.55
+  FrontFillRange: 5.8
 --- !u!4 &367194967
 Transform:
   m_ObjectHideFlags: 0
@@ -551,7 +575,7 @@ Light:
   serializedVersion: 13
   m_Type: 0
   m_Color: {r: 1, g: 0.82, b: 0.6, a: 1}
-  m_Intensity: 4.5
+  m_Intensity: 5.79
   m_Range: 4
   m_SpotAngle: 120
   m_InnerSpotAngle: 54
@@ -953,13 +977,42 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 969057036428868161, guid: 7b7a83358a398874180f2db133260546, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1390507238}
   m_SourcePrefab: {fileID: 100100000, guid: 7b7a83358a398874180f2db133260546, type: 3}
 --- !u!4 &1288464561 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 4657525972411794464, guid: 7b7a83358a398874180f2db133260546, type: 3}
   m_PrefabInstance: {fileID: 1288464560}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1390507234 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 969057036428868161, guid: 7b7a83358a398874180f2db133260546, type: 3}
+  m_PrefabInstance: {fileID: 1288464560}
+  m_PrefabAsset: {fileID: 0}
+--- !u!65 &1390507238
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1390507234}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 2.8311844, y: 1.6130724, z: 0.06}
+  m_Center: {x: -0.007297516, y: 3.3219695, z: 0.00000023841858}
 --- !u!1 &1613268541
 GameObject:
   m_ObjectHideFlags: 0
@@ -1000,6 +1053,7 @@ MonoBehaviour:
   - {fileID: 3827107200841264029, guid: 9519789ea96963d4db5943da3092a42f, type: 3}
   - {fileID: 8964520612191678652, guid: caecc1308f6998f469d3357a0060deb7, type: 3}
   VictimPrefab: {fileID: 4331966583475485407, guid: 107ae783a903b2a4fbb4752882812926, type: 3}
+  CandleOnStandPrefab: {fileID: 0}
   Props:
   - Prefab: {fileID: 8782509467522568770, guid: 409aa16fda57b444e943214c6815c684, type: 3}
     RoomId: ROOM_ENTRANCE_HALL
@@ -1250,7 +1304,6 @@ MonoBehaviour:
     Prefab: {fileID: 3607020062429563950, guid: 1c60d98ca6bc915468374eab211a4674, type: 3}
   - RoomId: ROOM_STUDY
     Prefab: {fileID: 1981642043313500323, guid: 103369102e9dc174889e6e8967737179, type: 3}
-  FurnitureScale: 0.6
 --- !u!4 &1613268543
 Transform:
   m_ObjectHideFlags: 0
@@ -1310,7 +1363,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 1, g: 0.92, b: 0.82, a: 1}
-  m_Intensity: 1.55
+  m_Intensity: 0.85
   m_Range: 5.8
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -1548,7 +1601,7 @@ Light:
   serializedVersion: 13
   m_Type: 1
   m_Color: {r: 1, g: 0.95686275, b: 0.8392157, a: 1}
-  m_Intensity: 1.1
+  m_Intensity: 2.75
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -1680,6 +1733,11 @@ MonoBehaviour:
   TelephonePrefab: {fileID: 0}
   CandlePrefab: {fileID: 6551583384742678156, guid: aabe46b30be30834dbbd7fd821cea811, type: 3}
   RoomPrefab: {fileID: 1041692751342678950, guid: 7b7a83358a398874180f2db133260546, type: 3}
+  FoldingGameBoardPrefab: {fileID: 0}
+  GameBoardMaterial: {fileID: 0}
+  GameBoardUnfoldClip: {fileID: 0}
+  GameBoardAvatar: {fileID: 0}
+  CaseBoardPinPrefab: {fileID: 0}
   RingArrow: {fileID: 0}
 --- !u!4 &2123302740
 Transform:
