@@ -2720,9 +2720,12 @@ namespace CaseFileOmission.Game
                     if (state == NpcInformationState.Suspects)
                         return true;
 
-                    // 이미 거짓 정보를 사실로 받아들인 NPC는 그와 충돌하는 사실 자료에 의문을 품을 수 있다.
+                    // 기존 믿음과 반대되는 사실·거짓·조작 자료는 해당 NPC가 의문을 제기할 근거가 된다.
                     if (material.TruthStatus == ClueTruthStatus.Factual
                         && state == NpcInformationState.BelievesFalse)
+                        return true;
+                    if (material.IsFalseOrFabricated
+                        && state == NpcInformationState.BelievesTrue)
                         return true;
                 }
                 return false;
