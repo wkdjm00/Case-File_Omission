@@ -187,11 +187,10 @@ namespace CaseFileOmission.ContractContent
                     AboutEventId = core.EventId,
                     AboutMinute = core.StartMinute,
                     AboutRoomId = core.RoomId,
-                    SubjectNpcId = c.Truth.PerpetratorId,
                     StatedInfoIds = { core.InfoId },
                     IsDirectPerpetratorEvidence = true,
-                    Title = $"숨겨진 {c.Truth.Tool}",
-                    Content = $"{CaseCatalog.ObjectName(obj)} 속에서 {c.Truth.Tool}이(가) 나왔다. '{c.Truth.Method}'에 쓰인 것으로 보이며, {perp}의 손수건에 싸여 있다."
+                    Title = $"{CaseCatalog.ObjectName(obj)}에서 발견된 도구",
+                    Content = $"{CaseCatalog.ObjectName(obj)} 안에서 {c.Truth.Tool}이(가) 나왔다. 표면에는 최근 사용된 듯한 마모와 닦아낸 흔적이 남아 있다."
                 });
             }
 
@@ -208,10 +207,9 @@ namespace CaseFileOmission.ContractContent
                     RoomId = room,
                     ObjectId = obj,
                     Acquisition = MaterialAcquisition.InvestigateRoom,
-                    SubjectNpcId = c.Truth.PerpetratorId,
                     StatedInfoIds = { MotiveInfoId(c.ContractId) },
-                    Title = $"{CaseCatalog.ObjectName(obj)} — {perp}와(과) {victim}",
-                    Content = $"{perp}이(가) {victim}에게 보낸 글. 두 사람은 {c.Truth.RelationshipType} 관계이며, {MotiveNote(c.Truth.MotiveId)} 내용이 적혀 있다."
+                    Title = $"{CaseCatalog.ObjectName(obj)}에 남겨진 개인 기록",
+                    Content = $"기록에는 {MotiveNote(c.Truth.MotiveId)} 내용이 적혀 있다. 작성자와 수신인을 확인할 수 있는 부분은 남아 있지 않다."
                 });
             }
 
@@ -259,7 +257,7 @@ namespace CaseFileOmission.ContractContent
             {
                 string room = c.PrimaryCrimeType == CrimeType.TheftRobbery ? HouseLayoutFactory.Study : HouseLayoutFactory.Bedroom;
                 string obj = PickObject(room, document: true);
-                var (title, content) = VictimDocument(c, victim, perp, time);
+                var (title, content) = VictimDocument(c, victim, time);
                 built.Materials.Add(new EvidenceMaterial
                 {
                     MaterialId = NextId("victim-document"),
@@ -268,7 +266,6 @@ namespace CaseFileOmission.ContractContent
                     RoomId = room,
                     ObjectId = obj,
                     Acquisition = MaterialAcquisition.InvestigateRoom,
-                    SubjectNpcId = c.Truth.PerpetratorId,
                     StatedInfoIds = { CrimeInfoId(c.ContractId) },
                     Title = title,
                     Content = content
@@ -294,7 +291,7 @@ namespace CaseFileOmission.ContractContent
             }
 
             // 부수 범죄 흔적(E12)
-            SubCrimeGenerator.AddTrace(built, PickObject, NextId, perp);
+            SubCrimeGenerator.AddTrace(built, PickObject, NextId);
 
             // 사건 관계자의 관계 진술: 피해자와 가해자의 관계·갈등(사전 상황)을 안다.
             foreach (var related in npcs.GetByContract(c.ContractId)
@@ -310,10 +307,9 @@ namespace CaseFileOmission.ContractContent
                     Format = ClueFormat.Testimony,
                     SourceNpcId = related.NpcId,
                     Acquisition = MaterialAcquisition.TalkToNpc,
-                    SubjectNpcId = c.Truth.PerpetratorId,
                     StatedInfoIds = { info },
                     Title = $"{related.DisplayName}의 관계 진술",
-                    Content = $"{related.DisplayName}: \"{victim}하고 {perp}요? {c.Truth.RelationshipType} 사이죠. 요즘 {MotiveShort(c.Truth.MotiveId)} 문제로 자주 부딪혔어요.\""
+                    Content = $"{related.DisplayName}: 피해자 주변에서 요즘 {MotiveShort(c.Truth.MotiveId)} 문제로 말다툼이 있었다는 얘기는 들었어요. 다만 누가 누구와 다퉜는지는 정확히 몰라요."
                 });
             }
         }
@@ -667,19 +663,19 @@ namespace CaseFileOmission.ContractContent
             _ => "누군가 손댄 흔적이 있다."
         };
 
-        private static (string Title, string Content) VictimDocument(ContractInstance c, string victim, string perp, string time) =>
+        private static (string Title, string Content) VictimDocument(ContractInstance c, string victim, string time) =>
             c.Truth.VictimDeparted
-                ? ($"{victim}의 자필 메모", $"{victim}의 자필 메모: '{perp}을(를) 다시 마주치는 게 두렵다. 당분간 나를 찾지 말아 줘.'")
+                ? ($"{victim}의 자필 메모", $"{victim}의 자필 메모에는 당분간 혼자 떠나 있으려 하며 행방을 찾지 말아 달라는 내용이 적혀 있다.")
             : c.PrimaryCrimeType switch
             {
                 CrimeType.TheftRobbery => ("보관 물품 목록",
-                    $"{victim}의 보관 목록. '{StolenItem(c.Truth.ActualSubtypeId)}' 칸에 '사건 당일 {time} 이후 없어짐'이라고 적혀 있다. 열쇠를 가진 사람으로 {perp}의 이름이 있다."),
+                    $"{victim}의 보관 목록. {StolenItem(c.Truth.ActualSubtypeId)} 항목에 사건 당일 {time} 이후 없어졌다고 기록되어 있다. 열쇠 사용 기록은 남아 있지 않다."),
                 CrimeType.Blackmail => ("협박 편지",
-                    $"{victim} 앞으로 온 편지. '{BlackmailNote(c.Truth.ActualSubtypeId)}' 필체가 {perp}의 메모와 닮았다."),
+                    $"{victim} 앞으로 온 편지에 {BlackmailNote(c.Truth.ActualSubtypeId)}라고 적혀 있다. 발신인을 확인할 수 있는 표시는 없다."),
                 CrimeType.Missing => ($"{victim}의 메모",
-                    $"{victim}의 메모. '{time} — {perp}이(가) 할 이야기가 있다며 따로 보자고 했다.' 이후 기록이 없다."),
+                    $"{victim}의 메모에는 {time}쯤 따로 만나 이야기할 일이 있다고 적혀 있다. 이후 기록은 없다."),
                 _ => ($"{victim}의 일기",
-                    $"{victim}의 일기. '오늘 {time}쯤 {perp}와(과) 이야기하기로 했다. 또 그 문제로 다툴 것 같아 두렵다.'")
+                    $"{victim}의 일기에는 오늘 {time}쯤 누군가와 이야기하기로 했으며, 같은 문제로 다시 다툴까 걱정된다고 적혀 있다.")
             };
 
         private static string StolenItem(string subtypeId) => subtypeId switch
