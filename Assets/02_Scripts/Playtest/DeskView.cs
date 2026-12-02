@@ -240,23 +240,99 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         public bool TryGetFocus(DeskObjectKind kind, out Vector3 position, out Quaternion rotation, out float fov)
         {
-            position = default; rotation = default; fov = 0;
+            position = default;
+            rotation = default;
+            fov = 0f;
             if (_roomRoot == null) return false;
-            foreach (var f in FocusCameras)
+
+            // 타자기는 고정된 Blender 카메라 좌표에만 의존하지 않는다.
+            // 실제 모델과 그 위에 놓일 종이를 하나의 피사체로 보고 화면 중앙에 맞춘다.
+            if (kind == DeskObjectKind.Typewriter && Typewriter != null)
             {
-                if (f.kind != kind) continue;
-                position = _roomRoot.TransformPoint(f.pos);
-                rotation = Quaternion.LookRotation(_roomRoot.TransformDirection(f.fwd), _roomRoot.TransformDirection(f.up));
-                fov = f.fov;
+                var renderers = Typewriter.GetComponentsInChildren<Renderer>(true)
+                    .Where(r => r != null && r.enabled && r.gameObject.activeInHierarchy)
+                    .ToArray();
+
+                if (renderers.Length > 0)
+                {
+                    Bounds bounds = renderers[0].bounds;
+                    for (int i = 1; i < renderers.Length; i++)
+                        bounds.Encapsulate(renderers[i].bounds);
+
+                    Vector3 referencePosition = CameraPose != null ? CameraPose.position : _roomRoot.position;
+                    foreach (var preset in FocusCameras)
+                    {
+                        if (preset.kind != DeskObjectKind.Typewriter) continue;
+                        referencePosition = _roomRoot.TransformPoint(preset.pos);
+                        break;
+                    }
+
+                    Vector3 up = Typewriter.up.sqrMagnitude > 0.001f
+                        ? Typewriter.up.normalized
+                        : Vector3.up;
+                    Vector3 toCamera = referencePosition - bounds.center;
+                    if (toCamera.sqrMagnitude < 0.001f)
+                        toCamera = -Typewriter.forward;
+                    Vector3 cameraDirection = toCamera.normalized;
+                    Vector3 cameraForward = -cameraDirection;
+                    Vector3 cameraRight = Vector3.Cross(up, cameraForward).normalized;
+                    if (cameraRight.sqrMagnitude < 0.001f)
+                        cameraRight = Typewriter.right.normalized;
+                    Vector3 cameraUp = Vector3.Cross(cameraForward, cameraRight).normalized;
+                    if (cameraUp.sqrMagnitude < 0.001f)
+                        cameraUp = up;
+
+                    float ProjectedHalfExtent(Vector3 axis)
+                    {
+                        Vector3 e = bounds.extents;
+                        return Mathf.Abs(axis.x) * e.x
+                            + Mathf.Abs(axis.y) * e.y
+                            + Mathf.Abs(axis.z) * e.z;
+                    }
+
+                    float modelWidth = ProjectedHalfExtent(cameraRight) * 2f;
+                    float modelHeight = ProjectedHalfExtent(cameraUp) * 2f;
+                    float paperWidth = Mathf.Clamp(modelWidth * 0.72f, 0.34f, 0.52f);
+                    float paperHeight = paperWidth * (1240f / 920f);
+
+                    // 종이는 타자기 위쪽으로 펼쳐진다. 두 영역을 모두 담되 중심은 화면 중앙에 둔다.
+                    float frameWidth = Mathf.Max(modelWidth, paperWidth);
+                    float frameHeight = modelHeight + paperHeight * Mathf.Abs(Vector3.Dot(up, cameraUp));
+                    Vector3 frameCenter = bounds.center + up * (paperHeight * 0.5f);
+
+                    fov = 24f;
+                    float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                    float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
+                    const float screenFill = 0.80f;
+                    float distance = Mathf.Max(
+                        frameHeight / (2f * halfFov * screenFill),
+                        frameWidth / (2f * halfFov * aspect * screenFill));
+                    distance += Mathf.Max(0.08f, bounds.extents.magnitude * 0.08f);
+
+                    position = frameCenter + cameraDirection * distance;
+                    rotation = Quaternion.LookRotation(frameCenter - position, up);
+                    return true;
+                }
+            }
+
+            foreach (var preset in FocusCameras)
+            {
+                if (preset.kind != kind) continue;
+                position = _roomRoot.TransformPoint(preset.pos);
+                rotation = Quaternion.LookRotation(
+                    _roomRoot.TransformDirection(preset.fwd),
+                    _roomRoot.TransformDirection(preset.up));
+                fov = preset.fov;
                 return true;
             }
+
             if (kind == DeskObjectKind.CaseBoard && _markerObjects.TryGetValue(kind, out var board) && CameraPose != null)
             {
                 var rs = board.GetComponentsInChildren<Renderer>();
                 if (rs.Length == 0) return false;
                 var b = rs[0].bounds;
                 foreach (var r in rs) b.Encapsulate(r.bounds);
-                // 사건보드 중앙을 정면에 두고 판 전체가 거의 화면에 차도록 확대한다.
+
                 var center = b.center;
                 var toCam = CameraPose.position - center;
                 toCam.y = 0;
@@ -269,8 +345,6 @@ namespace CaseFileOmission.Playtest
                 float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
                 float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
                 const float screenFill = 0.92f;
-                // 세로 화각 기준 실제 화면 투영 크기로 계산한다. 이전 식은 거리 여유를 두 번 곱해
-                // 사건보드가 화면 중앙에 작게 남았으므로, 가로·세로 중 먼저 닿는 쪽에 맞춰 거의 꽉 채운다.
                 float dist = Mathf.Max(
                     height / (2f * half * screenFill),
                     width / (2f * half * aspect * screenFill));
@@ -278,6 +352,7 @@ namespace CaseFileOmission.Playtest
                 rotation = Quaternion.LookRotation(center - position, Vector3.up);
                 return true;
             }
+
             return false;
         }
 
