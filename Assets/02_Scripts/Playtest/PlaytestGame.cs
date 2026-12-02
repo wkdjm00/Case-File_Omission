@@ -426,7 +426,7 @@ namespace CaseFileOmission.Playtest
 
             var heading = Ui.Label(paper, "조사 메모", 30, ReportScreen.Ink, TextAnchor.MiddleCenter);
             Ui.Anchor(heading.rectTransform, 0.10f, 0.83f, 0.90f, 0.96f);
-            var date = Ui.Label(paper, $"{Session.State.CurrentDay}일차 · {(Session.State.CurrentTimeBlock == 0 ? "오전" : "오후")} 조사 기록", 18,
+            var date = Ui.Label(paper, $"{Session.State.CurrentDay}일차 · {(Session.State.CurrentTimeBlock == TimeBlock.Morning ? "오전" : "오후")} 조사 기록", 18,
                 ReportScreen.InkDim, TextAnchor.MiddleCenter);
             Ui.Anchor(date.rectTransform, 0.10f, 0.75f, 0.90f, 0.84f);
             var note = Ui.Label(paper, "이번 조사 시간대의 행동을 마쳤다. 다음 기록을 선택한다.", 19,
