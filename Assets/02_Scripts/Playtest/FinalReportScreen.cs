@@ -115,7 +115,7 @@ namespace CaseFileOmission.Playtest
                 var area = Ui.Stretch(Ui.Rect(textArea, "FloatingWords"));
                 _words = area.gameObject.AddComponent<FloatingWords>();
                 _words.Area = area;
-                _words.Paper = paperRect;
+                _words.Paper = textArea;
                 _words.PaperText = paperText;
                 _words.Font = Ui.Font;
                 _words.Build(WordsForCurrentStop(report), GameSession.StableSeed("ui404:" + report.CurrentGroupBlankIndices.FirstOrDefault()));
