@@ -87,6 +87,19 @@ namespace CaseFileOmission.Playtest.Editor
             desk.Telephone = PlaceTelephone(desk.transform);
             desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
             desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
+
+            // 접이식 게임보드 FBX와 기존 보드 머티리얼·펼치기 클립을 연결한다.
+            const string foldingBoardPath = "Assets/00_Art/03_Models/MainMenu/모델링_로우폴리제작중_전화기완료.fbx";
+            AssetDatabase.ImportAsset(foldingBoardPath, ImportAssetOptions.ForceSynchronousImport);
+            desk.FoldingGameBoardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(foldingBoardPath);
+            desk.GameBoardMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/00_Art/01_Materials/MainMenu/M_GameBoard.mat");
+            var foldingBoardAssets = AssetDatabase.LoadAllAssetsAtPath(foldingBoardPath);
+            desk.GameBoardUnfoldClip = foldingBoardAssets.OfType<AnimationClip>()
+                .FirstOrDefault(clip => clip != null && clip.name.IndexOf("Unfold", System.StringComparison.OrdinalIgnoreCase) >= 0);
+            desk.GameBoardAvatar = foldingBoardAssets.OfType<Avatar>().FirstOrDefault(avatar => avatar != null);
+            if (desk.FoldingGameBoardPrefab == null || desk.GameBoardUnfoldClip == null)
+                Debug.LogWarning("[P0] 접이식 게임보드 FBX 또는 GameBoard_Unfold 애니메이션 클립을 불러오지 못했습니다. FBX Import Settings를 확인하세요.");
+
             game.Desk = desk;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
