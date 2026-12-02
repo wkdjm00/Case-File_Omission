@@ -870,28 +870,43 @@ namespace CaseFileOmission.Playtest
             _meetingResultOpen = true;
             _meetingResultOpenedFrame = Time.frameCount;
 
-            var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "MeetingResultOverlay"));
-            var shade = overlay.gameObject.AddComponent<Image>();
-            shade.color = new Color(0, 0, 0, 0.28f);
+            // 별도 팝업 패널·어두운 오버레이·확인 버튼 없이 보고서 종이 한 장만 보여 준다.
+            var paper = Ui.Anchor(Ui.Rect(_modalLayer, "MeetingResultPaper"), 0.17f, 0.09f, 0.83f, 0.91f);
+            ReportScreen.Sheet(
+                paper,
+                Art != null ? Art.ReportWriting : null,
+                ReportScreen.WritingUv,
+                new Color(0.97f, 0.945f, 0.875f, 1f));
 
-            // 버튼 없이 회의장 위에 기록지 한 장만 띄운다.
-            var paper = Ui.Anchor(Ui.Rect(overlay, "MeetingResultPaper"), 0.27f, 0.22f, 0.73f, 0.78f);
-            ReportScreen.Sheet(paper, Art != null ? Art.ReportWriting : null, ReportScreen.WritingUv,
-                new Color(0.96f, 0.93f, 0.85f, 1f));
+            var heading = Ui.Label(paper, title, 34, new Color(0.055f, 0.032f, 0.018f, 1f), TextAnchor.MiddleCenter);
+            heading.fontStyle = TMPro.FontStyles.Bold;
+            heading.enableAutoSizing = false;
+            Ui.Anchor(heading.rectTransform, 0.09f, 0.84f, 0.91f, 0.95f);
 
-            var heading = Ui.Label(paper, title, 29, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(heading.rectTransform, 0.08f, 0.79f, 0.92f, 0.93f);
-            var rule = Ui.Panel(paper, "ResultRule", ReportScreen.Ink);
-            Ui.Anchor(rule, 0.28f, 0.775f, 0.72f, 0.78f);
+            var rule = Ui.Panel(paper, "ResultRule", new Color(0.20f, 0.12f, 0.075f, 1f));
+            Ui.Anchor(rule, 0.22f, 0.825f, 0.78f, 0.829f);
 
-            var result = Ui.Label(paper, details, 25, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(result.rectTransform, 0.08f, 0.35f, 0.92f, 0.73f);
-            result.enableAutoSizing = true;
-            result.fontSizeMin = 19;
-            result.fontSizeMax = 25;
+            var result = Ui.Label(
+                paper,
+                details,
+                27,
+                new Color(0.045f, 0.025f, 0.012f, 1f),
+                TextAnchor.MiddleCenter);
+            Ui.Anchor(result.rectTransform, 0.12f, 0.28f, 0.88f, 0.79f);
+            result.enableAutoSizing = false;
+            result.fontSize = 27;
+            result.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            result.overflowMode = TMPro.TextOverflowModes.Overflow;
+            result.lineSpacing = 10f;
+            result.margin = new Vector4(8f, 8f, 8f, 8f);
 
-            var hint = Ui.Label(paper, "클릭 또는 Enter로 회의로 돌아간다", 17, ReportScreen.InkDim, TextAnchor.MiddleCenter);
-            Ui.Anchor(hint.rectTransform, 0.10f, 0.12f, 0.90f, 0.23f);
+            var footer = Ui.Label(
+                paper,
+                "회의 기록",
+                17,
+                new Color(0.42f, 0.10f, 0.075f, 1f),
+                TextAnchor.MiddleCenter);
+            Ui.Anchor(footer.rectTransform, 0.36f, 0.11f, 0.64f, 0.19f);
         }
 
         private void CloseMeetingResult()
