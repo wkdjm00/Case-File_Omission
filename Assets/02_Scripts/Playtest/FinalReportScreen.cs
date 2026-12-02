@@ -160,7 +160,8 @@ namespace CaseFileOmission.Playtest
             // 종이의 아래쪽 가장자리를 옛날 타자기의 위쪽 롤러에 걸친다.
             // 롤러는 타자기 뒤쪽에 있으므로 카메라에서 먼 쪽 가장자리를 사용한다.
             float centerRight = (minRight + maxRight) * 0.5f;
-            float platenDepth = minDepth - 0.012f;
+            // 종이가 타자기 본체 뒤로 파묻히지 않도록 가장 카메라 쪽 면보다 약간 앞으로 둔다.
+            float platenDepth = maxDepth + 0.012f;
             // 종이 아래쪽이 롤러에 걸치되, 타자기 본체가 종이 뒤에 완전히 가려지지 않게 조금 겹친다.
             Vector3 paperBottom = right * centerRight
                 + up * (maxUp - (maxUp - minUp) * 0.22f)
