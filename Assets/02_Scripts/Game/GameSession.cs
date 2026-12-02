@@ -1435,8 +1435,7 @@ namespace CaseFileOmission.Game
             // NPC·경찰의 카드도 플레이어 카드와 같은 판정기를 통과시킨다.
             // 각 참가자는 실제로 알고 있는 반박 정보와 제시자에 대한 관계 의심도를 기준으로 판단한다.
             LastCardResolution = MeetingResolver.Resolve(
-                cardEventId, card, presenterIsLying: false,
-                hasSupportingEvidence: false, BuildJudges());
+                cardEventId, card, false, false, BuildJudges());
 
             foreach (var delta in LastCardResolution.SuspicionDeltas)
                 ApplySuspicionDelta(delta);
