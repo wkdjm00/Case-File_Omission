@@ -422,12 +422,25 @@ namespace CaseFileOmission.Playtest
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
+                // FBX 클립의 가시성 키가 보드 렌더러를 끄는 경우에도 펼치는 동안 보드를 유지한다.
+                if (_foldingBoardRoot != null)
+                {
+                    _foldingBoardRoot.SetActive(true);
+                    foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
+                        if (renderer != null) renderer.enabled = true;
+                }
                 yield return null;
             }
 
             _foldingBoardPlayable.SetTime(duration);
             _foldingBoardPlayable.SetSpeed(0d);
             _foldingBoardGraph.Evaluate(0f);
+            if (_foldingBoardRoot != null)
+            {
+                _foldingBoardRoot.SetActive(true);
+                foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
+                    if (renderer != null) renderer.enabled = true;
+            }
             _foldingBoardIsUnfolding = false;
             _foldingBoardIsUnfolded = true;
             RefreshBoardTop();
