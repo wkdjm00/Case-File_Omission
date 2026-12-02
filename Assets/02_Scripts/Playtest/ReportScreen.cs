@@ -366,7 +366,51 @@ namespace CaseFileOmission.Playtest
             var scroll = Ui.Scroll(Ui.Anchor(Ui.Rect(paper, "Paragraphs"), px(186), py(728), px(642), py(208)), new Color(0, 0, 0, 0));
             scroll.GetComponent<VerticalLayoutGroup>().spacing = 10;
             var held = new HashSet<string>(clues);
-            foreach (var target in s.GetReportTargets())
+            var targets = s.GetReportTargets().ToList();
+
+            // 모든 작성 문단이 검증 완료되면 작성용 입력란을 걷어 내고,
+            // 같은 종이 위에 사건 개요·확인 내용·근거 자료를 모은 완성 보고서로 바꾼다.
+            if (targets.Count > 0 && targets.All(target =>
+                    report.GetOrAddSlot(target.Index).Status == ReportSlotStatus.Completed))
+            {
+                var finished = Ui.Label(scroll, "조사 결과 보고서", 23, Ink, TextAnchor.MiddleCenter);
+                finished.fontStyle = FontStyles.Bold;
+                Ui.Line(scroll, $"사건: {PlaytestTexts.Crime(c.PoliceCrimeType)} 사건", 17, Ink);
+                Ui.Line(scroll, $"사건 발생일: {c.IncidentDate}", 16, InkDim);
+                Ui.Line(scroll, "작성 상태: 모든 항목 확인 완료", 16, InkGreen);
+
+                foreach (var target in targets)
+                {
+                    var slot = report.GetOrAddSlot(target.Index);
+                    var section = Ui.Rect(scroll, "FinishedSection" + target.Index);
+                    Ui.Vertical(section, 5, 9);
+                    Border(section, InkDim);
+
+                    var sectionHeading = Ui.Line(section, target.Category, 21, Ink);
+                    sectionHeading.fontStyle = FontStyles.Bold;
+                    Ui.Line(section, target.CommonText, 17, Ink);
+                    Ui.Line(section, "확인된 내용", 16, InkDim);
+                    Ui.Line(section, slot.LastAnswer ?? "", 18, Ink);
+
+                    var evidenceIds = target.EvidenceGroups
+                        .SelectMany(group => group)
+                        .Distinct()
+                        .Where(held.Contains)
+                        .ToList();
+                    if (evidenceIds.Count > 0)
+                    {
+                        Ui.Line(section, "근거 자료", 16, InkDim);
+                        foreach (var id in evidenceIds)
+                            Ui.Line(section, "· " + PlaytestTexts.MaterialTitle(s, id), 15, Ink);
+                    }
+                }
+
+                var completion = Ui.Line(scroll, "— 보고서 작성 완료 —", 18, InkGreen);
+                completion.alignment = TextAlignmentOptions.Center;
+                return;
+            }
+
+            foreach (var target in targets)
             {
                 var slot = report.GetOrAddSlot(target.Index);
                 var section = Ui.Rect(scroll, "Paragraph" + target.Index);
