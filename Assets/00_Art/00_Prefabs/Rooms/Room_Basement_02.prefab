@@ -3451,7 +3451,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1128617253771786881}
   m_Layer: 0
-  m_Name: Room_Basement
+  m_Name: Room_Basement_02
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
