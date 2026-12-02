@@ -1188,6 +1188,8 @@ namespace CaseFileOmission.Playtest
 
         private System.Collections.IEnumerator TemporaryAutoPlayInvestigation()
         {
+            // StartCoroutine가 반환해 코루틴 핸들을 저장할 수 있게 첫 프레임을 양보한다.
+            yield return null;
             var visitedRooms = new HashSet<string>();
             var talkedNpcIds = new HashSet<string>();
             int completedBlocks = 0;
@@ -1324,6 +1326,8 @@ namespace CaseFileOmission.Playtest
 
         private System.Collections.IEnumerator TemporaryAutoPlayMeeting()
         {
+            // 중단 키(F8)가 코루틴을 안정적으로 멈출 수 있게 핸들을 저장한 다음 시작한다.
+            yield return null;
             var session = Session;
             int steps = 0;
             bool participantRoundFinished = false;
