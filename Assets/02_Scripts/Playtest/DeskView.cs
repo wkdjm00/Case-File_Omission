@@ -551,20 +551,22 @@ namespace CaseFileOmission.Playtest
                     float paperWidth = Mathf.Clamp(modelWidth * 1.45f, 0.78f, 1.05f);
                     float paperHeight = paperWidth * (1240f / 920f);
 
-                    // 종이 아래쪽의 타자 위치가 화면 아래에 오도록 종이 자체를 프레임 기준으로 삼는다.
-                    // 타자기 본체 전체를 프레임에 넣지 않아 종이가 화면 대부분을 차지한다.
-                    float frameWidth = paperWidth * 1.08f;
-                    float frameHeight = paperHeight * 1.08f;
-                    float paperBackOffset = ProjectedHalfExtent(cameraDirection) + 0.012f;
-                    // 종이만 화면을 채우지 않도록 프레임을 아래로 내려 타자기 본체도 화면에 남긴다.
+                    // 화면에 종이만 꽉 차던 구도를 수정한다.
+                    // 프레임 위쪽은 종이 윗끝, 아래쪽은 타자기 본체 아랫끝을 기준으로 잡는다.
+                    // 종이 아래쪽은 타자기 롤러 근처(maxUp - 22% 높이)에 놓인다.
+                    float paperTop = bounds.max.y - bounds.size.y * 0.22f + paperHeight;
+                    float frameBottom = bounds.min.y - 0.03f;
+                    float frameHeight = Mathf.Max(0.1f, paperTop - frameBottom);
+                    float frameWidth = Mathf.Max(modelWidth * 1.06f, paperWidth * 1.08f);
+                    float paperFrontOffset = ProjectedHalfExtent(cameraDirection) + 0.012f;
                     Vector3 frameCenter = bounds.center
-                        + up * (modelHeight * 0.28f + paperHeight * 0.5f)
-                        - cameraDirection * paperBackOffset;
+                        + up * ((paperTop + frameBottom) * 0.5f - bounds.center.y)
+                        + cameraDirection * paperFrontOffset;
 
-                    fov = 21f;
+                    fov = 27f;
                     float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
                     float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
-                    const float screenFill = 0.96f;
+                    const float screenFill = 0.92f;
                     float distance = Mathf.Max(
                         frameHeight / (2f * halfFov * screenFill),
                         frameWidth / (2f * halfFov * aspect * screenFill));
@@ -590,14 +592,13 @@ namespace CaseFileOmission.Playtest
                 && TryGetCaseBoardSurface(out var boardCenter, out _, out var boardUp, out var boardNormal,
                     out var surfaceWidth, out var surfaceHeight, out _))
             {
-                // 실제 판의 가로·세로 비율과 화면 비율에 맞춰 거리를 계산한다.
-                // 나무 프레임까지 화면의 97%를 채우되 가장자리는 잘리지 않게 한다.
-                fov = 28f;
-                float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
+                // 실제 표면 투영 크기로 카메라를 맞춘다. 기존 고정 여백 비율이 보드를 작게 만들던 문제를 없앤다.
+                fov = 26f;
+                float aspect = MainCameraAspect();
                 float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                float frameWidth = surfaceWidth / 0.86f;
-                float frameHeight = surfaceHeight / 0.84f;
-                const float screenFill = 0.97f;
+                float frameWidth = surfaceWidth / 0.97f;
+                float frameHeight = surfaceHeight / 0.97f;
+                const float screenFill = 0.98f;
                 float distance = Mathf.Max(
                     frameHeight / (2f * halfFov * screenFill),
                     frameWidth / (2f * halfFov * aspect * screenFill));
@@ -608,6 +609,19 @@ namespace CaseFileOmission.Playtest
             }
 
             return false;
+        }
+
+        private float MainCameraAspect()
+        {
+            var camera = CameraPose != null && Camera.main != null ? Camera.main : Camera.main;
+            return camera != null ? camera.aspect : 16f / 9f;
+        }
+
+        private static float ProjectedBoundsHalfExtent(Bounds bounds, Vector3 axis)
+        {
+            Vector3 e = bounds.extents;
+            axis.Normalize();
+            return Mathf.Abs(axis.x) * e.x + Mathf.Abs(axis.y) * e.y + Mathf.Abs(axis.z) * e.z;
         }
 
         /// <summary>실제 사건보드의 표면 프레임(월드 좌표). 카드 캔버스와 압정·실이 같은 면을 사용한다.</summary>
@@ -625,20 +639,44 @@ namespace CaseFileOmission.Playtest
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
 
-            up = CaseBoard.up.normalized;
-            bool thinX = bounds.size.x < bounds.size.z;
-            normal = thinX ? CaseBoard.right.normalized : CaseBoard.forward.normalized;
-            float widthExtent = thinX ? bounds.size.z : bounds.size.x;
-            thickness = thinX ? bounds.size.x : bounds.size.z;
+            // FBX의 월드 AABB X/Z만으로 판 크기를 잡으면, 기울어진 보드에서 높이·너비가 잘못 계산된다.
+            // 보드의 얇은 로컬 축을 표면 법선으로 정하고, 표면 안쪽 두 축으로 실제 투영 크기를 계산한다.
+            Vector3[] localAxes = { CaseBoard.right.normalized, CaseBoard.up.normalized, CaseBoard.forward.normalized };
+            int normalAxisIndex = 0;
+            float smallestExtent = ProjectedBoundsHalfExtent(bounds, localAxes[0]);
+            for (int i = 1; i < localAxes.Length; i++)
+            {
+                float extent = ProjectedBoundsHalfExtent(bounds, localAxes[i]);
+                if (extent < smallestExtent)
+                {
+                    smallestExtent = extent;
+                    normalAxisIndex = i;
+                }
+            }
 
+            normal = localAxes[normalAxisIndex];
             var towardCamera = CameraPose != null ? CameraPose.position - bounds.center : transform.position - bounds.center;
             if (Vector3.Dot(normal, towardCamera) < 0f) normal = -normal;
+
+            up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
+            if (up.sqrMagnitude < 0.001f)
+            {
+                Vector3 viewForward = CameraPose != null ? CameraPose.forward : transform.forward;
+                up = Vector3.ProjectOnPlane(viewForward, normal).normalized;
+            }
+            if (Vector3.Dot(up, Vector3.up) < 0f && Mathf.Abs(Vector3.Dot(normal, Vector3.up)) < 0.95f)
+                up = -up;
+
             right = Vector3.Cross(up, normal).normalized;
             if (right.sqrMagnitude < 0.5f) right = CaseBoard.right.normalized;
 
-            // 가장자리 나무 프레임에 종이가 걸치지 않도록 판 안쪽에 7% 여백을 둔다.
-            width = widthExtent * 0.86f;
-            height = bounds.size.y * 0.84f;
+            float widthExtent = ProjectedBoundsHalfExtent(bounds, right) * 2f;
+            float heightExtent = ProjectedBoundsHalfExtent(bounds, up) * 2f;
+            thickness = ProjectedBoundsHalfExtent(bounds, normal) * 2f;
+
+            // 보드의 실제 프레임 경계까지 화면에 크게 보이도록, 예전의 14~16% 축소 여백을 없앤다.
+            width = widthExtent * 0.97f;
+            height = heightExtent * 0.97f;
             center = bounds.center + normal * (thickness * 0.5f + 0.018f);
             return width > 0.05f && height > 0.05f;
         }
