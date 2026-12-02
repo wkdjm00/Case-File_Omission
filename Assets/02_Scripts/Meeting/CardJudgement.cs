@@ -243,19 +243,22 @@ namespace CaseFileOmission.Meeting
         private readonly LieDetectionService _lieDetection;
         private readonly CardContradictionIndex _contradictions;
         private readonly ICardQuestionPolicy _policy;
+        private readonly Func<string, bool> _hasDoubtAboutClue;
 
         public NpcCardJudge(
             NpcState npc,
             NpcRelationshipStore relationships,
             LieDetectionService lieDetection,
             CardContradictionIndex contradictions,
-            ICardQuestionPolicy policy = null)
+            ICardQuestionPolicy policy = null,
+            Func<string, bool> hasDoubtAboutClue = null)
         {
             _npc = npc ?? throw new ArgumentNullException(nameof(npc));
             _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
             _lieDetection = lieDetection ?? throw new ArgumentNullException(nameof(lieDetection));
             _contradictions = contradictions ?? new CardContradictionIndex();
             _policy = policy;
+            _hasDoubtAboutClue = hasDoubtAboutClue;
         }
 
         public string JudgeId => _npc.NpcId;
@@ -266,6 +269,11 @@ namespace CaseFileOmission.Meeting
                 return CardJudgement.NotParticipating(JudgeId);
 
             var contradiction = _contradictions.Evaluate(input.ClueId, _npc.Knows);
+            // 알고 있는 정보가 직접 모순되지 않더라도, 이 NPC가 해당 내용 자체를 의심·보류 중이면 약한 모순으로 취급한다.
+            // 최종 질문 여부는 기존 관계 의심도 기준(임시 35)과 공통 판정기가 결정한다.
+            if (contradiction == ContradictionLevel.None && _hasDoubtAboutClue?.Invoke(input.ClueId) == true)
+                contradiction = ContradictionLevel.Weak;
+
             float suspicion = _relationships.GetSuspicion(_npc.NpcId, input.PresenterId);
 
             // NPC는 "배정된 경찰"이 아니므로 확인 단서 강제 발각 규칙의 대상이 아니다.

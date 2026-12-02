@@ -368,7 +368,12 @@ namespace CaseFileOmission.Playtest
             {
                 _resultShownFor = Session.LastContract.ContractId;
                 Current = View.Desk;
-                MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
+                // 현장 플레이 동안 키운 책상 프리팹을 결과 화면을 보여 주기 전에 반드시 원래 크기·위치로 복구한다.
+                // 복구하지 않으면 Desk.CameraPose와 전화기 포커스가 확대된 책상 좌표에 남는다.
+                LeaveGiantBoard();
+                Desk?.SetCaseBoardFocusOcclusion(false);
+                if (Desk != null && Desk.CameraPose != null)
+                    MainCamera.transform.SetPositionAndRotation(Desk.CameraPose.position, Desk.CameraPose.rotation);
                 ShowResult();
                 RefreshHud();
                 return;
@@ -447,7 +452,7 @@ namespace CaseFileOmission.Playtest
             Ui.Anchor(heading.rectTransform, 0.045f, 0.72f, 0.95f, 0.94f);
 
             var body = Ui.Label(panel,
-                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n{PlaytestTexts.Condition(s, contract.OrgCondition)}",
+                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n조직 추가 조건: {PlaytestTexts.Condition(s, contract.OrgCondition)}",
                 17, new Color(0.96f, 0.95f, 0.90f, 1f), TextAnchor.MiddleLeft);
             Ui.Anchor(body.rectTransform, 0.045f, 0.09f, 0.95f, 0.74f);
             body.enableAutoSizing = true;
@@ -804,6 +809,20 @@ namespace CaseFileOmission.Playtest
         private void StartPhoneCall()
         {
             var s = Session;
+
+            // 의뢰 종료 후 책상으로 돌아온 경우에도 책상 확대 상태가 남지 않게 하고,
+            // 전화기 카메라 구도를 현재 프리팹 위치 기준으로 다시 계산한다.
+            if (Current == View.Desk)
+            {
+                LeaveGiantBoard();
+                Desk?.SetCaseBoardFocusOcclusion(false);
+                if (Desk != null
+                    && Desk.TryGetFocus(DeskObjectKind.Telephone, out var phonePos, out var phoneRot, out var phoneFov))
+                {
+                    _phone.SetFocus(phonePos, phoneRot, phoneFov);
+                }
+            }
+
             CloseWindow();
             Ui.Clear(_hudLayer);
             var steps = new List<CallStep>();
@@ -842,7 +861,7 @@ namespace CaseFileOmission.Playtest
                 {
                     var c = offer.Contract;
                     steps.Add(CallStep.Say("조직", $"새 의뢰다. {PlaytestTexts.Crime(c.PoliceCrimeType)} 사건, 장소는 한 주택이다."));
-                    steps.Add(CallStep.Say("조직", "조건: " + PlaytestTexts.Condition(s, c.OrgCondition)));
+                    steps.Add(CallStep.Say("조직", "조직 추가 조건: " + PlaytestTexts.Condition(s, c.OrgCondition)));
                     steps.Add(CallStep.Choose("의뢰를 받을까?", new[] { "수락한다.", "다시 생각해 보겠다." }, i =>
                     {
                         if (i != 0) return;
@@ -971,8 +990,8 @@ namespace CaseFileOmission.Playtest
             string accused = c.OfficialConclusion.OfficiallyAccusedNpcId;
             Ui.Line(content, $"공식 지목: {(accused == null ? "없음" : PlaytestTexts.TempName(s, accused))}", 20, ReportScreen.Ink);
             Ui.Line(content, c.OrgCondition.HasCondition
-                ? $"조직 조건: {PlaytestTexts.Condition(s, c.OrgCondition)} → {(c.OrgCondition.Achieved == true ? "달성 (+5)" : "미달성 (-5)")}"
-                : "조직 조건: 없음 (신뢰도 변화 없음)", 19, ReportScreen.Ink);
+                ? $"조직 추가 조건: {PlaytestTexts.Condition(s, c.OrgCondition)} → {(c.OrgCondition.Achieved == true ? "달성 (+5)" : "미달성 (-5)")}"
+                : "조직 추가 조건: 없음 (신뢰도 변화 없음)", 19, ReportScreen.Ink);
             Ui.Line(content, $"조직 신뢰도: {_trustAtStart:0} → {s.Organization.Trust:0}", 20, ReportScreen.Ink);
             if (c.HandlerPoliceId != null)
                 Ui.Line(content, $"담당 경찰({PlaytestTexts.PoliceName(c.HandlerPoliceId)}) 의심도: {_handlerSuspicionAtStart:0} → {s.PoliceSuspicion.GetSuspicion(c.HandlerPoliceId, s.PlayerId):0}", 19, ReportScreen.Ink);

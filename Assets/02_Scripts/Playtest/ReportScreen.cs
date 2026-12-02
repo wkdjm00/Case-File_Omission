@@ -605,25 +605,23 @@ namespace CaseFileOmission.Playtest
             InkLink(side, "▸ 은폐한다 (1시간 · 성공 70%)", held.Count >= 2, () => Attempt(clueId, ManipulationType.Conceal));
         }
 
-        /// <summary>종이 위 글자 버튼(상자 없음, 마우스를 올리면 붉어진다).</summary>
+        /// <summary>종이 위 글자 버튼. 글자색은 상태와 관계없이 잉크색으로 고정하고, 비활성 상태만 옅게 표시한다.</summary>
         private static void InkLink(RectTransform parent, string label, bool enabled, UnityEngine.Events.UnityAction onClick)
         {
             var rt = Ui.Rect(parent, "Link:" + label);
             rt.gameObject.AddComponent<LayoutElement>().minHeight = 24;
-            rt.gameObject.AddComponent<Image>().color = Color.clear;
-            var text = Ui.Label(rt, label, 15, Color.white, TextAnchor.MiddleLeft);
+            var hit = rt.gameObject.AddComponent<Image>();
+            hit.color = Color.clear;
+
+            var text = Ui.Label(rt, label, 15, enabled ? Ink : InkDim, TextAnchor.MiddleLeft);
             Ui.Stretch(text.rectTransform);
+
             var button = rt.gameObject.AddComponent<Button>();
-            button.targetGraphic = text;
+            button.targetGraphic = hit;
+            button.transition = Selectable.Transition.None;
             button.interactable = enabled;
-            var colors = button.colors;
-            colors.normalColor = Ink;
-            colors.highlightedColor = InkDim;
-            colors.pressedColor = InkDim;
-            colors.selectedColor = Ink;
-            colors.disabledColor = new Color(InkDim.r, InkDim.g, InkDim.b, 0.6f);
-            button.colors = colors;
-            button.onClick.AddListener(onClick);
+            if (onClick != null)
+                button.onClick.AddListener(onClick);
         }
 
         /// <summary>오른쪽 아래: 펼친 노트(오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래 = 출처·상태)와 그 위에 겹친 단서 사진.</summary>
@@ -686,7 +684,7 @@ namespace CaseFileOmission.Playtest
             var normalDetail = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Detail"),
                 0.17f, 0.05f, 0.96f, 0.83f), new Color(0, 0, 0, 0));
 
-            var normalPhoto = Sheet(Mock(root, "CluePhoto", 650, 410, 950, 742), Art.ReportPhoto, PhotoUv, TabPaper);
+            var normalPhoto = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
             normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
 
             if (_selectedClue == null || !s.Clues.Exists(_selectedClue))
@@ -702,7 +700,7 @@ namespace CaseFileOmission.Playtest
                 s.Clues.GetDefinition(_selectedClue).Format);
             if (clueTexture != null)
             {
-                var holder = Ui.Anchor(Ui.Rect(normalPhoto, "Hole"), 0.08f, 0.19f, 0.89f, 0.92f);
+                var holder = Ui.Anchor(Ui.Rect(normalPhoto, "Hole"), 0.09f, 0.20f, 0.88f, 0.915f);
                 var picture = Ui.Stretch(Ui.Rect(holder, "Image"));
                 var raw = picture.gameObject.AddComponent<RawImage>();
                 raw.texture = clueTexture;
@@ -712,7 +710,7 @@ namespace CaseFileOmission.Playtest
                 fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
             }
             var normalCaption = Ui.Label(normalPhoto, PlaytestTexts.MaterialTitle(s, _selectedClue), 18, Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(normalCaption.rectTransform, 0.06f, 0.025f, 0.94f, 0.19f);
+            Ui.Anchor(normalCaption.rectTransform, 0.08f, 0.04f, 0.92f, 0.18f);
             normalCaption.enableAutoSizing = true;
             normalCaption.fontSizeMin = 12;
             normalCaption.fontSizeMax = 18;
@@ -744,9 +742,9 @@ namespace CaseFileOmission.Playtest
             }
 
             AddIfNew("", definition.DisplayedContent);
-            AddIfNew("자료 설명: ", definition.SourceDescription);
-            AddIfNew("획득 조건: ", definition.AcquisitionCondition);
 
+            // SourceDescription / AcquisitionCondition은 자료 생성 과정의 내부 ID와 조건 문자열이다.
+            // 플레이어에게 표시하지 않는다. 아래 MaterialSource와 시각·장소·인물 정보만 한국어로 표시한다.
             var material = PlaytestTexts.FindMaterial(s, clueId);
             if (material != null)
             {
