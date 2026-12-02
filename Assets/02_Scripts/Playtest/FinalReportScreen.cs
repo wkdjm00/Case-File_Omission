@@ -193,7 +193,9 @@ namespace CaseFileOmission.Playtest
             // 자식으로 둘 경우 FBX 축 변환에 따라 종이 글씨가 뒤집히거나 반전될 수 있다.
             canvasRect.SetParent(null, true);
             canvasRect.position = paperCenter;
-            canvasRect.rotation = Quaternion.LookRotation(normal, up);
+            // Canvas의 +Z를 카메라 쪽으로 두면 뒷면에서 읽게 되어 글씨·종이 그림의 좌우 방향이 반전된다.
+            // Canvas의 +Z는 카메라 시선과 같은 방향(종이에서 카메라 바깥쪽)으로 둬 앞면 기준 글자를 읽게 한다.
+            canvasRect.rotation = Quaternion.LookRotation(-normal, up);
             canvasRect.localScale = Vector3.one * unitsPerPixel;
 
             _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
