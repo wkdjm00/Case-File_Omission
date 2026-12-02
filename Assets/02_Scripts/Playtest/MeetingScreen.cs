@@ -748,6 +748,7 @@ namespace CaseFileOmission.Playtest
         {
             var s = S;
             var pages = new List<(string, string)>();
+            var reactionPages = new List<(string, string)>();
             var suspects = PlaytestTexts.AllContractNpcIds(s);
             var statements = new List<(string SpeakerId, string Line, string Mark)>();
 
@@ -773,7 +774,7 @@ namespace CaseFileOmission.Playtest
                                 : $"\"'{Title(p.MaterialId)}'만으로는 받아들일 수 없습니다.\"";
                         return (SpeakerId: j.JudgeId, Line: reaction, Mark: mark);
                     });
-                pages.AddRange(GroupRepeatedStatements(reactions, JudgeName));
+                reactionPages.AddRange(GroupRepeatedStatements(reactions, JudgeName));
             }
 
             foreach (var id in s.MeetingFlow.ParticipantIds.Where(p => p != s.PlayerId && plays.All(x => x.PresenterId != p)))
@@ -793,7 +794,9 @@ namespace CaseFileOmission.Playtest
                 statements.Add((id, line, "  !"));
             }
 
+            // 먼저 발언을 묶어 보여 주고, 그 다음 각 카드에 대한 수용·거절 반응을 보여 준다.
             pages.AddRange(GroupRepeatedStatements(statements, JudgeName));
+            pages.AddRange(reactionPages);
             return pages;
         }
 
