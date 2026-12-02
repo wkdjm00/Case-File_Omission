@@ -302,6 +302,40 @@ namespace CaseFileOmission.Playtest
             open();
         }
 
+        /// <summary>
+        /// 최종 보고서에서 나갈 때 보고서 완료 후 전화 질문 대기 상태라면,
+        /// 책상으로 돌아가지 않고 전화기로 곧장 이동해 수화기를 들고 통화를 시작한다.
+        /// </summary>
+        public void ExitFinalReport()
+        {
+            bool shouldStartPostReportCall =
+                Session != null
+                && Session.FinalReport != null
+                && Session.FinalReport.Report.IsComplete
+                && Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer
+                && _phone != null
+                && !_phone.InCall;
+
+            if (shouldStartPostReportCall)
+            {
+                _deskFocused = false;
+                if (Desk != null && Desk.CameraPose != null)
+                {
+                    _phone.SetReturnPose(
+                        Desk.CameraPose.position,
+                        Desk.CameraPose.rotation,
+                        Desk.CameraFov ?? _defaultFov);
+                }
+
+                // StartPhoneCall 내부에서 종이를 제거하고 전화기 줌인·수화기 들기·대사 표시를 시작한다.
+                StartPhoneCall();
+                return;
+            }
+
+            CloseWindow();
+            RefreshHud();
+        }
+
         private void ClearLayers()
         {
             _meetingResultOpen = false;
