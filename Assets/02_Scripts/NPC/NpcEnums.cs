@@ -25,7 +25,7 @@ namespace CaseFileOmission.NPC
     {
         CaseRelatedA,
         CaseRelatedB,
-        Witness,
+        Witness, // 사건이 벌어진 뒤 현장을 최초로 발견한 인물
         Victim,
         Perpetrator
     }
