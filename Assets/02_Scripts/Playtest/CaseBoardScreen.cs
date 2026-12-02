@@ -50,7 +50,7 @@ namespace CaseFileOmission.Playtest
 
     /// <summary>
     /// UI-003 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
-    /// 보고서 탭에서 단서 이미지를 위로 끌어 보드에 놓으면 해당 위치에 종이가 생긴다.
+    /// 기존 보고서 화면의 선택된 단서 사진을 위로 끌어 보드에 놓으면 해당 위치에 종이가 생긴다.
     /// Shift-클릭으로 두 종이를 선택하면 모델 위 압정 사이에 붉은 실을 잇거나 제거한다.
     /// </summary>
     public sealed class CaseBoardScreen
@@ -481,14 +481,4 @@ namespace CaseFileOmission.Playtest
             string.CompareOrdinal(a, b) <= 0 ? a + "\n" + b : b + "\n" + a;
     }
 
-    /// <summary>보고서 창에서는 자료를 보관한 채로, 끌어다 놓을 때만 사건보드에 배치한다.</summary>
-    public sealed class ReportClueDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
-    {
-        public string ClueId;
-        public ReportScreen Owner;
-
-        public void OnBeginDrag(PointerEventData e) => Owner?.BeginBoardTabDrag(this, e);
-        public void OnDrag(PointerEventData e) => Owner?.MoveBoardTabDrag(this, e);
-        public void OnEndDrag(PointerEventData e) => Owner?.EndBoardTabDrag(this, e);
-    }
 }
