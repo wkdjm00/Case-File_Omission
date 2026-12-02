@@ -123,7 +123,8 @@ namespace CaseFileOmission.ContractContent
     /// <summary>
     /// 검증된 시간표에서 조사 자료를 만든다. 모든 자료는 시간표의 사건·지식 근거를 가진다.
     /// - 현장 흔적: 핵심 사건 현장 방을 조사해 얻는 물리적 자료(사실).
-    /// - 목격 증언: 핵심 사건을 직접 목격한 생존 인물의 증언(사실). 가해자를 본 증언이므로 가해자 특정 자료다.
+    /// - 최초 발견 진술: 사건이 끝난 뒤 현장을 처음 발견한 NPC의 진술. 발견 사실만 말하며 범행 장면이나 범인을 안다고 취급하지 않는다.
+    /// - 직접 목격 증언: 핵심 사건을 실제로 목격한 NPC가 있을 때만 생성한다. 이 자료는 최초 발견자 역할과 별개다.
     /// - 거짓 알리바이: 생존한 실제 가해자가 핵심 사건 시각에 다른 방에 있었다고 말하는 거짓 증언(선택, 0개 허용).
     ///   그 방에 실제로 있던 인물의 위치 증언이나 목격 증언으로 반박할 수 있을 때만 만든다. 반박할 수 없으면 넣지 않는다.
     /// 가해자 외 인물의 거짓 증언은 07 2026-11-10 확정 조건(은폐 방식이 '기록·증언 조작'이고 그 NPC가 은폐에 관여)에서만
@@ -210,6 +211,25 @@ namespace CaseFileOmission.ContractContent
                 };
                 witnessTestimonies.Add(testimony);
                 result.Materials.Add(testimony);
+            }
+
+            var discovery = timeline.Discovery;
+            var discovererId = discovery?.ParticipantIds.FirstOrDefault();
+            if (discovery != null && !string.IsNullOrEmpty(discovererId)
+                && IsAliveAfterIncident(timeline, registry, discovererId))
+            {
+                result.Materials.Add(new EvidenceMaterial
+                {
+                    MaterialId = NextId("discovery-testimony"),
+                    ContractId = timeline.ContractId,
+                    Format = ClueFormat.Testimony,
+                    SourceNpcId = discovererId,
+                    Acquisition = MaterialAcquisition.TalkToNpc,
+                    AboutEventId = discovery.EventId,
+                    AboutMinute = discovery.StartMinute,
+                    AboutRoomId = discovery.RoomId,
+                    StatedInfoIds = { discovery.InfoId }
+                });
             }
 
             bool includeAlibi = IncludePerpetratorFalseAlibi
