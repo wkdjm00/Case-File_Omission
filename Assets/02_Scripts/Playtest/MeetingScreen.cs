@@ -37,8 +37,18 @@ namespace CaseFileOmission.Playtest
             _flipped.Clear();
             _selectedCard = null;
             _message = "";
+            SyncInitialParticipantPlays();
             Rebuild();
-            ShowNextOpenQuestionDialogue();
+            ShowParticipantTurnDialogue(allowRoundChoices: false);
+        }
+
+        private void SyncInitialParticipantPlays()
+        {
+            _tableFlow = S?.MeetingFlow;
+            _tableCards.Clear();
+            if (S?.LastParticipantPlays == null) return;
+            foreach (var play in S.LastParticipantPlays.Where(p => !string.IsNullOrEmpty(p.MaterialId)))
+                _tableCards.Add((play.MaterialId, false));
         }
 
         /// <summary>자동 플레이 전용: 회의 준비 화면에서 멈추지 않고 기존 규칙에 맞춰 보유 자료 중 앞에서부터 손패 한도를 선택한다.</summary>
@@ -85,6 +95,7 @@ namespace CaseFileOmission.Playtest
             selectedCount = hand.Count;
             _chosen.Clear();
             foreach (var id in hand) _chosen.Add(id);
+            SyncInitialParticipantPlays();
             _accused = S.Report?.GetSection(Reports.ReportSection.Perpetrator).ClaimedNpcId;
             _message = string.Empty;
             _g.Log($"자동 회의 시작 — 손패 {S.MeetingFlow.PlayerHand.Count}장, 보유 자료 {availableCount}장");
@@ -346,43 +357,40 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         private void EndTurn()
         {
-            var s = S;
-            var result = s.EndPlayerTurn();
-            var newCards = result.Success
-                ? s.LastParticipantPlays.Where(p => p.MaterialId != null).ToList()
-                : new List<GameSession.ParticipantCardPlay>();
-
-            foreach (var play in newCards)
-                _tableCards.Add((play.MaterialId, false));
+            var result = S.EndPlayerTurn();
+            if (result.Success)
+            {
+                foreach (var play in S.LastParticipantPlays.Where(p => !string.IsNullOrEmpty(p.MaterialId)))
+                    _tableCards.Add((play.MaterialId, false));
+            }
 
             Do(result);
             if (!result.Success || S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver) return;
 
-            // 미처리 의문이 있으면 대화 선택지보다 먼저 대응한다.
-            if (UniqueOpenQuestionRepresentatives(includeDeferred: false).Count > 0)
+            // 다른 참가자의 카드·발언을 먼저 보여 준 뒤, 의문이 있으면 같은 대화 흐름의 마지막에 처리한다.
+            // 카드가 없었던 참가자의 태도도 개인 의견에 맞춰 한 번에 보여 준다.
+            ShowParticipantTurnDialogue(allowRoundChoices: true);
+        }
+
+        private void ShowParticipantTurnDialogue(bool allowRoundChoices)
+        {
+            var pages = TurnStatements();
+            var question = UniqueOpenQuestionRepresentatives(includeDeferred: false).FirstOrDefault();
+            IList<(string label, Action act)> choices = null;
+
+            if (question != null)
             {
-                ShowNextOpenQuestionDialogue();
-                return;
+                pages.Add((QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)));
+                choices = QuestionChoices(question);
+            }
+            else if (allowRoundChoices)
+            {
+                pages.Add(("회의", "오늘은 더 이상 새로 제시될 자료가 없는 것 같습니다. 회의를 계속 진행할까요?"));
+                choices = RoundChoices();
             }
 
-            // NPC·경찰이 새 카드를 냈다면 그 발언을 먼저 읽힌다. 한 바퀴를 돌았다는 이유만으로
-            // 회의를 계속할지/끝낼지 묻지 않고, 플레이어 차례를 그대로 돌려준다.
-            if (newCards.Count > 0)
-            {
-                var statements = TurnStatements();
-                if (statements.Count > 0)
-                    _g.ShowDialogue(statements);
-                else
-                    Rebuild();
-                return;
-            }
-
-            // 이번 순환에서 다른 참가자 모두 새 자료를 내지 않았고 처리할 의문도 없을 때만 확인한다.
-            var prompt = new List<(string, string)>
-            {
-                ("회의", "오늘은 더 이상 새로 제시될 자료가 없는 것 같습니다. 회의를 계속 진행할까요?")
-            };
-            _g.ShowDialogue(prompt, RoundChoices());
+            if (pages.Count > 0)
+                _g.ShowDialogue(pages, choices);
         }
 
         /// <summary>추가 자료가 없을 때만 표시되는 회의 계속 여부. 결론 제안은 미처리 의문이 없을 때 가능하다.</summary>
@@ -596,27 +604,49 @@ namespace CaseFileOmission.Playtest
                 })
                 .ToList();
 
-            var groups = reactions
-                .GroupBy(x => (x.Mark, x.Line))
-                .Select(g => new { g.Key.Mark, g.Key.Line, Speakers = g.Select(x => x.SpeakerId).Distinct().ToList() })
+            return GroupRepeatedStatements(reactions, JudgeName);
+        }
+
+        /// <summary>동일한 문장과 표식은 한 번만 표시하고, 화자 표기는 모두/나머지 모두로 묶는다.</summary>
+        private static List<(string, string)> GroupRepeatedStatements(
+            IEnumerable<(string SpeakerId, string Line, string Mark)> source,
+            Func<string, string> speakerName)
+        {
+            var statements = source.ToList();
+            var pages = new List<(string, string)>();
+            if (statements.Count == 0) return pages;
+
+            var groups = statements
+                .GroupBy(x => (x.Line, x.Mark))
+                .Select(g => new
+                {
+                    g.Key.Line,
+                    g.Key.Mark,
+                    Speakers = g.Select(x => x.SpeakerId).Distinct(StringComparer.Ordinal).ToList()
+                })
                 .ToList();
+
             var uniqueGroups = groups.Where(g => g.Speakers.Count == 1).ToList();
             var sharedGroups = groups.Where(g => g.Speakers.Count > 1).ToList();
+            int speakerCount = statements.Select(x => x.SpeakerId).Distinct(StringComparer.Ordinal).Count();
+            int uniqueSpeakerCount = uniqueGroups.Sum(g => g.Speakers.Count);
 
-            // 서로 다른 대사는 먼저 각 화자의 이름으로 보여 준다.
+            // 내용이 다른 한 사람 발언은 화자를 보존하고, 완전히 같은 문장은 먼저 한 번만 출력한다.
             foreach (var group in uniqueGroups)
-                pages.Add((JudgeName(group.Speakers[0]) + group.Mark, group.Line));
+                pages.Add((speakerName(group.Speakers[0]) + group.Mark, group.Line));
 
-            // 동일한 대사는 한 번만 보여 준다. 차이가 있는 발언 다음이면 "나머지 모두"로 묶는다.
             foreach (var group in sharedGroups)
             {
                 string speaker;
-                if (sharedGroups.Count == 1 && uniqueGroups.Count > 0)
-                    speaker = "나머지 모두";
-                else if (sharedGroups.Count == 1 && group.Speakers.Count == reactions.Count)
+                if (group.Speakers.Count == speakerCount)
                     speaker = "모두";
+                else if (sharedGroups.Count == 1
+                    && uniqueGroups.Count > 0
+                    && group.Speakers.Count + uniqueSpeakerCount == speakerCount)
+                    speaker = "나머지 모두";
                 else
-                    speaker = string.Join(", ", group.Speakers.Select(JudgeName));
+                    speaker = string.Join(", ", group.Speakers.Select(speakerName));
+
                 pages.Add((speaker + group.Mark, group.Line));
             }
 
@@ -747,31 +777,7 @@ namespace CaseFileOmission.Playtest
                 statements.Add((id, line, "  !"));
             }
 
-            var groups = statements
-                .GroupBy(x => (x.Line, x.Mark))
-                .Select(g => new { g.Key.Line, g.Key.Mark, Speakers = g.Select(x => x.SpeakerId).Distinct().ToList() })
-                .ToList();
-            var uniqueGroups = groups.Where(g => g.Speakers.Count == 1).ToList();
-            var sharedGroups = groups.Where(g => g.Speakers.Count > 1).ToList();
-
-            // 다른 대사를 하는 사람부터 먼저 출력한다.
-            foreach (var group in uniqueGroups)
-                pages.Add((JudgeName(group.Speakers[0]) + group.Mark, group.Line));
-
-            // 다수가 같은 말을 하면 한 번만 출력한다. 전체가 같은 경우 "모두", 다른 발언이 먼저 있었다면 "나머지 모두".
-            foreach (var group in sharedGroups)
-            {
-                string speaker;
-                if (sharedGroups.Count == 1 && uniqueGroups.Count > 0)
-                    speaker = "나머지 모두";
-                else if (sharedGroups.Count == 1 && group.Speakers.Count == statements.Count)
-                    speaker = "모두";
-                else
-                    speaker = string.Join(", ", group.Speakers.Select(JudgeName));
-                pages.Add((speaker + group.Mark, group.Line));
-            }
-
-            return pages;
+            return GroupRepeatedStatements(statements, JudgeName);
         }
 
         private string Title(string clueId)
