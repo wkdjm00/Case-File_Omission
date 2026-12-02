@@ -95,6 +95,13 @@ namespace CaseFileOmission.Playtest
             paperText.fontSizeMin = 14;
             paperText.fontSizeMax = 19;
             var scroll = textArea.GetComponent<ScrollRect>();
+            // 타자기는 새 글자를 따라가되, 사용자가 휠로 위쪽 문장을 살펴보기 시작하면 자동 스크롤을 멈춘다.
+            bool followTail = true;
+            if (scroll != null)
+                scroll.onValueChanged.AddListener(position =>
+                {
+                    if (position.y > 0.02f) followTail = false;
+                });
 
             _typewriter = paperText.gameObject.AddComponent<TypewriterText>();
             _typewriter.Target = paperText;
@@ -105,7 +112,7 @@ namespace CaseFileOmission.Playtest
             _typewriter.OnProgress = n =>
             {
                 _shownLength = n;
-                if (scroll != null) scroll.verticalNormalizedPosition = 0f;
+                if (scroll != null && followTail) scroll.verticalNormalizedPosition = 0f;
             };
             foreach (var b in report.Blanks.Where(b => b.IsFilled)) _knownFilled.Add(b.Index);
 
@@ -124,7 +131,9 @@ namespace CaseFileOmission.Playtest
             var bottom = Ui.Anchor(Ui.Rect(paperArea, "Input"), 0.07f, 0.035f, 0.93f, 0.205f);
             Ui.Vertical(bottom, 4, 4);
             int filled = report.Blanks.Count(b => b.IsFilled);
-            Ui.Line(bottom, report.IsComplete ? "보고서가 완성되었습니다. 책상 위 수화기가 울립니다." : $"빈칸 {filled}/{report.Blanks.Count} — {_message}", 16, ReportScreen.InkRed);
+            Ui.Line(bottom, report.IsComplete
+                ? "보고서가 완성되었습니다. 책상 위 수화기가 울립니다."
+                : $"빈칸 {filled}/{report.Blanks.Count} — {_message}  ·  마우스 휠로 앞 문장을 확인", 14, ReportScreen.InkRed);
             if (report.IsComplete) return;
             var row = Ui.Row(bottom, 38);
             var input = Ui.Input(row, "이 종이에 적을 단서 이름 (Enter)", "", false, 36);
