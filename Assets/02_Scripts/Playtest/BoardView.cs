@@ -391,13 +391,18 @@ namespace CaseFileOmission.Playtest
                 if (outward.sqrMagnitude < 0.0001f) continue;
                 outward.Normalize();
 
-                // 문 안팎의 더 넓은 영역을 비운다. 작은 소품도 시야·이동을 막지 않도록 여유 폭을 둔다.
-                const float clearDepth = 2.8f;
-                const float playerClearance = 1.2f;
+                // 문에서 방 안쪽 중심부까지 이어지는 보행로를 확보한다.
+                // 플레이어(높이 1.2 m, 충돌 지름 0.84 m)가 지날 수 있도록 폭 1.8 m를 비우고,
+                // 가구는 가능한 한 가장자리에 남긴다. 작은 방은 반대편까지 과하게 비우지 않도록 깊이를 제한한다.
+                const float minClearDepth = 2.8f;
+                const float maxClearDepth = 4.5f;
+                const float walkwayWidth = 1.8f;
                 bool onXWall = Mathf.Abs(outward.x) >= Mathf.Abs(outward.z);
+                float roomHalfSpan = onXWall ? room.Width * 0.5f : room.Depth * 0.5f;
+                float clearDepth = Mathf.Clamp(roomHalfSpan + 0.25f, minClearDepth, maxClearDepth);
                 var size = onXWall
-                    ? new Vector3(clearDepth, 3.0f, door.Width + playerClearance)
-                    : new Vector3(door.Width + playerClearance, 3.0f, clearDepth);
+                    ? new Vector3(clearDepth, 3.0f, walkwayWidth)
+                    : new Vector3(walkwayWidth, 3.0f, clearDepth);
                 var center = new Vector3(x, 1.5f, z) - outward * (clearDepth * 0.5f - 0.1f);
                 clearZones.Add(new Bounds(center, size));
             }
