@@ -77,18 +77,22 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void Murder_VictimAndPerpetratorCoPresent_WitnessActuallyWitnesses_VictimHasNoLaterSchedule()
+        public void Murder_WitnessFirstDiscoversScene_AfterCoreIncident()
         {
             for (int seed = 0; seed < 20; seed++)
             {
                 var t = GenerateValid(seed, CrimeType.Murder);
                 var core = t.CoreIncident;
+                var discovery = t.Discovery;
 
                 Assert.AreEqual(t.SceneRoomId, t.GetRoomAt(Perp, core.StartMinute));
                 Assert.AreEqual(t.SceneRoomId, t.GetRoomAt(Victim, core.StartMinute));
-                Assert.AreEqual(t.SceneRoomId, t.GetRoomAt(Witness, core.StartMinute));
+                Assert.AreNotEqual(core.RoomId, t.GetRoomAt(Witness, core.StartMinute));
                 Assert.IsNull(t.GetRoomAt(Victim, core.EndMinute), "사망한 피해자는 사건 이후 일정이 없다.");
-                Assert.IsTrue(t.HasGrant(Witness, core.InfoId));
+                Assert.IsTrue(discovery.ParticipantIds.Contains(Witness));
+                Assert.AreEqual(discovery.RoomId, t.GetRoomAt(Witness, discovery.StartMinute));
+                Assert.IsFalse(t.HasGrant(Witness, core.InfoId), "최초 발견자는 범행 당시 정보를 자동으로 알지 않는다.");
+                Assert.IsTrue(t.HasGrant(Witness, discovery.InfoId), "최초 발견자는 자신이 발견·신고한 사실을 안다.");
             }
         }
 
@@ -288,7 +292,7 @@ namespace CaseFileOmission.Tests
             away.TryAdd(0, t.DayEndMinute, notScene);
             t.Schedules[Witness] = away;
             CollectionAssert.Contains(validator.Validate(t, contract, registry, rooms).Errors, ContractValidationErrorCode.CONTRADICTION,
-                "목격자 역할 인물은 실제로 목격해야 한다.");
+                "최초 발견자는 발견 시각에 현장에 있어야 한다.");
         }
 
         [Test]
@@ -308,7 +312,8 @@ namespace CaseFileOmission.Tests
             Assert.IsFalse(registry.Get(Victim).IsAlive);
             Assert.AreEqual(t.SceneRoomId, occupancy.GetRoom(Victim), "시신은 현장에 남는다.");
             Assert.AreEqual(t.GetRoomAt(Perp, Math.Min(t.InvestigationStartMinute, t.DayEndMinute - 1)), occupancy.GetRoom(Perp));
-            Assert.IsTrue(registry.Get(Witness).Knows(t.CoreIncident.InfoId));
+            Assert.IsFalse(registry.Get(Witness).Knows(t.CoreIncident.InfoId));
+            Assert.IsTrue(registry.Get(Witness).Knows(t.Discovery.InfoId));
 
             var validator = new ContractTimelineValidator();
             Assert.IsTrue(validator.ValidateNpcKnowledge(t, registry).IsValid);
