@@ -43,13 +43,21 @@ namespace CaseFileOmission.ContractContent
             if (!theftForbidden && (perpRoom == t.SceneRoomId || built.Rooms.AreConnected(perpRoom, t.SceneRoomId)))
                 candidates[CrimeType.TheftRobbery] = (perpRoom, c.Truth.VictimId, "핵심 사건 직후 가해자가 피해자의 물건을 챙김");
 
-            // 협박: 목격자·사건 관계자가 1명 이상 생존하고, 가해자와의 관계가 '서로 모르는 사이'가 아님.
+            // 협박: 핵심 사건을 실제로 목격했거나, 부수 범죄 시점 전에 현장을 발견한 생존 인물만 표적이 될 수 있다.
+            // Witness 역할은 현장 최초 발견자이며, 발견 전부터 사건 내용을 알고 있는 것으로 처리하지 않는다.
+            var discovery = t.Discovery;
+            string discovererId = discovery?.ParticipantIds.FirstOrDefault();
+            bool discovererHasFoundScene = discovery != null && discovery.StartMinute <= minute;
+            var directWitnessIds = new HashSet<string>(t.Knowledge
+                .Where(k => k.SourceEventId == core.EventId && k.Path == InfoAcquisitionPath.DirectWitness)
+                .Select(k => k.NpcId));
             var threatTarget = built.Npcs.GetByContract(c.ContractId)
                 .Where(n => n.NpcId != perp && n.NpcId != c.Truth.VictimId && n.IsAlive
-                            && (n.ActualRole == NpcActualRole.Witness || n.ActualRole == NpcActualRole.CaseRelatedA || n.ActualRole == NpcActualRole.CaseRelatedB))
+                            && (directWitnessIds.Contains(n.NpcId)
+                                || (discovererHasFoundScene && n.NpcId == discovererId)))
                 .OrderBy(n => n.NpcId, StringComparer.Ordinal).FirstOrDefault();
             if (threatTarget != null && c.Truth.RelationshipId != "REL-07")
-                candidates[CrimeType.Blackmail] = (perpRoom, threatTarget.NpcId, "본 것을 말하지 못하게 가해자가 입막음을 함");
+                candidates[CrimeType.Blackmail] = (perpRoom, threatTarget.NpcId, "사건 직후 현장 상황을 알게 된 인물을 침묵시키려 함");
 
             // 폭행·상해: 핵심 사건 시각에 같은 방에 있던 비가해자 생존자 1명 이상 — 그 인물이 이 시각에도 가해자와 같은 방이어야 한다.
             var assaultTarget = t.GetPresentAt(core.RoomId, core.StartMinute)
