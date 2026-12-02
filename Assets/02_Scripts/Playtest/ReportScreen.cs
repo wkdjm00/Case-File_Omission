@@ -303,26 +303,46 @@ namespace CaseFileOmission.Playtest
             if (_tab == ClueFormat.Recording) _tab = ClueFormat.Document;
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:의뢰 보고서"));
-            root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.75f);
-            Sheet(Mock(root, "Cover", 60, 14, 1340, 768), art.ReportCover, CoverUv, Ui.PanelColor);
+            if (_boardMode)
+            {
+                // 기존 보고서의 단서 목록과 상세 사진만 하단에 펼친다. 위쪽 실제 사건보드 모델은 계속 보인다.
+                _boardTabRoot = root;
+            }
+            else
+            {
+                root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.75f);
+                Sheet(Mock(root, "Cover", 60, 14, 1340, 768), art.ReportCover, CoverUv, Ui.PanelColor);
 
-            var close = Ui.Button(root, "✕", () => { _g.CloseWindow(); _g.RefreshHud(); }, true, 40, new Color(0.12f, 0.10f, 0.08f, 0.95f), 24);
-            var crt = (RectTransform)close.transform;
-            Ui.Anchor(crt, 1290 / MockW, 1 - 70 / MockH, 1330 / MockW, 1 - 30 / MockH);
+                var close = Ui.Button(root, "✕", () => { _g.CloseWindow(); _g.RefreshHud(); }, true, 40, new Color(0.12f, 0.10f, 0.08f, 0.95f), 24);
+                var crt = (RectTransform)close.transform;
+                Ui.Anchor(crt, 1290 / MockW, 1 - 70 / MockH, 1330 / MockW, 1 - 30 / MockH);
+            }
 
             if (report == null || s.CurrentContract == null)
             {
-                var none = Ui.Label(root, "진행 중인 의뢰가 없습니다.", 26, Chalk, TextAnchor.MiddleCenter);
+                var none = Ui.Label(root, "진행 중인 의뢰가 없습니다.", 26, _boardMode ? Ink : Chalk, TextAnchor.MiddleCenter);
                 Ui.Stretch(none.rectTransform);
                 return;
             }
+
             s.RefreshReportUnlocks();
             var clues = s.Clues.GetAllClueIds(s.CurrentContract.ContractId);
 
+            if (_boardMode)
+            {
+                // 기존 ReportListPaper / ReportItem / ReportDetail / ReportPhoto 자산과
+                // BuildTabs·BuildClueTab·BuildClueDetail을 그대로 재사용한다.
+                var listPaper = Sheet(Mock(root, "ClueList", 35, 530, 520, 754), art.ReportListPaper, ListUv, TabPaper);
+                BuildTabs(root);
+                BuildClueTab(listPaper, s, clues);
+                BuildClueDetail(root, s);
+                return;
+            }
+
             BuildWriting(root, s, report, clues);
-            var listPaper = Sheet(Mock(root, "ClueList", 723, 112, 1157, 392), art.ReportListPaper, ListUv, TabPaper);
+            var normalListPaper = Sheet(Mock(root, "ClueList", 723, 112, 1157, 392), art.ReportListPaper, ListUv, TabPaper);
             BuildTabs(root);
-            BuildClueTab(listPaper, s, clues);
+            BuildClueTab(normalListPaper, s, clues);
             BuildClueDetail(root, s);
         }
 
@@ -398,28 +418,30 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 위 탭: 단서 종류(사용자 지정 2026-12-01). 고른 탭은 「단서목록_선택」, 나머지는 「단서목록_선택X」 이미지.</summary>
         private void BuildTabs(RectTransform root)
         {
-            // 단서는 세 종류로 묶는다. 문서와 녹음은 모두 기록으로 표시한다.
+            // 기록·증언·물증은 항상 단서 목록 종이의 위쪽에 둔다.
             var kinds = new[] { ClueFormat.Document, ClueFormat.Testimony, ClueFormat.PhysicalObject };
-            const float x0 = 727, width = 138, gap = 5;
+            float x0 = _boardMode ? 42f : 727f;
+            float width = _boardMode ? 132f : 138f;
+            float gap = _boardMode ? 10f : 5f;
+            float top = _boardMode ? 486f : 64f;
             for (int i = 0; i < kinds.Length; i++)
-                TabButton(root, FormatName(kinds[i]), kinds[i], x0 + i * (width + gap), x0 + i * (width + gap) + width);
+                TabButton(root, FormatName(kinds[i]), kinds[i],
+                    x0 + i * (width + gap), x0 + i * (width + gap) + width, top, top + 44f);
         }
 
-        private void TabButton(RectTransform root, string label, ClueFormat tab, float x0, float x1)
+        private void TabButton(RectTransform root, string label, ClueFormat tab, float x0, float x1, float y0, float y1)
         {
             bool active = _tab == tab;
-            // 고른 탭은 종이 쪽으로 조금 내려와 붙어 보이게 한다.
-            // 탭이 단서 종이 아래쪽에 붙어 보이게 종이 테두리와 약간 겹치게 둔다.
-            var rt = Mock(root, "Tab:" + label, x0, active ? 378 : 382, x1, active ? 423 : 419);
+            var rt = Mock(root, "Tab:" + label, x0, y0, x1, y1);
             var shadow = rt.gameObject.AddComponent<Shadow>();
             shadow.effectDistance = new Vector2(1.5f, -1.5f);
-            shadow.effectColor = new Color(0, 0, 0, 0.22f);
-            var tex = active ? Art.ReportItemSelected : Art.ReportItem;
+            shadow.effectColor = new Color(0, 0, 0, 0.18f);
+            // 선택 상태도 붉은 테두리 대신 종이색과 짙은 잉크 명도로만 구분한다.
             Graphic g;
-            if (tex != null)
+            if (Art.ReportItem != null)
             {
                 var raw = rt.gameObject.AddComponent<RawImage>();
-                raw.texture = tex;
+                raw.texture = Art.ReportItem;
                 raw.uvRect = StripUv;
                 g = raw;
             }
@@ -429,9 +451,11 @@ namespace CaseFileOmission.Playtest
                 g.color = active ? TabPaper : TabPaperDim;
             }
             var button = rt.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
             button.targetGraphic = g;
             button.onClick.AddListener(() => { _tab = tab; Rebuild(); });
             var text = Ui.Label(rt, label, 18, active ? Ink : InkDim, TextAnchor.MiddleCenter);
+            text.fontStyle = active ? FontStyles.Bold : FontStyles.Normal;
             Ui.Stretch(text.rectTransform);
         }
 
@@ -451,7 +475,8 @@ namespace CaseFileOmission.Playtest
             rule.offsetMax = new Vector2(0, 2);
             var area = Ui.Anchor(Ui.Rect(listPaper, "Scroll"), 0.04f, 0.05f, 0.96f, 0.82f);
             var content = Ui.Scroll(area, new Color(0, 0, 0, 0));
-            ScrollBar((RectTransform)listPaper.parent, area, 1178, 160, 1190, 340);
+            if (!_boardMode)
+                ScrollBar((RectTransform)listPaper.parent, area, 1178, 160, 1190, 340);
             return content;
         }
 
