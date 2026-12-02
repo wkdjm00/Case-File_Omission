@@ -44,16 +44,17 @@ namespace CaseFileOmission.Rooms
     /// <summary>
     /// 09 2026-11-13 TEMP_LAYOUT_V1의 좌표·크기·거리 값. 공간 ID·연결 그래프(<see cref="HouseLayoutFactory"/>)와 분리한 교체 가능한 임시 기술값이다.
     ///
-    /// 2026-12-02: 실제 프리팹 가구 배치에 맞춰 방 크기를 추가 축소했다. 응접실은 7.2×5.0 m, 식당은 6.3×4.5 m로 조정했다.
-    /// 고정 배치는 벽 간격 0.2 m와 문 연결을 유지하며, 무작위 배치는 이 크기를 기준으로 격자 간격을 자동 계산한다.
+    /// 2026-12-02: 카메라 회전 시 벽이 화면을 가리는 문제를 줄이기 위해 모든 방의 바닥 면적과 고정 배치 좌표를 1.25배 확장한다.
+    /// 벽 두께·문 폭도 같은 비율로 맞추고, 무작위 배치는 확대된 방 크기를 기준으로 격자 간격을 자동 계산한다.
     /// </summary>
     public static class TempLayoutV1
     {
         public const string LayoutName = "TEMP_LAYOUT_V1";
 
         public const float RoomHeight = 3.0f;
-        public const float WallThickness = 0.2f;
-        public const float DoorWidth = 1.0f;
+        public const float WallThickness = 0.25f;
+        public const float DoorWidth = 1.25f;
+        private const float RoomScale = 1.25f;
         public const float DoorHeight = 2.1f;
 
         // 거리·속도(임시). 세계 시간이나 조사 예산을 진행시키지 않는다.
@@ -82,8 +83,11 @@ namespace CaseFileOmission.Rooms
         public static HouseLayout CreateV1()
         {
             var layout = new HouseLayout { Name = LayoutName };
-            layout.Rooms.AddRange(V1Rooms.Select(r => Room(r.RoomId, r.CenterX, r.CenterZ, r.Width, r.Depth)));
-            layout.Doors.AddRange(V1Doors.Select(d => Door(d.DoorId, d.RoomA, d.RoomB, d.CenterX, d.CenterZ)));
+            layout.Rooms.AddRange(V1Rooms.Select(r => Room(
+                r.RoomId, r.CenterX * RoomScale, r.CenterZ * RoomScale,
+                r.Width * RoomScale, r.Depth * RoomScale)));
+            layout.Doors.AddRange(V1Doors.Select(d => Door(
+                d.DoorId, d.RoomA, d.RoomB, d.CenterX * RoomScale, d.CenterZ * RoomScale)));
             return layout;
         }
 
