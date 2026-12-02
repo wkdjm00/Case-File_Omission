@@ -42,7 +42,7 @@ namespace CaseFileOmission.Rooms
             var reception = Sized(
                 HouseLayoutFactory.Reception,
                 hall.MinX - separation - sizes[HouseLayoutFactory.Reception].Width * 0.5f,
-                Jitter(0.8f));
+                Jitter(0.45f));
             var corridor = Sized(
                 HouseLayoutFactory.CorridorStairs,
                 Jitter(0.65f),
@@ -56,7 +56,7 @@ namespace CaseFileOmission.Rooms
             var kitchen = Sized(
                 HouseLayoutFactory.Kitchen,
                 dining.MaxX + separation + sizes[HouseLayoutFactory.Kitchen].Width * 0.5f,
-                dining.CenterZ + Jitter(0.5f));
+                dining.CenterZ + Jitter(0.3f));
             var pantry = Sized(
                 HouseLayoutFactory.PantryUtility,
                 kitchen.MaxX + separation + sizes[HouseLayoutFactory.PantryUtility].Width * 0.5f,
