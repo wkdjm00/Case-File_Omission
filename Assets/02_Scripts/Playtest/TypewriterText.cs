@@ -1,18 +1,14 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// UI-404 타자기 연출(03 「⭐ 중요 확정 사항 — 타자기 보고서 연출」 3절, 구현 우선순위 1~4).
-    /// 1) 글자 단위 자동 출력 2) 글자마다 타건음 3) 캐리지가 글자 칸을 따라 움직이고 줄바꿈 때 다음 줄 처음으로 돌아가며 리턴음
-    /// 4) 한글은 한 칸 안에서 초성 → 초성+중성 → 완성 글자로 조합하고, 조합 중에는 캐리지가 그 칸에 머문다.
-    /// 막 채운 빈칸 문구는 글자를 흩어 보였다가 올바른 순서로 재배열한 뒤 계속 친다(진행 방식 8).
-    /// 키 입력 애니메이션(우선순위 5)은 넣지 않았다. 소리는 효과음 자원이 없어 코드로 만든 임시 음이다(TEST_TEMP).
+    /// 종이에 인쇄될 전체 문자열은 한 번만 설정하고 maxVisibleCharacters로 출력 범위만 늘린다.
+    /// 글자마다 TMP_Text.text를 다시 만들던 방식은 본문 전체의 메시를 반복 갱신해 깜박임처럼 보일 수 있다.
+    /// 한글 음절의 타건음과 줄바꿈 복귀음은 유지하되, 본문 색상·레이아웃은 출력 중 변경하지 않는다.
     /// </summary>
     public sealed class TypewriterText : MonoBehaviour
     {
@@ -22,7 +18,6 @@ namespace CaseFileOmission.Playtest
         public int StartLength;
         public float StageDelay = 0.03f;
         public float ReturnDelay = 0.18f;
-        /// <summary>막 채운 빈칸 문구의 시작 위치 → 길이. 이 구간은 재배열 연출 뒤 한 번에 나타난다.</summary>
         public Dictionary<int, int> RevealedRanges = new Dictionary<int, int>();
         public Action<int> OnProgress;
         public Action OnFinished;
@@ -30,124 +25,85 @@ namespace CaseFileOmission.Playtest
         public bool IsTyping { get; private set; }
 
         private bool _skip;
+        private static AudioClip _click, _return;
+        private AudioSource _audio;
 
-        /// <summary>남은 출력을 기다림 없이 끝낸다(테스트 편의 — 연출 순서는 그대로).</summary>
         public void Skip() => _skip = true;
 
         private object Wait(float seconds) => _skip ? null : new WaitForSeconds(seconds);
 
-        private static AudioClip _click, _return;
-        private AudioSource _audio;
-        private const string Cursor = "▌";
-        private const int CarriageColumns = 46;
-
         private void Start()
         {
+            if (Target == null)
+            {
+                IsTyping = false;
+                OnFinished?.Invoke();
+                return;
+            }
+
             _audio = gameObject.AddComponent<AudioSource>();
             _audio.playOnAwake = false;
             _audio.volume = 0.35f;
             _click ??= MakeClick();
             _return ??= MakeReturn();
+
+            // 문자열과 글꼴 색상은 한 번만 지정한다. 이후에는 표시 문자 수만 늘린다.
+            Target.richText = false;
+            Target.color = new Color(0.055f, 0.032f, 0.018f, 1f);
+            Target.text = FullText ?? "";
+            Target.maxVisibleCharacters = Mathf.Clamp(StartLength, 0, Target.textInfo.characterCount);
             StartCoroutine(Run());
         }
 
         private IEnumerator Run()
         {
             IsTyping = true;
-            var shown = new StringBuilder(FullText.Substring(0, Mathf.Clamp(StartLength, 0, FullText.Length)));
-            Render(shown.ToString(), null);
+            int visible = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
+            Target.maxVisibleCharacters = visible;
+            OnProgress?.Invoke(visible);
 
-            for (int i = shown.Length; i < FullText.Length; i++)
+            for (int i = visible; i < FullText.Length; i++)
             {
-                if (RevealedRanges.TryGetValue(i, out int len) && i + len <= FullText.Length)
-                {
-                    yield return Rearrange(shown, FullText.Substring(i, len));
-                    shown.Append(FullText, i, len);
-                    i += len - 1;
-                    OnProgress?.Invoke(shown.Length);
-                    continue;
-                }
-
                 char c = FullText[i];
                 if (c == '\n')
                 {
-                    shown.Append(c);
-                    Render(shown.ToString(), null);
+                    // 줄바꿈도 본문 문자열을 다시 만들지 않고 다음 글자 수만 표시한다.
+                    visible = i + 1;
+                    Target.maxVisibleCharacters = visible;
                     Play(_return);
+                    OnProgress?.Invoke(visible);
                     if (!_skip) yield return Wait(ReturnDelay);
+                    continue;
                 }
-                else
+
+                // 한글은 초성·중성·종성의 타건음을 들려주고 완성된 음절을 한 번에 드러낸다.
+                // 조합 중간 문자열로 본문 전체를 교체하지 않아 글자 깜박임을 막는다.
+                foreach (var _ in ComposeStages(c))
                 {
-                    // 한글 음절은 같은 칸에서 단계적으로 조합한다(캐리지는 완성 뒤 다음 칸으로).
-                    foreach (var stage in ComposeStages(c))
-                    {
-                        Render(shown.ToString(), stage);
-                        Play(_click);
-                        if (!_skip) yield return Wait(StageDelay);
-                    }
-                    shown.Append(c);
+                    Play(_click);
+                    if (!_skip) yield return Wait(StageDelay);
                 }
-                OnProgress?.Invoke(shown.Length);
+
+                visible = i + 1;
+                Target.maxVisibleCharacters = visible;
+                OnProgress?.Invoke(visible);
             }
 
-            Render(shown.ToString(), null);
+            Target.maxVisibleCharacters = Target.textInfo.characterCount;
             IsTyping = false;
             OnFinished?.Invoke();
         }
 
-        /// <summary>입력한 핵심 단어의 글자를 흩어 보였다가 올바른 순서로 정렬한다.</summary>
-        private IEnumerator Rearrange(StringBuilder shown, string word)
-        {
-            var letters = new List<char>(word);
-            var random = new System.Random(word.GetHashCode());
-            for (int step = 0; step < 6; step++)
-            {
-                for (int k = letters.Count - 1; k > 0; k--)
-                {
-                    int j = random.Next(k + 1);
-                    (letters[k], letters[j]) = (letters[j], letters[k]);
-                }
-                Render(shown.ToString(), new string(letters.ToArray()));
-                if (!_skip) yield return Wait(0.08f);
-            }
-            // 앞에서부터 한 글자씩 제자리를 찾는다.
-            for (int fixedCount = 1; fixedCount <= word.Length; fixedCount++)
-            {
-                var rest = new List<char>(word.Substring(fixedCount));
-                for (int k = rest.Count - 1; k > 0; k--)
-                {
-                    int j = random.Next(k + 1);
-                    (rest[k], rest[j]) = (rest[j], rest[k]);
-                }
-                Render(shown.ToString(), word.Substring(0, fixedCount) + new string(rest.ToArray()));
-                Play(_click);
-                if (!_skip) yield return Wait(0.05f);
-            }
-        }
-
-        private void Render(string committed, string composing)
-        {
-            if (Target == null) return;
-            Target.text = committed + (composing ?? "") + Cursor;
-            if (Carriage != null)
-            {
-                int lineStart = committed.LastIndexOf('\n') + 1;
-                int column = committed.Length - lineStart;
-                float x = Mathf.Clamp01((column % CarriageColumns) / (float)CarriageColumns);
-                Carriage.anchorMin = new Vector2(x, Carriage.anchorMin.y);
-                Carriage.anchorMax = new Vector2(x, Carriage.anchorMax.y);
-            }
-        }
-
         private void Play(AudioClip clip)
         {
-            if (_audio != null && clip != null) _audio.PlayOneShot(clip);
+            if (_audio != null && clip != null)
+                _audio.PlayOneShot(clip);
         }
 
         private static readonly char[] Choseong =
             { 'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ' };
 
-        /// <summary>한글 음절이면 "초성 → 초성+중성(→ 종성 포함 완성)" 단계 문자열, 아니면 그 글자 하나.</summary>
+        /// <summary>한글 음절이면 초성·중성·종성에 해당하는 타건 단계 수를 반환한다.</summary>
         public static IEnumerable<string> ComposeStages(char c)
         {
             if (c < 0xAC00 || c > 0xD7A3)
@@ -155,13 +111,15 @@ namespace CaseFileOmission.Playtest
                 yield return c.ToString();
                 yield break;
             }
+
             int index = c - 0xAC00;
             int cho = index / (21 * 28);
             int jung = index % (21 * 28) / 28;
             int jong = index % 28;
             yield return Choseong[cho].ToString();
             yield return ((char)(0xAC00 + (cho * 21 + jung) * 28)).ToString();
-            if (jong != 0) yield return c.ToString();
+            if (jong != 0)
+                yield return c.ToString();
         }
 
         private static AudioClip MakeClick()
