@@ -120,7 +120,7 @@ namespace CaseFileOmission.Game
         /// <summary>의뢰별 UI-003 사건보드 배치·연결선. 보고서·단서 상태와 별개이며 판정에 쓰지 않는다.</summary>
         public List<CaseBoardState> CaseBoards { get; } = new List<CaseBoardState>();
 
-        /// <summary>지금 의뢰의 사건보드. 처음 열 때 의뢰 ID에서 만든 고정 seed로 배치하고, 보유 자료를 동기화한다.</summary>
+        /// <summary>지금 의뢰의 사건보드. 자료는 보고서 탭에서 끌어 놓을 때만 보드에 추가한다.</summary>
         public CaseBoardState GetCaseBoard()
         {
             if (CurrentContract == null) return null;
