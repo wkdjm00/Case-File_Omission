@@ -594,7 +594,7 @@ namespace CaseFileOmission.Playtest
             {
                 // 실제 표면 투영 크기로 카메라를 맞춘다. 기존 고정 여백 비율이 보드를 작게 만들던 문제를 없앤다.
                 fov = 26f;
-                float aspect = MainCameraAspect();
+                float aspect = Camera.main != null ? Camera.main.aspect : 16f / 9f;
                 float halfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
                 float frameWidth = surfaceWidth / 0.97f;
                 float frameHeight = surfaceHeight / 0.97f;
@@ -609,12 +609,6 @@ namespace CaseFileOmission.Playtest
             }
 
             return false;
-        }
-
-        private float MainCameraAspect()
-        {
-            var camera = CameraPose != null && Camera.main != null ? Camera.main : Camera.main;
-            return camera != null ? camera.aspect : 16f / 9f;
         }
 
         private static float ProjectedBoundsHalfExtent(Bounds bounds, Vector3 axis)
