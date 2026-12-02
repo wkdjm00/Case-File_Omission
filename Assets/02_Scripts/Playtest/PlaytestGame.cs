@@ -388,8 +388,40 @@ namespace CaseFileOmission.Playtest
         {
             var s = Session;
             _field.BuildHud(_hudLayer, s, OpenTimeChoices);
+            BuildOrganizationRequestPanel(s);
             if (s.State.IsTimeBlockEnded)
                 BuildBlockEndedModal();
+        }
+
+        /// <summary>게임보드 HUD 아래쪽에 수화기 화면처럼 어둡고 반투명한 유리 패널로 현재 조직 의뢰를 간략히 표시한다.</summary>
+        private void BuildOrganizationRequestPanel(GameSession s)
+        {
+            var contract = s?.CurrentContract;
+            if (contract == null) return;
+
+            var panel = Ui.Anchor(
+                Ui.Panel(_hudLayer, "OrganizationRequestGlass", new Color(0.015f, 0.02f, 0.025f, 0.82f)),
+                0.02f, 0.02f, 0.50f, 0.23f);
+            _hiddenDuringDialogue.Add(panel.gameObject);
+
+            var inner = Ui.Stretch(Ui.Rect(panel, "GlassInner"), 2, 2, 2, 2);
+            inner.gameObject.AddComponent<Image>().color = new Color(0.48f, 0.50f, 0.49f, 0.10f);
+            inner.GetComponent<Image>().raycastTarget = false;
+
+            var heading = Ui.Label(panel, "조직 의뢰", 17,
+                new Color(0.78f, 0.79f, 0.76f, 1f), TextAnchor.MiddleLeft);
+            Ui.Anchor(heading.rectTransform, 0.045f, 0.72f, 0.95f, 0.94f);
+
+            var body = Ui.Label(panel,
+                $"{PlaytestTexts.Crime(contract.PoliceCrimeType)} 사건\n{PlaytestTexts.Condition(s, contract.OrgCondition)}",
+                17, new Color(0.96f, 0.95f, 0.90f, 1f), TextAnchor.MiddleLeft);
+            Ui.Anchor(body.rectTransform, 0.045f, 0.09f, 0.95f, 0.74f);
+            body.enableAutoSizing = true;
+            body.fontSizeMin = 12;
+            body.fontSizeMax = 17;
+            body.enableWordWrapping = true;
+            body.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+            body.margin = new Vector4(2, 1, 2, 1);
         }
 
         /// <summary>
@@ -478,17 +510,29 @@ namespace CaseFileOmission.Playtest
 
         private void BuildLogPanel()
         {
-            var panel = Ui.Anchor(Ui.Panel(_hudLayer, "Log", new Color(0, 0, 0, 0.68f)), 0.53f, 0.0f, 1f, 0.25f);
+            var panel = Ui.Anchor(
+                Ui.Panel(_hudLayer, "Log", new Color(0.015f, 0.018f, 0.022f, 0.82f)),
+                0.53f, 0.02f, 0.98f, 0.23f);
             _hiddenDuringDialogue.Add(panel.gameObject);
-            var t = Ui.Label(panel, "기록\n" + string.Join("\n", _log.AsEnumerable().Reverse().Take(7)), 19, Ui.DimTextColor);
+
+            var heading = Ui.Label(panel, "기록", 16,
+                new Color(0.72f, 0.73f, 0.70f, 1f), TextAnchor.MiddleLeft);
+            Ui.Anchor(heading.rectTransform, 0.04f, 0.79f, 0.96f, 0.97f);
+
+            var visibleLines = _log.AsEnumerable().Reverse().Take(4).ToList();
+            while (visibleLines.Count < 4) visibleLines.Add("");
+            var t = Ui.Label(panel, string.Join("\n", visibleLines), 15,
+                new Color(0.91f, 0.90f, 0.86f, 1f), TextAnchor.UpperLeft);
             if (Ui.ComputerFont != null)
             {
                 var computerFont = Ui.TmpFont(Ui.ComputerFont);
                 if (computerFont != null) t.font = computerFont;
             }
-            Ui.Stretch(t.rectTransform, 14, 10, 14, 10);
-            t.lineSpacing = 3f;
-            t.margin = new Vector4(2, 2, 2, 2);
+            Ui.Anchor(t.rectTransform, 0.04f, 0.05f, 0.96f, 0.80f);
+            t.lineSpacing = 1f;
+            t.margin = new Vector4(2, 1, 2, 1);
+            t.enableWordWrapping = false;
+            t.overflowMode = TMPro.TextOverflowModes.Ellipsis;
         }
 
         // ───────────────────────── 조사 행동 ─────────────────────────
