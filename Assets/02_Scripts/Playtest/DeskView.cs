@@ -269,7 +269,8 @@ namespace CaseFileOmission.Playtest
             if (RingArrow != null)
             {
                 _ringIndicator = new GameObject("RingIndicator");
-                _ringIndicator.transform.SetParent(transform, false);
+                // 책상 루트가 현장 진입 때 거대화되므로, 화살표는 책상 스케일을 상속하지 않게 씬 루트에 둔다.
+                _ringIndicator.transform.SetParent(transform.root, false);
                 _ringIndicator.transform.position = worldPos;
                 _ringIndicator.AddComponent<FaceCamera>();
                 var arrow = new GameObject("Arrow").AddComponent<SpriteRenderer>();
@@ -354,8 +355,14 @@ namespace CaseFileOmission.Playtest
         {
             if (_ringIndicator == null) return;
             if (_ringIndicator.activeSelf != ringing) _ringIndicator.SetActive(ringing);
-            // 전화기를 가리키는 화살표가 위아래로 콕콕 움직인다.
-            if (ringing) _ringIndicator.transform.position = _ringBase + Vector3.up * (Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.06f);
+
+            // 전화기는 Room_MainMenu 인스턴스와 별도 루트일 수 있다. 캐시 좌표만 쓰면
+            // 책상을 확대/복구한 뒤 화살표가 예전 위치에 남을 수 있으므로 실제 전화기 위치를 매번 다시 계산한다.
+            if (Telephone != null) _ringBase = Top(Telephone) + Vector3.up * 0.3f;
+
+            // 울리는 동안 전화기 바로 위에서 조금씩 움직인다.
+            if (ringing)
+                _ringIndicator.transform.position = _ringBase + Vector3.up * (Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.06f);
         }
 
         private GameObject Box(string name, Vector3 local, Vector3 size, Color color)
