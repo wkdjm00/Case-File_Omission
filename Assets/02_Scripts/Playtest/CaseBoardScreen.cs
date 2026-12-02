@@ -93,6 +93,7 @@ namespace CaseFileOmission.Playtest
                     out _surfaceCenter, out _right, out _up, out _normal,
                     out _surfaceWidth, out _surfaceHeight, out _surfaceThickness))
             {
+                _g.Desk.SetCaseBoardFocusOcclusion(false);
                 _g.Toast("사건보드 표면을 찾지 못했습니다. 메인화면 사건보드 오브젝트를 확인하세요.");
                 return;
             }
