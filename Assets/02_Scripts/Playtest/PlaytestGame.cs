@@ -110,6 +110,11 @@ namespace CaseFileOmission.Playtest
 
             Board.LabelFont = Ui.Font;
             Desk.LabelFont = Ui.Font;
+#if UNITY_EDITOR
+            // 기존 테스트 씬을 다시 만들지 않아도 프로젝트에 둔 압정 모델을 보드에서 사용한다.
+            if (Desk.CaseBoardPinPrefab == null)
+                Desk.CaseBoardPinPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
+#endif
             Board.Build();
             if (Desk.RingArrow == null) Desk.RingArrow = Art.TitleArrow; // 전화 신호 = 타이틀 선택 화살표
             Desk.Build(Board);
