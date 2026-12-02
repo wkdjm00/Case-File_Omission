@@ -54,7 +54,13 @@ namespace CaseFileOmission.Tests
             var authored = TempLayoutV1.CreateV1();
             Assert.AreEqual(12.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
             Assert.AreEqual(11.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
-            Assert.AreEqual(10f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Width, 0.001f);
+            Assert.AreEqual(11.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Width, 0.001f);
+            Assert.AreEqual(11f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Width, 0.001f);
+            Assert.AreEqual(8.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Depth, 0.001f);
+            Assert.AreEqual(8f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Width, 0.001f);
+            Assert.AreEqual(7f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Depth, 0.001f);
+            Assert.AreEqual(10f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Width, 0.001f);
+            Assert.AreEqual(8.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Depth, 0.001f);
             float largest = authored.Rooms.Max(r => Math.Max(r.Width, r.Depth));
             Assert.AreEqual(largest + RandomHouseLayout.PassageWidth + TempLayoutV1.WallThickness,
                 RandomHouseLayout.CellSize, 0.001f);
