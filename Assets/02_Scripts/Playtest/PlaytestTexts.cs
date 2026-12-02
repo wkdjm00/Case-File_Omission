@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.ContractContent;
@@ -185,8 +186,8 @@ namespace CaseFileOmission.Playtest
                 string id = clueId ?? string.Empty;
                 if (id.IndexOf("scene-trace", StringComparison.OrdinalIgnoreCase) >= 0) return "현장 흔적";
                 if (id.IndexOf("witness-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "목격";
-                if (id.IndexOf("discovery-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "발견 진술";
-                if (id.IndexOf("presence-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "위치 진술";
+                if (id.IndexOf("discovery-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "발견";
+                if (id.IndexOf("presence-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "위치";
                 if (id.IndexOf("false-alibi", StringComparison.OrdinalIgnoreCase) >= 0) return "알리바이";
 
                 if (s == null || !s.Clues.Exists(clueId)) return clueId ?? string.Empty;
