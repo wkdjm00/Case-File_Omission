@@ -103,9 +103,77 @@ namespace CaseFileOmission.Playtest
 
         private void CreateWorldPaper()
         {
-            var room = _g.Desk.RoomRoot;
+            var typewriter = _g.Desk.Typewriter;
+            var renderers = typewriter.GetComponentsInChildren<Renderer>(true)
+                .Where(r => r != null && r.enabled && r.gameObject.activeInHierarchy)
+                .ToArray();
+
+            // 타자기 모델 렌더러의 실제 bounds를 기준으로 급지 위치를 계산한다.
+            // 임의의 월드 Y 오프셋을 사용하지 않아 모델 크기·회전이 달라도 종이가 타자기 위에 놓인다.
+            Bounds bounds;
+            if (renderers.Length > 0)
+            {
+                bounds = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++)
+                    bounds.Encapsulate(renderers[i].bounds);
+            }
+            else
+            {
+                bounds = new Bounds(typewriter.position, new Vector3(0.8f, 0.35f, 0.5f));
+            }
+
+            Vector3 up = typewriter.up.sqrMagnitude > 0.001f
+                ? typewriter.up.normalized
+                : Vector3.up;
+            Vector3 towardCamera = Vector3.ProjectOnPlane(
+                _g.MainCamera.transform.position - bounds.center, up);
+            if (towardCamera.sqrMagnitude < 0.001f)
+                towardCamera = Vector3.ProjectOnPlane(-_g.MainCamera.transform.forward, up);
+            Vector3 normal = towardCamera.normalized;
+            Vector3 right = Vector3.Cross(up, normal).normalized;
+            if (right.sqrMagnitude < 0.001f)
+                right = typewriter.right.normalized;
+
+            float minRight = float.PositiveInfinity;
+            float maxRight = float.NegativeInfinity;
+            float minUp = float.PositiveInfinity;
+            float maxUp = float.NegativeInfinity;
+            float minDepth = float.PositiveInfinity;
+            float maxDepth = float.NegativeInfinity;
+
+            if (renderers.Length > 0)
+            {
+                foreach (var renderer in renderers)
+                {
+                    IncludeProjection(renderer.bounds, right, ref minRight, ref maxRight);
+                    IncludeProjection(renderer.bounds, up, ref minUp, ref maxUp);
+                    IncludeProjection(renderer.bounds, normal, ref minDepth, ref maxDepth);
+                }
+            }
+            else
+            {
+                IncludeProjection(bounds, right, ref minRight, ref maxRight);
+                IncludeProjection(bounds, up, ref minUp, ref maxUp);
+                IncludeProjection(bounds, normal, ref minDepth, ref maxDepth);
+            }
+
+            float paperWidth = Mathf.Clamp((maxRight - minRight) * 0.72f, 0.34f, 0.52f);
+            const float paperPixelWidth = 920f;
+            const float paperPixelHeight = 1240f;
+            float unitsPerPixel = paperWidth / paperPixelWidth;
+            float paperHeight = paperPixelHeight * unitsPerPixel;
+
+            // 종이의 아래쪽 가장자리를 타자기 상단·뒤쪽 급지부에 맞춘다.
+            // 종이 면은 확대 카메라 쪽을 향하고, 세로축은 타자기의 위쪽 축과 일치한다.
+            float centerRight = (minRight + maxRight) * 0.5f;
+            float platenDepth = Mathf.Lerp(minDepth, maxDepth, 0.22f);
+            Vector3 paperBottom = right * centerRight
+                + up * (maxUp - 0.018f)
+                + normal * (platenDepth + 0.014f);
+            Vector3 paperCenter = paperBottom + up * (paperHeight * 0.5f);
+
             var canvasObject = new GameObject(
-                "FinalReportPaperInTypewriter",
+                "FinalReportPaperOnTypewriter",
                 typeof(RectTransform),
                 typeof(Canvas),
                 typeof(CanvasScaler),
@@ -124,30 +192,36 @@ namespace CaseFileOmission.Playtest
             scaler.referencePixelsPerUnit = 100f;
 
             var canvasRect = canvasObject.GetComponent<RectTransform>();
-            canvasRect.sizeDelta = new Vector2(1000f, 1400f);
-            canvasRect.SetParent(room, true);
-
-            // 종이 아랫부분이 타자기 몸체에 닿고 위쪽이 롤러에서 올라오도록 배치한다.
-            Vector3 paperCenter = _g.Desk.Typewriter.position + Vector3.up * 0.58f;
-            Vector3 facing = _g.MainCamera.transform.position - paperCenter;
-            facing.y = 0f;
-            if (facing.sqrMagnitude < 0.001f)
-            {
-                facing = -_g.MainCamera.transform.forward;
-                facing.y = 0f;
-            }
-
+            canvasRect.sizeDelta = new Vector2(paperPixelWidth, paperPixelHeight);
+            canvasRect.SetParent(typewriter, true);
             canvasRect.position = paperCenter;
-            canvasRect.rotation = Quaternion.LookRotation(facing.normalized, Vector3.up);
-            float parentScale = Mathf.Max(0.0001f, Mathf.Abs(room.lossyScale.x));
-            canvasRect.localScale = Vector3.one * (PaperWorldScale / parentScale);
+            canvasRect.rotation = Quaternion.LookRotation(normal, up);
+
+            Vector3 parentScale = typewriter.lossyScale;
+            float averageScale = (Mathf.Abs(parentScale.x) + Mathf.Abs(parentScale.y) + Mathf.Abs(parentScale.z)) / 3f;
+            canvasRect.localScale = Vector3.one * (unitsPerPixel / Mathf.Max(0.0001f, averageScale));
 
             _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
             ReportScreen.Sheet(
                 _paper,
                 _g.Art != null ? _g.Art.ReportWriting : null,
                 ReportScreen.WritingUv,
-                new Color(0.96f, 0.93f, 0.85f, 1f));
+                new Color(0.97f, 0.945f, 0.875f, 1f));
+        }
+
+        private static void IncludeProjection(Bounds bounds, Vector3 axis, ref float min, ref float max)
+        {
+            Vector3 center = bounds.center;
+            Vector3 extents = bounds.extents;
+            for (int x = -1; x <= 1; x += 2)
+            for (int y = -1; y <= 1; y += 2)
+            for (int z = -1; z <= 1; z += 2)
+            {
+                Vector3 corner = center + Vector3.Scale(extents, new Vector3(x, y, z));
+                float projection = Vector3.Dot(corner, axis);
+                min = Mathf.Min(min, projection);
+                max = Mathf.Max(max, projection);
+            }
         }
 
         private void ShowLockedMessage(GameSession s)
@@ -227,9 +301,10 @@ namespace CaseFileOmission.Playtest
                 _followTail = position.y < 0.02f;
             });
 
-            var paperText = Ui.Label(content, "", 29, new Color(0.075f, 0.045f, 0.025f, 1f), TextAnchor.UpperLeft);
+            var paperText = Ui.Label(content, "", 30, new Color(0.045f, 0.025f, 0.012f, 1f), TextAnchor.UpperLeft);
             Ui.Stretch(paperText.rectTransform, 18f, 12f, 18f, 12f);
             paperText.richText = false;
+            paperText.color = new Color(0.045f, 0.025f, 0.012f, 1f);
             paperText.enableAutoSizing = false;
             paperText.textWrappingMode = TMPro.TextWrappingModes.Normal;
             paperText.overflowMode = TMPro.TextOverflowModes.Overflow;
@@ -284,7 +359,7 @@ namespace CaseFileOmission.Playtest
 
             _input = Ui.InputOn(
                 inputRect,
-                "단서 이름을 입력하고 Enter",
+                "단서 이름을 종이에 입력",
                 "",
                 false,
                 28,
@@ -415,7 +490,7 @@ namespace CaseFileOmission.Playtest
 
         private static string OutcomeText(FillBlankOutcome outcome) => outcome switch
         {
-            FillBlankOutcome.Filled => "맞았다 — 글자가 종이에 정리된다.",
+            FillBlankOutcome.Filled => "맞았다 — 떠다니던 글자가 종이 위에 기록된다.",
             FillBlankOutcome.PartiallyFilled => "맞는 단서다. 이 문장에 필요한 나머지 단서도 입력하라.",
             FillBlankOutcome.AlreadyFilled => "이미 채운 칸이다.",
             FillBlankOutcome.AlreadyCollected => "이미 입력한 단서다.",
