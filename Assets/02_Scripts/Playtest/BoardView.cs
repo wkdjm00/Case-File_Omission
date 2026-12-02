@@ -360,8 +360,8 @@ namespace CaseFileOmission.Playtest
                     if (t.name == "Floor") floor = t;
                     t.gameObject.SetActive(false);
                 }
-            // 프리팹의 Colliders와 가구 배치는 런타임 코드에서 비활성화하거나 이동하지 않는다.
-            // 충돌 판정은 프리팹 안에 실제로 설정된 콜라이더만 사용한다.
+            // 원본 구조 충돌체는 끄고 가구 Col_* 충돌체는 유지한다.
+            // 벽 충돌은 아래 BuildWalls에서 개구부를 반영해 생성한 벽 세그먼트가 담당한다.
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
         }
 
