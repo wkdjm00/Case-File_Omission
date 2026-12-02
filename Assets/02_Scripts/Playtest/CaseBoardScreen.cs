@@ -99,6 +99,7 @@ namespace CaseFileOmission.Playtest
 
             BuildWorldCanvas();
             RebuildItems();
+            _g.Toast("Tab: 보고서 단서 탭 열기 · Shift-클릭 두 번: 붉은 실 연결 · Esc: 책상으로");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
