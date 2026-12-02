@@ -921,7 +921,10 @@ namespace CaseFileOmission.Playtest
                 {
                     var c = offer.Contract;
                     steps.Add(CallStep.Say("조직", $"새 의뢰다. {PlaytestTexts.Crime(c.PoliceCrimeType)} 사건, 장소는 한 주택이다."));
-                    steps.Add(CallStep.Say("조직", "조직 추가 조건: " + PlaytestTexts.Condition(s, c.OrgCondition)));
+                    if (c.OrgCondition != null && c.OrgCondition.HasCondition)
+                        steps.Add(CallStep.Say("조직", "내가 요구하는 추가 조건은 하나다. " + PlaytestTexts.Condition(s, c.OrgCondition) + ". 이 조건은 의뢰인의 요구와는 별개다."));
+                    else
+                        steps.Add(CallStep.Say("조직", "이번 의뢰에 내가 따로 붙이는 추가 조건은 없다. 의뢰 자체의 내용은 그대로 진행해라."));
                     steps.Add(CallStep.Choose("의뢰를 받을까?", new[] { "수락한다.", "다시 생각해 보겠다." }, i =>
                     {
                         if (i != 0) return;
