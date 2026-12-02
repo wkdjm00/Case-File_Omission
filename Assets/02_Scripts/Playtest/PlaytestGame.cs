@@ -1384,7 +1384,7 @@ namespace CaseFileOmission.Playtest
                     }
 
                     string cardId = session.MeetingFlow.PlayerHand[0];
-                    var cardResult = session.PresentCard(cardId, CaseFileOmission.Evidence.CardManipulation.None,
+                    var cardResult = session.PresentCard(cardId, CaseFileOmission.Meeting.CardManipulation.None,
                         lying: false, hasSupportingEvidence: AutoPlayHasSupportingEvidence(cardId));
                     if (!cardResult.Success)
                     {
