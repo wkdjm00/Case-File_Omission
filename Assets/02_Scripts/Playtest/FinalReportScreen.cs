@@ -334,7 +334,7 @@ namespace CaseFileOmission.Playtest
 
             int filled = report.Blanks.Count(b => b.IsFilled);
             string status = report.IsComplete
-                ? "보고서 완성 — Esc로 종이를 접고 책상 위 수화기를 누르세요."
+                ? "보고서 완성 — Esc를 누르면 전화가 연결된다."
                 : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
 
             _statusLabel = Ui.Label(_documentLayer, status, 22, ReportScreen.Ink, TextAnchor.MiddleLeft);
@@ -398,7 +398,7 @@ namespace CaseFileOmission.Playtest
             {
                 int filled = report.Blanks.Count(b => b.IsFilled);
                 _statusLabel.text = report.IsComplete
-                    ? "보고서 완성 — Esc로 종이를 접고 책상 위 수화기를 누르세요."
+                    ? "보고서 완성 — Esc를 누르면 전화가 연결된다."
                     : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
             }
 
