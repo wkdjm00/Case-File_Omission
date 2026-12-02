@@ -100,7 +100,7 @@ namespace CaseFileOmission.ContractContent
         }
 
         /// <summary>부수 범죄 흔적(E12): 부수 범죄 방의 조사 오브젝트에 놓는 사실 자료.</summary>
-        public static void AddTrace(GeneratedContract built, Func<string, bool, string> pickObject, Func<string, string> nextId, string perpName)
+        public static void AddTrace(GeneratedContract built, Func<string, bool, string> pickObject, Func<string, string> nextId)
         {
             var c = built.Contract;
             if (c.SubCrimeLinks.Count == 0) return;
@@ -110,8 +110,8 @@ namespace CaseFileOmission.ContractContent
             string obj = pickObject(evt.RoomId, link.Type == CrimeType.Blackmail);
             string content = link.Type switch
             {
-                CrimeType.TheftRobbery => $"{CaseCatalog.ObjectName(obj)} 안이 비어 있다. 피해자가 아끼던 물건이 사건 직후 사라진 흔적이다. 서랍 손잡이에 {perpName}의 장갑 자국이 남아 있다.",
-                CrimeType.Blackmail => $"'본 것을 입 밖에 내지 마라.'라고 적힌 쪽지. 사건 직후 쓴 것으로 보이며 필체가 {perpName}의 메모와 닮았다.",
+                CrimeType.TheftRobbery => $"{CaseCatalog.ObjectName(obj)} 안이 비어 있다. 사건 직후 물건이 사라진 흔적이며, 서랍 손잡이에는 닦아낸 자국이 남아 있다.",
+                CrimeType.Blackmail => "'본 것을 입 밖에 내지 마라.'라고 적힌 쪽지. 사건 직후 남겨진 것으로 보이지만, 작성자를 확인할 수 있는 표시는 없다.",
                 _ => $"{CaseCatalog.ObjectName(obj)} 주변에 사건 직후 또 한 번 몸싸움이 있었던 흔적이 있다."
             };
             built.Materials.Add(new EvidenceMaterial
@@ -125,7 +125,6 @@ namespace CaseFileOmission.ContractContent
                 AboutEventId = evt.EventId,
                 AboutMinute = evt.StartMinute,
                 AboutRoomId = evt.RoomId,
-                SubjectNpcId = c.Truth.PerpetratorId,
                 StatedInfoIds = { evt.InfoId },
                 Title = "부수 범죄의 흔적",
                 Content = content
