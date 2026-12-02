@@ -58,6 +58,8 @@ namespace CaseFileOmission.Playtest
             transform.position = DeskOrigin;
             if (RoomPrefab != null && BuildFromPrefab(labels)) return;
 
+            // 프리팹이 없거나 로드에 실패한 경우에는 임시 책상 루트 자체를 종이 배치 기준으로 쓴다.
+            _roomRoot = transform;
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "OfficeFloor";
             floor.transform.SetParent(transform, false);
