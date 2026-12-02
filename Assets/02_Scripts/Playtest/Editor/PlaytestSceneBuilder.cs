@@ -394,7 +394,7 @@ namespace CaseFileOmission.Playtest.Editor
             string name = item.name;
 
             // 방 루트 자체만 잠근다. 하위 Furniture·Props는 계속 개별 편집할 수 있다.
-            if (name.StartsWith("ROOM_") || (name.StartsWith("Room_") && name != "Room_MainMenu"))
+            if (name.StartsWith("ROOM_") || name.StartsWith("RoomPrefab_Room_") || (name.StartsWith("Room_") && name != "Room_MainMenu"))
                 return true;
 
             // Shell은 방 프리팹의 바닥·벽 묶음, Walls는 게임보드에서 생성한 벽 묶음이다.
