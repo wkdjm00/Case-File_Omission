@@ -605,25 +605,23 @@ namespace CaseFileOmission.Playtest
             InkLink(side, "▸ 은폐한다 (1시간 · 성공 70%)", held.Count >= 2, () => Attempt(clueId, ManipulationType.Conceal));
         }
 
-        /// <summary>종이 위 글자 버튼(상자 없음, 마우스를 올리면 붉어진다).</summary>
+        /// <summary>종이 위 글자 버튼. 글자색은 상태와 관계없이 잉크색으로 고정하고, 비활성 상태만 옅게 표시한다.</summary>
         private static void InkLink(RectTransform parent, string label, bool enabled, UnityEngine.Events.UnityAction onClick)
         {
             var rt = Ui.Rect(parent, "Link:" + label);
             rt.gameObject.AddComponent<LayoutElement>().minHeight = 24;
-            rt.gameObject.AddComponent<Image>().color = Color.clear;
-            var text = Ui.Label(rt, label, 15, Color.white, TextAnchor.MiddleLeft);
+            var hit = rt.gameObject.AddComponent<Image>();
+            hit.color = Color.clear;
+
+            var text = Ui.Label(rt, label, 15, enabled ? Ink : InkDim, TextAnchor.MiddleLeft);
             Ui.Stretch(text.rectTransform);
+
             var button = rt.gameObject.AddComponent<Button>();
-            button.targetGraphic = text;
+            button.targetGraphic = hit;
+            button.transition = Selectable.Transition.None;
             button.interactable = enabled;
-            var colors = button.colors;
-            colors.normalColor = Ink;
-            colors.highlightedColor = InkDim;
-            colors.pressedColor = InkDim;
-            colors.selectedColor = Ink;
-            colors.disabledColor = new Color(InkDim.r, InkDim.g, InkDim.b, 0.6f);
-            button.colors = colors;
-            button.onClick.AddListener(onClick);
+            if (onClick != null)
+                button.onClick.AddListener(onClick);
         }
 
         /// <summary>오른쪽 아래: 펼친 노트(오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래 = 출처·상태)와 그 위에 겹친 단서 사진.</summary>
