@@ -275,6 +275,9 @@ namespace CaseFileOmission.Playtest
             var viewportRoot = Ui.Anchor(Ui.Rect(paper, "ClueTray"), 0.018f, 0.07f, 0.982f, 0.735f);
             var viewport = Ui.Stretch(Ui.Rect(viewportRoot, "Viewport"));
             viewport.gameObject.AddComponent<RectMask2D>();
+            var viewportHit = viewport.gameObject.AddComponent<Image>();
+            viewportHit.color = new Color(0f, 0f, 0f, 0f);
+            viewportHit.raycastTarget = true;
 
             var scroll = viewportRoot.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = true;
@@ -302,6 +305,15 @@ namespace CaseFileOmission.Playtest
             const float cardWidth = 118f;
             const float stride = 132f;
             content.sizeDelta = new Vector2(Mathf.Max(1f, 14f + clues.Count * stride), 0f);
+
+            if (clues.Count == 0)
+            {
+                var empty = Ui.Label(content, "아직 이 종류의 단서가 없습니다.", 18, InkDim, TextAnchor.MiddleLeft);
+                empty.rectTransform.anchorMin = empty.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+                empty.rectTransform.pivot = new Vector2(0f, 0.5f);
+                empty.rectTransform.sizeDelta = new Vector2(400f, 52f);
+                empty.rectTransform.anchoredPosition = new Vector2(12f, 0f);
+            }
 
             for (int i = 0; i < clues.Count; i++)
             {
