@@ -2671,8 +2671,39 @@ namespace CaseFileOmission.Game
             var lie = new LieDetectionService(Clues, _random);
             var contradictions = EvidenceMaterialGenerator.BuildContradictionIndex(Materials);
             var judges = new List<ICardJudge>();
+
+            bool NpcDoubtsAboutMaterial(NpcState npc, string clueId)
+            {
+                var material = Materials.FirstOrDefault(m =>
+                    m.ContractId == CurrentContract.ContractId && m.MaterialId == clueId);
+                if (material == null) return false;
+
+                foreach (var infoId in material.StatedInfoIds)
+                {
+                    if (npc.Beliefs.TryGetValue(infoId, out var judgement)
+                        && judgement != NpcJudgement.Believe)
+                        return true;
+
+                    var state = npc.GetInformationState(infoId);
+                    if (state == NpcInformationState.Suspects)
+                        return true;
+
+                    // 이미 거짓 정보를 사실로 받아들인 NPC는 그와 충돌하는 사실 자료에 의문을 품을 수 있다.
+                    if (material.TruthStatus == ClueTruthStatus.Factual
+                        && state == NpcInformationState.BelievesFalse)
+                        return true;
+                }
+                return false;
+            }
+
             foreach (var npc in Npcs.GetByContract(CurrentContract.ContractId).Where(n => n.IsAlive && Occupancy.HasPosition(n.NpcId)))
-                judges.Add(new NpcCardJudge(npc, Relationships, lie, contradictions));
+            {
+                var judgeNpc = npc;
+                judges.Add(new NpcCardJudge(
+                    judgeNpc, Relationships, lie, contradictions,
+                    hasDoubtAboutClue: clueId => NpcDoubtsAboutMaterial(judgeNpc, clueId)));
+            }
+
             if (HandlerPoliceId != null && PoliceLife.IsAlive(HandlerPoliceId))
             {
                 string handler = HandlerPoliceId;
