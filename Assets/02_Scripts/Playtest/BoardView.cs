@@ -137,7 +137,7 @@ namespace CaseFileOmission.Playtest
             public GameObject Prefab;
         }
 
-        [Tooltip("방마다 배치 프리팹. 있는 방은 그 프리팹의 가구·소품·바닥 재질을 쓰고 임시 소품(Props)은 놓지 않는다.")]
+        [Tooltip("방마다 배치 프리팹. 같은 RoomId를 여러 번 등록하면 의뢰별로 하나를 무작위 선택한다.")]
         public List<RoomPrefab> RoomPrefabs = new List<RoomPrefab>();
 
         private readonly Dictionary<string, PieceView> _pieces = new Dictionary<string, PieceView>();
@@ -320,8 +320,20 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         private Transform PlaceRoomPrefab(Transform roomRoot, RoomRect room)
         {
-            var entry = RoomPrefabs.Find(r => r != null && r.RoomId == room.RoomId && r.Prefab != null);
-            if (entry == null) return null;
+            // 같은 RoomId에 등록된 프리팹은 같은 방 종류의 외형 변형이다.
+            // 의뢰 ID와 방 ID로 선택하므로 저장·불러오기 후에도 같은 변형이 유지된다.
+            var entries = RoomPrefabs
+                .Where(r => r != null && r.RoomId == room.RoomId && r.Prefab != null)
+                .OrderBy(r => r.Prefab.name, StringComparer.Ordinal)
+                .ToList();
+            if (entries.Count == 0) return null;
+
+            string variantSeed = string.IsNullOrEmpty(_layoutContractId)
+                ? TempLayoutV1.Current.Name
+                : _layoutContractId;
+            int seed = GameSession.StableSeed("room-prefab-variant:" + variantSeed + ":" + room.RoomId);
+            int variantIndex = (int)(unchecked((uint)seed) % (uint)entries.Count);
+            var entry = entries[variantIndex];
             var inst = Instantiate(entry.Prefab, roomRoot);
             inst.name = "RoomPrefab_" + entry.Prefab.name;
             inst.transform.localPosition = Vector3.zero;
