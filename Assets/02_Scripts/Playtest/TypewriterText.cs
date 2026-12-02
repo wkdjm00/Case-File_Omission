@@ -25,6 +25,7 @@ namespace CaseFileOmission.Playtest
         public bool IsTyping { get; private set; }
 
         private bool _skip;
+        private RectTransform _caret;
         private static AudioClip _click, _return;
         private AudioSource _audio;
 
@@ -51,7 +52,10 @@ namespace CaseFileOmission.Playtest
             Target.richText = false;
             Target.color = new Color(0.055f, 0.032f, 0.018f, 1f);
             Target.text = FullText ?? "";
-            Target.maxVisibleCharacters = Mathf.Clamp(StartLength, 0, Target.textInfo.characterCount);
+            Target.maxVisibleCharacters = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
+            CreateCaret();
+            Target.ForceMeshUpdate();
+            UpdateCaret(Target.maxVisibleCharacters);
             StartCoroutine(Run());
         }
 
@@ -61,6 +65,7 @@ namespace CaseFileOmission.Playtest
             int visible = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
             Target.maxVisibleCharacters = visible;
             OnProgress?.Invoke(visible);
+            UpdateCaret(visible);
 
             for (int i = visible; i < FullText.Length; i++)
             {
@@ -70,6 +75,8 @@ namespace CaseFileOmission.Playtest
                     // 줄바꿈도 본문 문자열을 다시 만들지 않고 다음 글자 수만 표시한다.
                     visible = i + 1;
                     Target.maxVisibleCharacters = visible;
+                    Target.ForceMeshUpdate();
+                    UpdateCaret(visible);
                     Play(_return);
                     OnProgress?.Invoke(visible);
                     if (!_skip) yield return Wait(ReturnDelay);
@@ -86,12 +93,58 @@ namespace CaseFileOmission.Playtest
 
                 visible = i + 1;
                 Target.maxVisibleCharacters = visible;
+                Target.ForceMeshUpdate();
+                UpdateCaret(visible);
                 OnProgress?.Invoke(visible);
             }
 
-            Target.maxVisibleCharacters = Target.textInfo.characterCount;
+            Target.maxVisibleCharacters = (FullText ?? "").Length;
+            if (_caret != null) _caret.gameObject.SetActive(false);
             IsTyping = false;
             OnFinished?.Invoke();
+        }
+
+        private void CreateCaret()
+        {
+            if (Target == null || _caret != null) return;
+            var go = new GameObject("TypewriterPrintedCaret", typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(Target.transform, false);
+            _caret = (RectTransform)go.transform;
+            _caret.anchorMin = _caret.anchorMax = new Vector2(0.5f, 0.5f);
+            _caret.pivot = new Vector2(0.5f, 0.5f);
+            _caret.sizeDelta = new Vector2(2.5f, Mathf.Max(18f, Target.fontSize));
+            var image = go.GetComponent<UnityEngine.UI.Image>();
+            image.color = new Color(0.055f, 0.032f, 0.018f, 1f);
+            image.raycastTarget = false;
+        }
+
+        private void UpdateCaret(int visibleCharacters)
+        {
+            if (_caret == null || Target == null) return;
+            var info = Target.textInfo;
+            if (info == null || info.characterCount == 0)
+            {
+                _caret.anchoredPosition = new Vector2(
+                    Target.rectTransform.rect.xMin + Target.margin.x,
+                    Target.rectTransform.rect.yMax - Target.margin.y - Target.fontSize * 0.65f);
+                return;
+            }
+
+            int index = Mathf.Clamp(visibleCharacters - 1, 0, info.characterCount - 1);
+            while (index >= 0 && !info.characterInfo[index].isVisible)
+                index--;
+            if (index < 0)
+            {
+                _caret.anchoredPosition = new Vector2(
+                    Target.rectTransform.rect.xMin + Target.margin.x,
+                    Target.rectTransform.rect.yMax - Target.margin.y - Target.fontSize * 0.65f);
+                return;
+            }
+
+            var character = info.characterInfo[index];
+            float height = Mathf.Max(18f, character.ascender - character.descender);
+            _caret.localPosition = character.topRight + new Vector3(1.5f, -height * 0.5f, 0f);
+            _caret.sizeDelta = new Vector2(2.5f, height * 0.78f);
         }
 
         private void Play(AudioClip clip)
