@@ -100,7 +100,7 @@ namespace CaseFileOmission.Rooms
             // 방 사이 간격은 벽 두께 0.25 m로 유지한다.
             Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 12.5f, 12.5f),
             Room(HouseLayoutFactory.Reception, -12.125f, 0f, 11.25f, 7.5f),
-            Room(HouseLayoutFactory.Dining, -12.125f, -7.4375f, 10f, 6.875f),
+            Room(HouseLayoutFactory.Dining, -12.75f, -7.75f, 11.25f, 7.5f),
             Room(HouseLayoutFactory.Kitchen, -2.5f, -9.9375f, 8.75f, 6.875f),
             Room(HouseLayoutFactory.PantryUtility, 4.75f, -9.9375f, 5.25f, 5.25f),
             Room(HouseLayoutFactory.CorridorStairs, 0f, 10.5f, 4f, 8f),
