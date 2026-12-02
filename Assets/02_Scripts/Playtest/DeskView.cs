@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 namespace CaseFileOmission.Playtest
 {
@@ -39,6 +41,14 @@ namespace CaseFileOmission.Playtest
         public GameObject CandlePrefab;
         [Tooltip("메인화면 배치 프리팹(Room_MainMenu). 있으면 임시 책상 대신 이 배치를 쓰고, 카메라는 프리팹의 MainMenuCamera 자리·화각을 쓴다.")]
         public GameObject RoomPrefab;
+        [Tooltip("접혀 있다가 펼쳐지는 게임보드 FBX 모델.")]
+        public GameObject FoldingGameBoardPrefab;
+        [Tooltip("기존 GameBoard에 사용하던 머티리얼.")]
+        public Material GameBoardMaterial;
+        [Tooltip("FBX 안의 GameBoard_Unfold 애니메이션 클립.")]
+        public AnimationClip GameBoardUnfoldClip;
+        [Tooltip("접히는 판의 본을 구동할 FBX Avatar.")]
+        public Avatar GameBoardAvatar;
         [Tooltip("실제 사건보드에 꽂을 3D 압정 모델(Assets/00_Art/03_Models/MainMenu/Pushpin.fbx).")]
         public GameObject CaseBoardPinPrefab;
         /// <summary>책상 위 타자기 모델. 최종 보고서 종이를 실제 확대 장면 안에 붙이는 기준점이다.</summary>
@@ -169,6 +179,10 @@ namespace CaseFileOmission.Playtest
             var listener = cam.GetComponent<AudioListener>();
             if (listener != null) listener.enabled = false;
 
+            // 기존 GameBoard와 같은 부모·위치·회전·크기로 접이식 FBX를 교체한다.
+            EnsureFoldingBoardAssets();
+            ReplaceGameBoardModel(Find("GameBoard"));
+
             // 전화기: 씬 인스턴스를 프리팹 전화기 자리로.
             var prefabPhone = Find("Telephone");
             if (prefabPhone != null)
@@ -202,23 +216,160 @@ namespace CaseFileOmission.Playtest
             _scaleChainsOccluder = Find("ScaleChains") != null ? Find("ScaleChains").gameObject : null;
             // 임시 버튼 목록을 없애며(사용자 지정 2026-12-01) 현장 이동은 게임보드를 눌러서 한다.
             Mark("GameBoard", DeskObjectKind.ToScene, "현장으로");
-            if (_markerObjects.TryGetValue(DeskObjectKind.ToScene, out var board))
-            {
-                var rs = board.GetComponentsInChildren<Renderer>();
-                if (rs.Length > 0)
-                {
-                    var b = rs[0].bounds;
-                    foreach (var r in rs) b.Encapsulate(r.bounds);
-                    _boardTopLocal = transform.InverseTransformPoint(new Vector3(b.center.x, b.max.y, b.center.z));
-                    _boardSize = Mathf.Min(b.size.x, b.size.z);
-                }
-            }
+            RefreshBoardTop();
 
             if (Telephone != null)
             {
                 MakeRingIndicator(Top(Telephone) + Vector3.up * 0.3f, 0.22f);
             }
             return true;
+        }
+
+        private GameObject _foldingBoardRoot;
+        private Animator _foldingBoardAnimator;
+        private PlayableGraph _foldingBoardGraph;
+        private AnimationClipPlayable _foldingBoardPlayable;
+        private bool _foldingBoardAnimationReady;
+        private bool _foldingBoardIsUnfolded;
+        private bool _foldingBoardIsUnfolding;
+
+        public bool HasGameBoardUnfoldAnimation => _foldingBoardAnimationReady && GameBoardUnfoldClip != null;
+        public bool IsGameBoardUnfolding => _foldingBoardIsUnfolding;
+        public bool IsGameBoardUnfolded => _foldingBoardIsUnfolded;
+        public float GameBoardUnfoldDuration => HasGameBoardUnfoldAnimation ? GameBoardUnfoldClip.length : 0f;
+
+        private void EnsureFoldingBoardAssets()
+        {
+#if UNITY_EDITOR
+            const string modelPath = "Assets/00_Art/03_Models/MainMenu/모델링_로우폴리제작중_전화기완료.fbx";
+            if (FoldingGameBoardPrefab == null)
+                FoldingGameBoardPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            if (GameBoardMaterial == null)
+                GameBoardMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/00_Art/01_Materials/MainMenu/M_GameBoard.mat");
+            var assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(modelPath);
+            if (GameBoardUnfoldClip == null)
+                GameBoardUnfoldClip = assets.OfType<AnimationClip>().FirstOrDefault(a => a != null && a.name.IndexOf("Unfold", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (GameBoardAvatar == null)
+                GameBoardAvatar = assets.OfType<Avatar>().FirstOrDefault(a => a != null);
+#endif
+        }
+
+        private GameObject ReplaceGameBoardModel(Transform existing)
+        {
+            if (existing == null || FoldingGameBoardPrefab == null || GameBoardUnfoldClip == null)
+                return existing != null ? existing.gameObject : null;
+
+            // 애니메이션 클립의 루트 상대 경로가 유지되도록 FBX 자체의 계층 구조는 변경하지 않는다.
+            var parent = existing.parent;
+            var position = existing.localPosition;
+            var rotation = existing.localRotation;
+            var scale = existing.localScale;
+            existing.name = "GameBoard_Legacy";
+            existing.gameObject.SetActive(false);
+
+            var replacement = Instantiate(FoldingGameBoardPrefab, parent, false);
+            replacement.name = "GameBoard";
+            replacement.transform.localPosition = position;
+            replacement.transform.localRotation = rotation;
+            replacement.transform.localScale = scale;
+
+            if (GameBoardMaterial != null)
+            {
+                foreach (var renderer in replacement.GetComponentsInChildren<Renderer>(true))
+                {
+                    var materials = renderer.sharedMaterials;
+                    for (int i = 0; i < materials.Length; i++) materials[i] = GameBoardMaterial;
+                    renderer.sharedMaterials = materials;
+                }
+            }
+
+            InitializeGameBoardAnimation(replacement);
+            _foldingBoardRoot = replacement;
+            Destroy(existing.gameObject);
+            return replacement;
+        }
+
+        private void InitializeGameBoardAnimation(GameObject model)
+        {
+            if (model == null || GameBoardUnfoldClip == null || GameBoardUnfoldClip.length <= 0f)
+                return;
+
+            _foldingBoardAnimator = model.GetComponent<Animator>();
+            if (_foldingBoardAnimator == null) _foldingBoardAnimator = model.AddComponent<Animator>();
+            _foldingBoardAnimator.avatar = GameBoardAvatar;
+            _foldingBoardAnimator.applyRootMotion = false;
+            _foldingBoardAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            if (_foldingBoardGraph.IsValid()) _foldingBoardGraph.Destroy();
+            _foldingBoardGraph = PlayableGraph.Create("GameBoard_Unfold");
+            _foldingBoardGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+            var output = AnimationPlayableOutput.Create(_foldingBoardGraph, "GameBoard_Unfold", _foldingBoardAnimator);
+            _foldingBoardPlayable = AnimationClipPlayable.Create(_foldingBoardGraph, GameBoardUnfoldClip);
+            _foldingBoardPlayable.SetDuration(Math.Max(0.01d, GameBoardUnfoldClip.length));
+            _foldingBoardPlayable.SetTime(0d);
+            _foldingBoardPlayable.SetSpeed(0d);
+            output.SetSourcePlayable(_foldingBoardPlayable);
+            _foldingBoardGraph.Play();
+            _foldingBoardGraph.Evaluate(0f);
+            _foldingBoardAnimationReady = true;
+            _foldingBoardIsUnfolded = false;
+            _foldingBoardIsUnfolding = false;
+        }
+
+        /// <summary>게임보드를 접힌 시작 포즈로 되돌린다. 메인화면으로 복귀할 때 호출한다.</summary>
+        public void ResetGameBoardFoldedPose()
+        {
+            if (!_foldingBoardAnimationReady || !_foldingBoardGraph.IsValid()) return;
+            _foldingBoardPlayable.SetSpeed(0d);
+            _foldingBoardPlayable.SetTime(0d);
+            _foldingBoardGraph.Play();
+            _foldingBoardGraph.Evaluate(0f);
+            _foldingBoardIsUnfolded = false;
+            _foldingBoardIsUnfolding = false;
+            RefreshBoardTop();
+        }
+
+        /// <summary>가져온 FBX의 GameBoard_Unfold 클립을 처음부터 재생한다.</summary>
+        public System.Collections.IEnumerator PlayGameBoardUnfold()
+        {
+            if (!HasGameBoardUnfoldAnimation || !_foldingBoardGraph.IsValid()) yield break;
+            _foldingBoardIsUnfolded = false;
+            _foldingBoardIsUnfolding = true;
+            _foldingBoardPlayable.SetTime(0d);
+            _foldingBoardPlayable.SetSpeed(1d);
+            _foldingBoardGraph.Play();
+
+            float duration = Mathf.Max(0.05f, GameBoardUnfoldClip.length);
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            _foldingBoardPlayable.SetTime(duration);
+            _foldingBoardPlayable.SetSpeed(0d);
+            _foldingBoardGraph.Evaluate(0f);
+            _foldingBoardIsUnfolding = false;
+            _foldingBoardIsUnfolded = true;
+            RefreshBoardTop();
+        }
+
+        /// <summary>현재 접이식 보드 자세에 맞춰 윗면 가운데와 크기를 다시 계산한다.</summary>
+        public void RefreshBoardTop()
+        {
+            if (!_markerObjects.TryGetValue(DeskObjectKind.ToScene, out var board) || board == null) return;
+            var renderers = board.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return;
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            _boardTopLocal = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
+            _boardSize = Mathf.Min(bounds.size.x, bounds.size.z);
+        }
+
+        private void OnDestroy()
+        {
+            if (_foldingBoardGraph.IsValid()) _foldingBoardGraph.Destroy();
         }
 
         private Transform _roomRoot;
