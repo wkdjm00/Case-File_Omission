@@ -13,14 +13,14 @@ namespace CaseFileOmission.Rooms
     /// </summary>
     public static class RandomHouseLayout
     {
-        /// <summary>통로 폭: 말 두 개가 나란히 지나갈 수 있게(원문 복도 폭 2.2 m).</summary>
-        public const float PassageWidth = 2.2f;
+        /// <summary>통로 폭: 확대된 방 사이에서 인물과 카메라가 여유 있게 이동하도록 2.8 m.</summary>
+        public const float PassageWidth = 2.8f;
         /// <summary>격자 칸 크기: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기가 바뀌면 무작위 배치 간격도 자동으로 바뀐다.</summary>
         public static float CellSize => TempLayoutV1.CreateV1().Rooms.Max(r => Math.Max(r.Width, r.Depth)) + PassageWidth + TempLayoutV1.WallThickness;
         private const int GridSize = 4;
 
-        /// <summary>복도 노드(연결용 방)는 세 방과 이어지므로 무작위 배치에서는 정사각형 복도 홀로 쓴다.</summary>
-        private const float CorridorHallSize = 4.5f;
+        /// <summary>복도 노드(연결용 방)는 세 방과 이어지므로 무작위 배치에서는 넓은 정사각형 복도 홀로 쓴다.</summary>
+        private const float CorridorHallSize = 5.25f;
 
         public static HouseLayout Generate(int seed)
         {
