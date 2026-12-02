@@ -48,6 +48,7 @@ namespace CaseFileOmission.Playtest.Editor
         /// <summary>additive면 지금 열린 씬을 건드리지 않고 새 씬을 옆에 만들어 저장한 뒤 닫는다.</summary>
         public static void BuildAndSave(bool additive = false)
         {
+            EnsureMainMenuFoldingBoardPrefab();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, additive ? NewSceneMode.Additive : NewSceneMode.Single);
 
             var camera = scene.GetRootGameObjects().Select(g => g.GetComponent<Camera>()).First(c => c != null);
@@ -106,6 +107,120 @@ namespace CaseFileOmission.Playtest.Editor
             AddToBuildSettings();
             if (additive) EditorSceneManager.CloseScene(scene, true);
             Debug.Log($"[P0] 테스트 씬을 만들었습니다: {ScenePath}");
+        }
+
+        [MenuItem("Case File/메인화면 접이식 게임보드 교체")]
+        public static void ReplaceMainMenuFoldingBoard()
+        {
+            if (EnsureMainMenuFoldingBoardPrefab())
+                Debug.Log("[P0] Room_MainMenu의 기존 정적 GameBoard를 접이식 GameBoard로 교체했습니다.");
+        }
+
+        /// <summary>
+        /// Room_MainMenu 프리팹 자체의 GameBoard 인스턴스를 새 리그 FBX로 바꾼다.
+        /// 기존 위치·회전·크기와 M_GameBoard 머티리얼을 유지하며 오브젝트 이름은 GameBoard로 통일한다.
+        /// </summary>
+        private static bool EnsureMainMenuFoldingBoardPrefab()
+        {
+            const string roomPrefabPath = "Assets/00_Art/00_Prefabs/Rooms/Room_MainMenu.prefab";
+            const string boardModelPath = "Assets/00_Art/03_Models/MainMenu/모델링_로우폴리제작중_전화기완료.fbx";
+            const string boardMaterialPath = "Assets/00_Art/01_Materials/MainMenu/M_GameBoard.mat";
+
+            AssetDatabase.ImportAsset(boardModelPath, ImportAssetOptions.ForceSynchronousImport);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(boardModelPath);
+            var material = AssetDatabase.LoadAssetAtPath<Material>(boardMaterialPath);
+            var embeddedAssets = AssetDatabase.LoadAllAssetsAtPath(boardModelPath);
+            var avatar = embeddedAssets.OfType<Avatar>().FirstOrDefault(a => a != null);
+            var unfoldClip = embeddedAssets.OfType<AnimationClip>()
+                .FirstOrDefault(a => a != null && a.name.IndexOf("Unfold", System.StringComparison.OrdinalIgnoreCase) >= 0);
+
+            if (model == null)
+            {
+                Debug.LogWarning("[P0] 접이식 게임보드 FBX를 찾지 못했습니다: " + boardModelPath);
+                return false;
+            }
+
+            GameObject contents = null;
+            try
+            {
+                contents = PrefabUtility.LoadPrefabContents(roomPrefabPath);
+                var existing = contents.transform.Find("GameBoard");
+                if (existing == null)
+                {
+                    Debug.LogWarning("[P0] Room_MainMenu 프리팹에서 GameBoard를 찾지 못했습니다.");
+                    return false;
+                }
+
+                Transform parent = existing.parent;
+                Vector3 localPosition = existing.localPosition;
+                Quaternion localRotation = existing.localRotation;
+                Vector3 localScale = existing.localScale;
+                GameObject boardObject = existing.gameObject;
+
+                // 이미 새 리그가 배치돼 있다면 재생성하지 않고 위치·재질·Animator 설정만 보정한다.
+                bool alreadyRigged = boardObject.GetComponentInChildren<SkinnedMeshRenderer>(true) != null
+                    || boardObject.GetComponentInChildren<Animator>(true) != null;
+                if (!alreadyRigged)
+                {
+                    Object.DestroyImmediate(boardObject, true);
+                    boardObject = PrefabUtility.InstantiatePrefab(model, parent) as GameObject;
+                    if (boardObject == null)
+                    {
+                        Debug.LogWarning("[P0] 새 게임보드 FBX를 프리팹에 배치하지 못했습니다.");
+                        return false;
+                    }
+                    boardObject.name = "GameBoard";
+                    boardObject.transform.localPosition = localPosition;
+                    boardObject.transform.localRotation = localRotation;
+                    boardObject.transform.localScale = localScale;
+                }
+                else
+                {
+                    boardObject.name = "GameBoard";
+                }
+
+                if (material != null)
+                {
+                    foreach (var renderer in boardObject.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var materials = renderer.sharedMaterials;
+                        for (int i = 0; i < materials.Length; i++) materials[i] = material;
+                        renderer.sharedMaterials = materials;
+                    }
+                }
+
+                var animator = boardObject.GetComponent<Animator>();
+                if (animator == null) animator = boardObject.AddComponent<Animator>();
+                animator.avatar = avatar;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                bool success;
+                PrefabUtility.SaveAsPrefabAsset(contents, roomPrefabPath, out success);
+                if (!success)
+                {
+                    Debug.LogWarning("[P0] Room_MainMenu 프리팹 저장에 실패했습니다.");
+                    return false;
+                }
+
+                if (unfoldClip == null)
+                    Debug.LogWarning("[P0] 새 보드는 적용했지만 GameBoard_Unfold 클립을 찾지 못했습니다. FBX Animation Import Settings를 확인하세요.");
+                if (avatar == null)
+                    Debug.LogWarning("[P0] 새 보드는 적용했지만 FBX Avatar를 찾지 못했습니다. FBX Rig Import Settings를 확인하세요.");
+
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogException(ex);
+                return false;
+            }
+            finally
+            {
+                if (contents != null) PrefabUtility.UnloadPrefabContents(contents);
+            }
         }
 
         private const string InteractionUi = "Assets/00_Art/02_Textures/UI/Interaction/";
