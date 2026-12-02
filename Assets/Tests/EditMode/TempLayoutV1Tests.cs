@@ -66,7 +66,7 @@ namespace CaseFileOmission.Tests
             var reception = TempLayoutV1.GetRoom(HouseLayoutFactory.Reception);
             var off = new DoorLayout { DoorId = "X", RoomA = hall.RoomId, RoomB = reception.RoomId, CenterX = -5.1f, CenterZ = 4.8f };
 
-            Assert.IsFalse(TempLayoutV1.DoorFitsWall(off, hall, reception), "응접실 세로 범위(±3) 밖의 문은 맞닿지 않는다.");
+            Assert.IsFalse(TempLayoutV1.DoorFitsWall(off, hall, reception), "응접실 세로 범위(±3.75) 밖의 문은 맞닿지 않는다.");
         }
 
         [Test]
