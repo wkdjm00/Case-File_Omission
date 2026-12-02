@@ -1350,7 +1350,8 @@ namespace CaseFileOmission.Game
                 MeetingFlow.AddParticipant(policeId, MeetingParticipantKind.Police);
 
             MeetingFlow.ApplyConfirmedTurnOrder(_random);
-            // NPC·경찰이 자기 차례에 어떤 카드를 낼지는 원문에 판단 알고리즘이 없어 그 차례는 넘긴다(의심도 변화 없음) — 플레이어 차례까지 진행.
+            // NPC·경찰은 본인이 알고 있는 자료 중 가장 의심하는 대상과 관련된 카드를 제시한다.
+            // 제시한 카드의 수용·의문·발각은 플레이어 카드와 같은 공통 판정기를 통과한다.
             AdvanceToPlayerTurn();
             ApplyWitnessOpinions();
             TryHandlerAccusation();
@@ -1414,23 +1415,47 @@ namespace CaseFileOmission.Game
                            || (Clues.Exists(m.MaterialId) && Clues.GetRecord(m.MaterialId).ConfirmedByPoliceIds.Contains(actor)))
                         : Npcs.Exists(actor) && m.StatedInfoIds.Any(Npcs.Get(actor).Knows)))
                 .OrderBy(m => m.MaterialId, StringComparer.Ordinal).FirstOrDefault();
-            if (known == null) return false;
+            if (known == null || !MeetingFlow.CanPresentNormalCard(actor, known.MaterialId)) return false;
 
             _participantPresented.Add((actor, known.MaterialId));
-            var play = new ParticipantCardPlay { PresenterId = actor, MaterialId = known.MaterialId, TargetId = target.id };
-            var inputs = OpinionInputsFor(known.MaterialId, distorted: false).ToList();
-            foreach (var judge in MeetingFlow.ParticipantIds.Where(id => id != actor && id != PlayerId))
-            {
-                float trustGap = PoliceRoster.AllPoliceIds.Contains(judge) ? 0f : Relationships.GetSuspicion(judge, actor);
-                if (trustGap >= 50f) continue;
-                play.AcceptedBy.Add(judge);
-                Opinions.ApplySimultaneous(judge, PersonalityOf(judge), inputs);
-            }
-            LastParticipantPlays.Add(play);
+            MeetingFlow.RecordNormalCardPresented(actor);
+
             string cardEventId = NextEventId("participant-card");
-            State.EventLog.TryRecord(new GameEvent(cardEventId, GameEventType.Custom, CurrentContract.ContractId, $"{actor}:{known.MaterialId}"));
-            foreach (var judgeId in play.AcceptedBy)
-                RecordAcceptedFalseInformation(cardEventId, actor, known.MaterialId, presenterIsLying: false, wasDistorted: false, receiverId: judgeId);
+            var card = Meeting.PresentCard(
+                cardEventId, actor, known.MaterialId, CardManipulation.None,
+                isPolice ? Capacity.GetHeldClues(actor).ToList() : null);
+
+            var play = new ParticipantCardPlay
+            {
+                PresenterId = actor,
+                MaterialId = known.MaterialId,
+                TargetId = target.id
+            };
+
+            // NPC·경찰의 카드도 플레이어 카드와 같은 판정기를 통과시킨다.
+            // 각 참가자는 실제로 알고 있는 반박 정보와 제시자에 대한 관계 의심도를 기준으로 판단한다.
+            LastCardResolution = MeetingResolver.Resolve(
+                cardEventId, card, presenterIsLying: false,
+                hasSupportingEvidence: false, BuildJudges());
+
+            foreach (var delta in LastCardResolution.SuspicionDeltas)
+                ApplySuspicionDelta(delta);
+
+            var inputs = OpinionInputsFor(known.MaterialId, distorted: false).ToList();
+            foreach (var judgement in LastCardResolution.Judgements.Where(j => j.Participated && j.Accepts))
+            {
+                play.AcceptedBy.Add(judgement.JudgeId);
+                Opinions.ApplySimultaneous(judgement.JudgeId, PersonalityOf(judgement.JudgeId), inputs);
+                RecordAcceptedInformation(
+                    cardEventId, actor, known.MaterialId,
+                    presenterIsLying: false, wasDistorted: false,
+                    receiverId: judgement.JudgeId);
+            }
+
+            LastParticipantPlays.Add(play);
+            State.EventLog.TryRecord(new GameEvent(
+                cardEventId, GameEventType.Custom, CurrentContract.ContractId,
+                $"{actor}:{known.MaterialId}"));
             return true;
         }
 
@@ -1578,7 +1603,7 @@ namespace CaseFileOmission.Game
             foreach (var judgement in LastCardResolution.Judgements.Where(j => j.Participated && j.Accepts))
             {
                 Opinions.ApplySimultaneous(judgement.JudgeId, PersonalityOf(judgement.JudgeId), inputs);
-                RecordAcceptedFalseInformation(
+                RecordAcceptedInformation(
                     eventId, PlayerId, shown, lying,
                     manipulation == CardManipulation.Distort || Campaign.PhysicallyDistortedClueIds.Contains(shown),
                     judgement.JudgeId);
@@ -2185,7 +2210,7 @@ namespace CaseFileOmission.Game
         /// 거짓·조작 정보가 NPC에게 수용되었을 때만 그 잘못된 믿음과 출처를 기록한다.
         /// 실제 사건의 진실과 의심도는 여기서 변경하지 않는다(06·07 확정 규칙).
         /// </summary>
-        private void RecordAcceptedFalseInformation(
+        private void RecordAcceptedInformation(
             string actionEventId,
             string presenterId,
             string clueId,
@@ -2213,23 +2238,30 @@ namespace CaseFileOmission.Game
                 case ClueTruthStatus.Fabricated:
                     presentedFalseInformation = true;
                     break;
-                // 부분적 사실은 현재 정보 ID가 참·거짓 부분을 따로 구분하지 않으므로,
-                // 왜곡만으로 전체 정보를 잘못 믿었다고 기록하지 않는다.
+                case ClueTruthStatus.Partial:
+                    // 현재 정보 ID는 부분 사실의 참·거짓 부분을 나누지 않는다.
+                    // 일부가 참이라는 이유로 전체를 믿었다고 기록하지 않는다.
+                    if (!presenterIsLying && !wasDistorted) return;
+                    break;
             }
-            if (!presentedFalseInformation)
-                return;
 
             var receiver = Npcs.Get(receiverId);
             foreach (var infoId in material.StatedInfoIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
             {
-                string beliefEventId = $"npc-false-belief:{actionEventId}:{receiverId}:{infoId}";
+                // 이미 직접 확인한 사실은 회의에서 들었다는 이유로 '믿음' 상태로 낮추지 않는다.
+                if (receiver.GetInformationState(infoId) == NpcInformationState.KnowsFact)
+                    continue;
+
+                string beliefEventId = $"npc-accepted-belief:{actionEventId}:{receiverId}:{infoId}";
                 if (!State.EventLog.TryRecord(new GameEvent(beliefEventId, GameEventType.Custom, CurrentContract.ContractId,
-                        $"presenter={presenterId};clue={clueId};info={infoId}")))
+                        $"presenter={presenterId};clue={clueId};info={infoId};false={presentedFalseInformation}")))
                     continue;
 
                 receiver.LearnInfo(infoId, NpcJudgement.Believe, new NpcInfoRecord
                 {
-                    State = NpcInformationState.BelievesFalse,
+                    State = presentedFalseInformation
+                        ? NpcInformationState.BelievesFalse
+                        : NpcInformationState.BelievesTrue,
                     Method = NpcInfoAcquisitionMethod.Dialogue,
                     Minute = Campaign.NpcMinute,
                     SourceEventId = beliefEventId,
@@ -2248,10 +2280,15 @@ namespace CaseFileOmission.Game
             if (action.SuspicionDelta != null)
                 ApplySuspicionDelta(action.SuspicionDelta);
             if (action.State == CardQuestionState.AcceptedAfterVerification)
-                RecordAcceptedFalseInformation(
-                    action.ActionEventId, action.PresenterId, action.ClueId, action.PresenterIsLying,
-                    action.PresenterUsedDistortion || Campaign.PhysicallyDistortedClueIds.Contains(action.ClueId),
-                    action.JudgeId);
+            {
+                bool distorted = action.PresenterUsedDistortion
+                    || Campaign.PhysicallyDistortedClueIds.Contains(action.ClueId);
+                var inputs = OpinionInputsFor(action.ClueId, distorted).ToList();
+                Opinions.ApplySimultaneous(action.JudgeId, PersonalityOf(action.JudgeId), inputs);
+                RecordAcceptedInformation(
+                    action.ActionEventId, action.PresenterId, action.ClueId,
+                    action.PresenterIsLying, distorted, action.JudgeId);
+            }
             return AfterMeetingAction();
         }
 
