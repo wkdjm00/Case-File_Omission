@@ -173,10 +173,10 @@ namespace CaseFileOmission.Playtest
         {
             if (!IsShown || _background == null || Time.time < _nextScratch) return;
             // 0.06~0.1초마다 무늬 자리·방향을 바꾼다(거친 자국이 빠르게 바뀌어 보임).
-            _nextScratch = Time.time + Random.Range(0.06f, 0.1f);
+            _nextScratch = Time.time + UnityEngine.Random.Range(0.06f, 0.1f);
             var m = _background.material;
-            var scale = new Vector2(Random.value < 0.5f ? 0.8f : -0.8f, Random.value < 0.5f ? 0.8f : -0.8f);
-            var offset = new Vector2(Random.Range(0f, 0.2f) + (scale.x < 0 ? 0.8f : 0f), Random.Range(0f, 0.2f) + (scale.y < 0 ? 0.8f : 0f));
+            var scale = new Vector2(UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f, UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f);
+            var offset = new Vector2(UnityEngine.Random.Range(0f, 0.2f) + (scale.x < 0 ? 0.8f : 0f), UnityEngine.Random.Range(0f, 0.2f) + (scale.y < 0 ? 0.8f : 0f));
             m.mainTextureScale = scale;
             m.mainTextureOffset = offset;
             if (m.HasProperty("_BaseMap"))
