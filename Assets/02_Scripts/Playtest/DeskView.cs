@@ -503,9 +503,20 @@ namespace CaseFileOmission.Playtest
             RestoreGameBoardHierarchyVisibility();
             var renderers = board.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return;
+
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-            _boardTopLocal = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
+
+            // 위치 기준은 접힌 보드에서 한 번만 잡고, 펼쳐진 뒤에는 움직이는 플랩의 경계로 덮어쓰지 않는다.
+            // 플랩이 펼쳐질수록 전체 Renderer.bounds의 중심이 변하지만, 고정판의 기준점은 변하지 않아야 한다.
+            if (!_boardTopAnchorCaptured || !_foldingBoardIsUnfolded)
+            {
+                _boardTopLocal = transform.InverseTransformPoint(
+                    new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
+                _boardTopAnchorCaptured = true;
+            }
+
+            // 크기만 현재 보드 형태에서 다시 계산한다. 열린 플랩의 확장 폭은 유지하되 중심 위치는 고정한다.
             // bounds는 월드 크기이므로, 보드가 맵 생성 중 확대되어 있어도 원래 책상 크기를 유지한다.
             float scaleX = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.x));
             float scaleZ = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.z));
@@ -983,6 +994,10 @@ namespace CaseFileOmission.Playtest
 
         private Vector3 _boardTopLocal;
         private float _boardSize;
+        // 접힌 상태에서 잡은 보드 기준 중심은 펼침 후에도 고정한다.
+        // 플랩이 열리면 전체 Renderer.bounds 중심이 달라지므로 그 중심으로 SetGiant 위치를 다시 계산하면
+        // 책상과 보드가 함께 순간 이동한 것처럼 보인다.
+        private bool _boardTopAnchorCaptured;
         private readonly Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode> _shadowModes = new Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode>();
 
         /// <summary>게임보드 윗면 가운데(지금 크기 기준 월드 좌표). 보드가 없으면 false.</summary>
