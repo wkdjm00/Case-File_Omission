@@ -70,6 +70,56 @@ namespace CaseFileOmission.Playtest
         private GameSession S => _g.Session;
         public bool IsOpen => _paperCanvasObject != null;
         public bool IsTyping => _typewriter != null && _typewriter.IsTyping;
+        public bool CanEnterTrailerAnswer => _input != null && _input.interactable && _input.gameObject.activeInHierarchy;
+
+        /// <summary>현재 보고서 빈칸 묶음에서 아직 제출하지 않은 정답 이름을 읽기만 한다(게임 상태는 바꾸지 않는다).</summary>
+        public string NextTrailerAnswer
+        {
+            get
+            {
+                var report = S?.FinalReport?.Report;
+                if (report == null || report.IsComplete || report.CurrentGroupBlankIndices == null)
+                    return null;
+
+                foreach (int index in report.CurrentGroupBlankIndices)
+                {
+                    if (index < 0 || index >= report.Blanks.Count) continue;
+                    var blank = report.Blanks[index];
+                    string next = blank.AcceptedClueNames.FirstOrDefault(name => !blank.CollectedClueNames.Contains(name));
+                    if (!string.IsNullOrWhiteSpace(next)) return next;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// F8 녹화용 입력 재생. 실제 보고서 TMP_InputField에 글자별로 표시하고
+        /// 플레이어 Enter와 같은 onSubmit 이벤트를 발생시킨다. 보고서 판정은 기존 SubmitInput만 수행한다.
+        /// </summary>
+        public IEnumerator TypeAnswerForTrailer(string answer, float characterDelay = 0.085f)
+        {
+            if (string.IsNullOrWhiteSpace(answer) || !CanEnterTrailerAnswer)
+                yield break;
+
+            var input = _input;
+            input.SetTextWithoutNotify("");
+            input.Select();
+            input.ActivateInputField();
+            yield return null;
+
+            foreach (char character in answer)
+            {
+                if (input == null || _input != input || !input.interactable)
+                    yield break;
+
+                input.text += character;
+                if (characterDelay > 0f)
+                    yield return new WaitForSecondsRealtime(characterDelay);
+            }
+
+            if (input != null && _input == input && input.interactable)
+                input.onSubmit.Invoke(input.text);
+        }
 
         public void Open()
         {
