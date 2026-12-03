@@ -3655,7 +3655,15 @@ namespace CaseFileOmission.Playtest
                                 AfterStateChange(false);
                                 if (_trailerRecordingMode)
                                 {
-                                    // GameSession.EndPlayerTurn이 실제로 실행한 NPC·경찰 카드와 발언을 화면에 표시한다.
+                                    // GameSession.EndPlayerTurn이 실제로 실행한 NPC·경찰의 카드를 한 장씩 테이블에 놓는다.
+                                    foreach (var participantPlay in session.LastParticipantPlays
+                                        .Where(play => !string.IsNullOrEmpty(play.MaterialId)))
+                                    {
+                                        _meeting.RecordAutomatedCard(participantPlay.MaterialId);
+                                        yield return new WaitForSecondsRealtime(0.55f);
+                                    }
+
+                                    // 카드 제시자와 다른 참가자의 반응 문장을 실제 대화창으로 이어서 보여 준다.
                                     _meeting.ShowAutomatedParticipantTurn();
                                     if (_field.DialogueOpen)
                                         yield return AdvanceTrailerDialogue(1.25f);
