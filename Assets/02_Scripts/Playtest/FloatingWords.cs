@@ -72,7 +72,8 @@ namespace CaseFileOmission.Playtest
 
                 var haze = hazeObject.GetComponent<RawImage>();
                 haze.texture = _hazeTexture;
-                haze.color = new Color(0.055f, 0.002f, 0.002f, 0.88f);
+                // 번짐 중심이 더 또렷하게 보이도록 거의 검은 자주색에 가깝게 낮추고 불투명도를 높인다.
+                haze.color = new Color(0.018f, 0.0005f, 0.0005f, 1f);
                 haze.raycastTarget = false;
 
                 var textObject = new GameObject("RedClueText", typeof(RectTransform));
