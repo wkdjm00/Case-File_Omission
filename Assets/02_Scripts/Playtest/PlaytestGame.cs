@@ -2728,7 +2728,8 @@ namespace CaseFileOmission.Playtest
             var from = me.position;
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
-            var moveCollider = me.GetComponent<CapsuleCollider>();
+            // 플레이어 프리팹에 직접 설정된 Collider를 사용하며, 코드에서 별도 Collider를 추가하지 않는다.
+            var moveCollider = me.GetComponent<Collider>() ?? me.GetComponentInChildren<Collider>();
             var stuckIn = Blockers(from);
 
             bool Blocked(Vector3 candidate)
@@ -2740,14 +2741,21 @@ namespace CaseFileOmission.Playtest
 
                     // 시작부터 오브젝트와 겹쳐 있다면, 안쪽으로 더 파고드는 이동은 금지한다.
                     // 겹침 깊이가 실제로 줄어드는 방향으로는 이동을 허용해 잘못된 시작 위치에서도 빠져나올 수 있다.
+                    Vector3 candidateColliderPosition = moveCollider != null
+                        ? moveCollider.transform.position + (candidate - from)
+                        : candidate;
+                    Quaternion colliderRotation = moveCollider != null
+                        ? moveCollider.transform.rotation
+                        : me.rotation;
+
                     if (moveCollider != null &&
                         Physics.ComputePenetration(
-                            moveCollider, candidate, me.rotation,
+                            moveCollider, candidateColliderPosition, colliderRotation,
                             obstacle, obstacle.transform.position, obstacle.transform.rotation,
                             out _, out float candidateDepth))
                     {
                         if (!Physics.ComputePenetration(
-                            moveCollider, from, me.rotation,
+                            moveCollider, moveCollider.transform.position, moveCollider.transform.rotation,
                             obstacle, obstacle.transform.position, obstacle.transform.rotation,
                             out _, out float currentDepth))
                             return true;
@@ -2758,6 +2766,13 @@ namespace CaseFileOmission.Playtest
                         return true;
                     }
                 }
+
+                // 코드 생성 벽에는 Collider를 부착하지 않는다. 렌더 경계와의 겹침 깊이로 벽을 피한다.
+                float currentWallDepth = Board.GeneratedWallPenetrationDepth(from, PlayerRadius, PlayerCapsuleHeight);
+                float candidateWallDepth = Board.GeneratedWallPenetrationDepth(candidate, PlayerRadius, PlayerCapsuleHeight);
+                if (candidateWallDepth > 0.0001f && candidateWallDepth >= currentWallDepth - 0.0005f)
+                    return true;
+
                 return false;
             }
 
