@@ -20,6 +20,7 @@ namespace CaseFileOmission.Playtest
         private const float PaperPixelWidth = 920f;
         private const float EstimatedGlyphWidthPixels = 30f;
         private const float TextLineHeightPixels = 45f;
+        private const float ReportTextVerticalOffsetPixels = 30f;
         // 종이 바랜 테두리를 피하는 실제 인쇄 가능 영역(종이 바깥선 기준 비율).
         private const float PrintableAreaLeft = 0.10f;
         private const float PrintableAreaRight = 0.90f;
@@ -597,9 +598,11 @@ namespace CaseFileOmission.Playtest
             // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
             // 종이의 바랜 가장자리에서 떨어진 안쪽 인쇄 영역을 사용한다.
             // 첫 글자는 종이 바깥선이 아니라 이 인쇄 영역의 왼쪽 위에서 시작한다.
+            // 본문 시작점을 30px 위로 이동하되, 마스크도 같은 만큼 위로 넓혀 제목이 잘리지 않게 한다.
+            float shiftedPrintableTop = PrintableAreaTop + ReportTextVerticalOffsetPixels / _paperPixelHeight;
             var textViewport = Ui.Anchor(
                 Ui.Rect(_documentLayer, "WrittenTextViewport"),
-                PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
+                PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, shiftedPrintableTop);
             _writtenTextViewport = textViewport;
             var viewportImage = textViewport.gameObject.AddComponent<Image>();
             viewportImage.color = new Color(1f, 1f, 1f, 0f);
@@ -619,7 +622,7 @@ namespace CaseFileOmission.Playtest
             content.anchorMax = new Vector2(1f, 1f);
             content.pivot = new Vector2(0.5f, 1f);
             content.anchoredPosition = Vector2.zero;
-            float viewportHeightPixels = _paperPixelHeight * (PrintableAreaTop - PrintableAreaBottom);
+            float viewportHeightPixels = _paperPixelHeight * (shiftedPrintableTop - PrintableAreaBottom);
             content.sizeDelta = new Vector2(0f, Mathf.Max(viewportHeightPixels, EstimateTextHeight(full)));
 
             _scroll.viewport = viewport;
@@ -629,9 +632,8 @@ namespace CaseFileOmission.Playtest
             _scroll.verticalNormalizedPosition = 1f;
 
             var paperText = Ui.Label(content, "", 30, new Color(0.045f, 0.025f, 0.012f, 1f), TextAnchor.UpperLeft);
-            // TMP 글씨의 바깥 여백을 0으로 둔 뒤, 본문만 글자 한 글자 높이(30px)만큼 위로 올린다.
+            // 글씨는 확장된 본문 영역의 위쪽에서 시작하므로 별도 이동 오프셋을 주지 않는다.
             Ui.Stretch(paperText.rectTransform, 0f, 0f, 0f, 0f);
-            paperText.rectTransform.anchoredPosition = new Vector2(0f, 30f);
             paperText.richText = false;
             paperText.color = new Color(0.045f, 0.025f, 0.012f, 1f);
             paperText.enableAutoSizing = false;
