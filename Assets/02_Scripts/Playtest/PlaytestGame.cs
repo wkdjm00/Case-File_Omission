@@ -2609,6 +2609,10 @@ namespace CaseFileOmission.Playtest
                         yield return WaitForTrailerPlayerMovement();
                         yield return new WaitForSecondsRealtime(0.45f);
 
+                        // 이동 장면을 암전으로 끊은 뒤 실제 조사 상호작용과 자료 화면을 보여 준다.
+                        yield return FadeTransitionCover(true, 0.35f);
+                        yield return FadeTransitionCover(false, 0.35f);
+
                         // 컷 3: 실제 오브젝트 상호작용과 새로 획득한 자료의 기존 보고서 화면.
                         var beforeClues = new HashSet<string>(
                             Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
@@ -2756,6 +2760,10 @@ namespace CaseFileOmission.Playtest
             Board.WalkPlayerTo(session, npcPosition.Value + away.normalized * 1.05f, roomId);
             yield return WaitForTrailerPlayerMovement();
             yield return new WaitForSecondsRealtime(0.55f);
+
+            // 이동 장면을 암전으로 끊고 실제 NPC 대화 화면으로 전환한다.
+            yield return FadeTransitionCover(true, 0.35f);
+            yield return FadeTransitionCover(false, 0.35f);
 
             // NPC가 다른 사람과 대화 중일 때는 실제 선택지 중 「말을 건다」를 선택한다.
             int exchangeCount = session.CurrentOverhearableExchanges().Count;
@@ -3438,7 +3446,7 @@ namespace CaseFileOmission.Playtest
                             }
                         }
 
-                        if (_trailerRecordingMode && !trailerOverheard
+                        if ((_trailerCollectingEvidence || !trailerOverheard)
                             && Session.State.RemainingTimeSlots >= GameSession.OverhearCost
                             && (!_trailerRecordingMode || Session.State.RemainingTimeSlots > GameSession.OverhearCost)
                             && Session.CurrentOverhearableExchanges().Count > 0)
@@ -3446,7 +3454,7 @@ namespace CaseFileOmission.Playtest
                             var overhear = Session.Overhear();
                             if (overhear.Success)
                             {
-                                trailerOverheard = true;
+                                if (!_trailerCollectingEvidence) trailerOverheard = true;
                                 AfterStateChange(true);
                                 RecordAutoPlayAction("NPC 대화 엿듣기", true, "현재 방의 실제 대화를 엿들어 증언 자료로 확보");
                                 var overheardLines = overhear.NewClueIds
