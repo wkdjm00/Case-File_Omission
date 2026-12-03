@@ -158,6 +158,14 @@ namespace CaseFileOmission.Playtest
             _state = null;
         }
 
+        /// <summary>F8 트레일러에서 준비한 메인 사건 단서·연결선을 현재 보드 화면에 다시 그린다(저장 슬롯 미사용).</summary>
+        public void RefreshForTrailer()
+        {
+            if (!IsOpen || _state == null) return;
+            SyncMainCaseClues();
+            RebuildItems();
+        }
+
         /// <summary>보고서 탭에서 위쪽 보드로 끌어온 단서를 실제 보드 면의 해당 좌표에 놓는다.</summary>
         public bool TryAddFromReport(string itemId, Vector2 screenPosition)
         {
