@@ -6,17 +6,15 @@ using UnityEngine.UI;
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// UI-404 떠다니는 단어(03 진행 방식 3·4·6·7). 핵심 단어와 함정 단어가 보고서 주변을 서로 다른 방향·속도로 천천히 떠다니고,
-    /// 단어 자체는 선명하다. 움직임은 단어에만 적용하며, 보고서 본문은 읽기 쉽도록 색상과 위치를 유지한다.
-    /// 문장에 필요한 단어를 모두 입력하면 모든 단어가 흐려진 뒤 사라진다(FadeOutAndDestroy).
-    /// 함정 단어 목록은 노션에 없어(미정) 호출자가 임시 목록을 넘긴다.
+    /// 붉은 단서 이름을 종이 바깥의 화면 주변 배경에 띄운다.
+    /// 종이와 겹치지 않는 화면 여백을 따라 천천히 움직이며, 정답을 입력하면 종이 아래쪽으로 모여 사라진다.
     /// </summary>
     public sealed class FloatingWords : MonoBehaviour
     {
         public RectTransform Area;
         public RectTransform Paper;
         public TMPro.TMP_Text PaperText;
-        public Font Font;
+        public Camera ProjectionCamera;
 
         private sealed class Word
         {
@@ -27,6 +25,7 @@ namespace CaseFileOmission.Playtest
         }
 
         private readonly List<Word> _words = new List<Word>();
+        private System.Random _random;
         private bool _fading;
 
         public void Build(IEnumerable<string> words, int seed)
@@ -34,10 +33,8 @@ namespace CaseFileOmission.Playtest
             if (Area == null) return;
             Canvas.ForceUpdateCanvases();
 
-            var random = new System.Random(seed);
+            _random = new System.Random(seed);
             var size = Area.rect.size;
-            float availableHalfX = Mathf.Max(0f, size.x * 0.5f - 12f);
-            float availableHalfY = Mathf.Max(0f, size.y * 0.5f - 12f);
 
             foreach (var value in words)
             {
@@ -56,59 +53,205 @@ namespace CaseFileOmission.Playtest
                 text.raycastTarget = false;
                 text.text = value;
 
-                // 단어 길이에 맞춰 실제 영역 안에 들어갈 폭을 확보한다.
                 float preferredWidth = text.GetPreferredValues(value).x + 24f;
                 float wordWidth = Mathf.Clamp(preferredWidth, 120f, Mathf.Max(120f, size.x - 24f));
                 rt.sizeDelta = new Vector2(wordWidth, 42f);
+                rt.anchoredPosition = FindSafePosition(rt.sizeDelta);
 
-                float safeHalfX = Mathf.Max(0f, availableHalfX - wordWidth * 0.5f);
-                float safeHalfY = Mathf.Max(0f, availableHalfY - rt.sizeDelta.y * 0.5f);
-                rt.anchoredPosition = new Vector2(
-                    ((float)random.NextDouble() * 2f - 1f) * safeHalfX * 0.8f,
-                    ((float)random.NextDouble() * 2f - 1f) * safeHalfY * 0.8f);
-
-                float angle = (float)(random.NextDouble() * Mathf.PI * 2);
-                float speed = 12f + (float)random.NextDouble() * 26f;
-                _words.Add(new Word { Rect = rt, Text = text, Value = value, Velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed });
+                float angle = (float)(_random.NextDouble() * Mathf.PI * 2);
+                float speed = 12f + (float)_random.NextDouble() * 26f;
+                _words.Add(new Word
+                {
+                    Rect = rt,
+                    Text = text,
+                    Value = value,
+                    Velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed
+                });
             }
         }
 
         private void Update()
         {
             if (_fading || Area == null) return;
-            var half = Area.rect.size * 0.5f;
-            foreach (var w in _words)
+
+            Rect areaRect = Area.rect;
+            bool hasPaperBounds = TryGetPaperBounds(out Rect paperBounds);
+
+            foreach (var word in _words)
             {
-                if (w.Rect == null) continue;
+                if (word.Rect == null) continue;
 
-                // 글자 상자의 절반 폭·높이를 여유값으로 빼서 단어 전체가 인쇄 영역 안에 남게 한다.
-                float maxX = Mathf.Max(0f, half.x - w.Rect.rect.width * 0.5f - 8f);
-                float maxY = Mathf.Max(0f, half.y - w.Rect.rect.height * 0.5f - 8f);
-                var p = w.Rect.anchoredPosition + w.Velocity * Time.deltaTime;
+                Vector2 wordSize = word.Rect.rect.size;
+                Vector2 p = word.Rect.anchoredPosition;
 
-                if (p.x > maxX && w.Velocity.x > 0f) w.Velocity.x = -Mathf.Abs(w.Velocity.x);
-                else if (p.x < -maxX && w.Velocity.x < 0f) w.Velocity.x = Mathf.Abs(w.Velocity.x);
-                if (p.y > maxY && w.Velocity.y > 0f) w.Velocity.y = -Mathf.Abs(w.Velocity.y);
-                else if (p.y < -maxY && w.Velocity.y < 0f) w.Velocity.y = Mathf.Abs(w.Velocity.y);
+                // 종이가 급지되어 움직일 때 단어가 종이 안으로 들어가면 주변 배경 여백으로 되돌린다.
+                if (hasPaperBounds && OverlapsPaper(p, wordSize, paperBounds, 18f))
+                    p = FindSafePosition(wordSize);
 
-                w.Rect.anchoredPosition = new Vector2(
-                    Mathf.Clamp(p.x, -maxX, maxX),
-                    Mathf.Clamp(p.y, -maxY, maxY));
+                Vector2 next = p + word.Velocity * Time.deltaTime;
+                float halfWidth = wordSize.x * 0.5f;
+                float halfHeight = wordSize.y * 0.5f;
+                float minX = areaRect.xMin + halfWidth + 8f;
+                float maxX = areaRect.xMax - halfWidth - 8f;
+                float minY = areaRect.yMin + halfHeight + 8f;
+                float maxY = areaRect.yMax - halfHeight - 8f;
+
+                if (next.x > maxX && word.Velocity.x > 0f)
+                    word.Velocity.x = -Mathf.Abs(word.Velocity.x);
+                else if (next.x < minX && word.Velocity.x < 0f)
+                    word.Velocity.x = Mathf.Abs(word.Velocity.x);
+
+                if (next.y > maxY && word.Velocity.y > 0f)
+                    word.Velocity.y = -Mathf.Abs(word.Velocity.y);
+                else if (next.y < minY && word.Velocity.y < 0f)
+                    word.Velocity.y = Mathf.Abs(word.Velocity.y);
+
+                next = new Vector2(
+                    Mathf.Clamp(p.x + word.Velocity.x * Time.deltaTime, minX, maxX),
+                    Mathf.Clamp(p.y + word.Velocity.y * Time.deltaTime, minY, maxY));
+
+                // 종이 영역과 충돌하면 종이의 가장 가까운 방향에서 튕긴다.
+                if (hasPaperBounds && OverlapsPaper(next, wordSize, paperBounds, 18f))
+                {
+                    float normalizedX = Mathf.Abs(p.x - paperBounds.center.x) / Mathf.Max(1f, paperBounds.width * 0.5f);
+                    float normalizedY = Mathf.Abs(p.y - paperBounds.center.y) / Mathf.Max(1f, paperBounds.height * 0.5f);
+
+                    if (normalizedX >= normalizedY)
+                        word.Velocity.x *= -1f;
+                    else
+                        word.Velocity.y *= -1f;
+
+                    next = p;
+                }
+
+                word.Rect.anchoredPosition = next;
+            }
+        }
+
+        private Vector2 FindSafePosition(Vector2 wordSize)
+        {
+            Rect areaRect = Area.rect;
+            float halfWidth = wordSize.x * 0.5f;
+            float halfHeight = wordSize.y * 0.5f;
+            float minX = areaRect.xMin + halfWidth + 8f;
+            float maxX = areaRect.xMax - halfWidth - 8f;
+            float minY = areaRect.yMin + halfHeight + 8f;
+            float maxY = areaRect.yMax - halfHeight - 8f;
+
+            if (minX > maxX || minY > maxY)
+                return areaRect.center;
+
+            bool hasPaperBounds = TryGetPaperBounds(out Rect paperBounds);
+            for (int attempt = 0; attempt < 240; attempt++)
+            {
+                var candidate = new Vector2(
+                    Mathf.Lerp(minX, maxX, (float)_random.NextDouble()),
+                    Mathf.Lerp(minY, maxY, (float)_random.NextDouble()));
+
+                if (!hasPaperBounds || !OverlapsPaper(candidate, wordSize, paperBounds, 18f))
+                    return candidate;
             }
 
-            // 중요: 떠다니는 단어가 본문에 가까워져도 보고서 글씨의 색상·좌표는 변경하지 않는다.
+            // 종이가 화면 대부분을 차지하는 경우에는 종이의 네 모서리 바깥 여백을 우선 사용한다.
+            if (hasPaperBounds)
+            {
+                var candidates = new[]
+                {
+                    new Vector2(paperBounds.xMin - halfWidth - 22f, Mathf.Clamp(paperBounds.center.y, minY, maxY)),
+                    new Vector2(paperBounds.xMax + halfWidth + 22f, Mathf.Clamp(paperBounds.center.y, minY, maxY)),
+                    new Vector2(Mathf.Clamp(paperBounds.center.x, minX, maxX), paperBounds.yMin - halfHeight - 22f),
+                    new Vector2(Mathf.Clamp(paperBounds.center.x, minX, maxX), paperBounds.yMax + halfHeight + 22f)
+                };
+
+                foreach (var candidate in candidates)
+                {
+                    var clamped = new Vector2(
+                        Mathf.Clamp(candidate.x, minX, maxX),
+                        Mathf.Clamp(candidate.y, minY, maxY));
+                    if (!OverlapsPaper(clamped, wordSize, paperBounds, 18f))
+                        return clamped;
+                }
+            }
+
+            return new Vector2(
+                Mathf.Lerp(minX, maxX, (float)_random.NextDouble()),
+                Mathf.Lerp(minY, maxY, (float)_random.NextDouble()));
+        }
+
+        private bool TryGetPaperBounds(out Rect bounds)
+        {
+            bounds = default;
+            if (Area == null || Paper == null || ProjectionCamera == null)
+                return false;
+
+            var corners = new Vector3[4];
+            Paper.GetWorldCorners(corners);
+
+            Vector2 min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            Vector2 max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Vector2 screen = RectTransformUtility.WorldToScreenPoint(ProjectionCamera, corners[i]);
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, screen, null, out Vector2 local))
+                    return false;
+
+                min = Vector2.Min(min, local);
+                max = Vector2.Max(max, local);
+            }
+
+            bounds = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            return bounds.width > 1f && bounds.height > 1f;
+        }
+
+        private static bool OverlapsPaper(Vector2 center, Vector2 size, Rect paperBounds, float padding)
+        {
+            var wordBounds = Rect.MinMaxRect(
+                center.x - size.x * 0.5f,
+                center.y - size.y * 0.5f,
+                center.x + size.x * 0.5f,
+                center.y + size.y * 0.5f);
+
+            var protectedPaper = Rect.MinMaxRect(
+                paperBounds.xMin - padding,
+                paperBounds.yMin - padding,
+                paperBounds.xMax + padding,
+                paperBounds.yMax + padding);
+
+            return protectedPaper.Overlaps(wordBounds);
+        }
+
+        private Vector2 GetPaperLandingPoint()
+        {
+            if (Paper != null && ProjectionCamera != null && Area != null)
+            {
+                var corners = new Vector3[4];
+                Paper.GetWorldCorners(corners);
+                Vector3 bottomCenter = (corners[0] + corners[3]) * 0.5f;
+                Vector3 topCenter = (corners[1] + corners[2]) * 0.5f;
+                Vector2 bottomScreen = RectTransformUtility.WorldToScreenPoint(ProjectionCamera, bottomCenter);
+                Vector2 topScreen = RectTransformUtility.WorldToScreenPoint(ProjectionCamera, topCenter);
+
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, bottomScreen, null, out Vector2 bottomLocal)
+                    && RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, topScreen, null, out Vector2 topLocal))
+                {
+                    Vector2 pageUp = (topLocal - bottomLocal).normalized;
+                    return bottomLocal + pageUp * 22f;
+                }
+            }
+
+            return Area != null ? new Vector2(Area.rect.center.x, Area.rect.yMin + 20f) : Vector2.zero;
         }
 
         /// <summary>맞힌 핵심 단어를 떠다니는 영역에서 없앤다.</summary>
         public void Remove(string value)
         {
-            var w = _words.Find(x => x.Value == value);
-            if (w == null) return;
-            Destroy(w.Rect.gameObject);
-            _words.Remove(w);
+            var word = _words.Find(x => x.Value == value);
+            if (word == null) return;
+            Destroy(word.Rect.gameObject);
+            _words.Remove(word);
         }
 
-        /// <summary>모든 힌트·함정 단어를 점차 흐린 뒤 지운다.</summary>
+        /// <summary>모든 힌트·함정 단어를 점차 흐린 뒤 종이 위로 모아 지운다.</summary>
         public void FadeOutAndDestroy(float seconds = 0.8f) => StartCoroutine(Fade(seconds));
 
         private IEnumerator Fade(float seconds)
@@ -122,9 +265,7 @@ namespace CaseFileOmission.Playtest
                 yield break;
             }
 
-            // 정답 단어는 제자리에서 흐려지지 않고, 종이의 입력선 쪽으로 모여 실제 기록되는 듯 이동한다.
-            // 이 연출은 떠다니는 단어에만 적용하고, 이미 찍힌 본문 텍스트에는 손대지 않는다.
-            Vector2 landing = new Vector2(0f, -Area.rect.height * 0.5f + 20f);
+            Vector2 landing = GetPaperLandingPoint();
             var origins = new Vector2[_words.Count];
             for (int i = 0; i < _words.Count; i++)
                 origins[i] = _words[i].Rect != null ? _words[i].Rect.anchoredPosition : landing;
@@ -141,7 +282,6 @@ namespace CaseFileOmission.Playtest
                     var word = _words[i];
                     if (word.Rect == null || word.Text == null) continue;
 
-                    // 각 단어는 살짝 다른 속도로 모여들어 한 줄에 흡수된다.
                     float individual = Mathf.Clamp01(travel * (0.92f + i * 0.025f));
                     word.Rect.anchoredPosition = Vector2.Lerp(origins[i], landing, individual);
                     word.Rect.localScale = Vector3.one * Mathf.Lerp(1f, 0.58f, individual);
