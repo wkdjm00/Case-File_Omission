@@ -106,7 +106,6 @@ namespace CaseFileOmission.Playtest
         // F8 게임플레이 트레일러 녹화 모드. 임시 세션만 사용하며 저장 슬롯은 읽거나 덮어쓰지 않는다.
         private bool _trailerRecordingMode;
         private bool _trailerCameraPoseCaptured;
-        private float _trailerCameraLockedYaw;
         private const float TrailerCameraDistance = 4.4f;
         private const float TrailerCameraPitch = 25f;
         private ContractGenerationConfig _trailerContractGenerationConfig;
@@ -349,12 +348,9 @@ namespace CaseFileOmission.Playtest
                 if (_trailerRecordingMode)
                 {
                     // F8에서는 처음 현장에 들어온 방향으로 카메라를 잠그고, 마우스 조작 없이 플레이어만 따라간다.
-                    if (!_trailerCameraPoseCaptured)
-                    {
-                        _trailerCameraLockedYaw = playerForwardYaw;
-                        _trailerCameraPoseCaptured = true;
-                    }
-                    _camYaw = _trailerCameraLockedYaw;
+                    // 카메라 거리는 고정하고, 체스말이 이동 방향을 바꾸면 항상 그 뒤쪽을 유지한다.
+                    _trailerCameraPoseCaptured = true;
+                    _camYaw = playerForwardYaw;
                     _camPitch = TrailerCameraPitch;
                     _camDistance = TrailerCameraDistance;
                     _boardCameraInputAllowed = false;
@@ -2474,7 +2470,6 @@ namespace CaseFileOmission.Playtest
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
             _trailerCameraPoseCaptured = false;
-            _trailerCameraLockedYaw = 0f;
             MuteTrailerAudio();
             _trailerContractReportShown = false;
             _trailerLieShown = false;
@@ -4160,6 +4155,17 @@ namespace CaseFileOmission.Playtest
                 if (Mathf.Abs(scroll) > 0.01f)
                     _camDistance = Mathf.Clamp(_camDistance - Mathf.Sign(scroll) * 0.6f, 2.4f, 12f);
             }
+            if (_trailerRecordingMode && _trailerCameraPoseCaptured)
+            {
+                // 고정된 거리·높이로 현재 체스말의 진행 방향 바로 뒤를 따라간다. 마우스 입력은 받지 않는다.
+                var playerForward = me.forward;
+                playerForward.y = 0f;
+                if (playerForward.sqrMagnitude > 0.0004f)
+                    _camYaw = Quaternion.LookRotation(playerForward).eulerAngles.y;
+                _camPitch = TrailerCameraPitch;
+                _camDistance = TrailerCameraDistance;
+            }
+
             CameraPose(me, out var pos, out var rot);
             var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
             var t = MainCamera.transform;
