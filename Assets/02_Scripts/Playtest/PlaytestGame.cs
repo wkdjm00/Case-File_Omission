@@ -813,10 +813,11 @@ namespace CaseFileOmission.Playtest
                 case DeskObjectKind.Telephone: StartPhoneCall(); break;
                 case DeskObjectKind.Computer: FocusDesk(kind, () => OpenWindow(_computer.Open)); break;
                 case DeskObjectKind.Report:
-                    // 사건보드를 확대해 둔 동안에는 보고서를 아래쪽 탭으로 펼쳐 단서를 위로 끌어 올린다.
-                    if (_caseBoard != null && _caseBoard.IsOpen) _report.OpenBoardTab();
-                    else if (Session.CurrentContract == null && Session.LastContract == null) Toast("보고서가 없습니다.");
-                    else OpenWindow(_report.OpenList);
+                    // 의뢰 보고서의 열기·닫기는 마우스 버튼이 아닌 키보드 Tab으로 처리한다.
+                    if (Session.CurrentContract == null && Session.LastContract == null)
+                        Toast("보고서가 없습니다.");
+                    else
+                        Toast("Tab 키로 의뢰 보고서를 열거나 닫습니다.");
                     break;
                 case DeskObjectKind.CaseBoard:
                     if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
