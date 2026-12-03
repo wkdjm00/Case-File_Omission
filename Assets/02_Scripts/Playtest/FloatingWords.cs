@@ -21,13 +21,21 @@ namespace CaseFileOmission.Playtest
         {
             public RectTransform Rect;
             public TMPro.TMP_Text Text;
+            public RawImage Haze;
             public Vector2 Velocity;
             public string Value;
         }
 
         private readonly List<Word> _words = new List<Word>();
         private System.Random _random;
+        private Texture2D _wordHazeTexture;
         private bool _fading;
+
+        private void OnDestroy()
+        {
+            if (_wordHazeTexture != null)
+                Destroy(_wordHazeTexture);
+        }
 
         public void Build(IEnumerable<string> words, int seed)
         {
@@ -44,7 +52,29 @@ namespace CaseFileOmission.Playtest
                 var rt = (RectTransform)go.transform;
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
 
-                var text = go.AddComponent<TMPro.TextMeshProUGUI>();
+                if (_wordHazeTexture == null)
+                    _wordHazeTexture = CreateWordHazeTexture();
+
+                var hazeObject = new GameObject("WordHaze", typeof(RectTransform), typeof(RawImage));
+                hazeObject.transform.SetParent(rt, false);
+                var hazeRect = (RectTransform)hazeObject.transform;
+                hazeRect.anchorMin = hazeRect.anchorMax = new Vector2(0.5f, 0.5f);
+                hazeRect.pivot = new Vector2(0.5f, 0.5f);
+                hazeRect.anchoredPosition = Vector2.zero;
+                hazeRect.sizeDelta = new Vector2(1f, 68f);
+                var haze = hazeObject.GetComponent<RawImage>();
+                haze.texture = _wordHazeTexture;
+                haze.color = new Color(0.015f, 0.003f, 0.002f, 0.78f);
+                haze.raycastTarget = false;
+
+                var textObject = new GameObject("RedClueText", typeof(RectTransform));
+                textObject.transform.SetParent(rt, false);
+                var textRect = (RectTransform)textObject.transform;
+                textRect.anchorMin = textRect.anchorMax = new Vector2(0.5f, 0.5f);
+                textRect.pivot = new Vector2(0.5f, 0.5f);
+                textRect.anchoredPosition = Vector2.zero;
+
+                var text = textObject.AddComponent<TMPro.TextMeshProUGUI>();
                 var tmpFont = Ui.TmpFont(Font);
                 if (tmpFont != null) text.font = tmpFont;
                 text.fontSize = 30;
@@ -56,7 +86,9 @@ namespace CaseFileOmission.Playtest
 
                 float preferredWidth = text.GetPreferredValues(value).x + 24f;
                 float wordWidth = Mathf.Clamp(preferredWidth, 120f, Mathf.Max(120f, size.x - 24f));
-                rt.sizeDelta = new Vector2(wordWidth, 42f);
+                rt.sizeDelta = new Vector2(wordWidth + 84f, 68f);
+                hazeRect.sizeDelta = rt.sizeDelta;
+                textRect.sizeDelta = new Vector2(wordWidth, 42f);
                 rt.anchoredPosition = FindSafePosition(rt.sizeDelta);
 
                 float angle = (float)(_random.NextDouble() * Mathf.PI * 2);
@@ -65,6 +97,7 @@ namespace CaseFileOmission.Playtest
                 {
                     Rect = rt,
                     Text = text,
+                    Haze = haze,
                     Value = value,
                     Velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed
                 });
@@ -243,6 +276,33 @@ namespace CaseFileOmission.Playtest
             return Area != null ? new Vector2(Area.rect.center.x, Area.rect.yMin + 20f) : Vector2.zero;
         }
 
+        private static Texture2D CreateWordHazeTexture()
+        {
+            const int width = 128;
+            const int height = 64;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                name = "FloatingClueWordHaze"
+            };
+
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                float dx = (x + 0.5f) / width * 2f - 1f;
+                float dy = (y + 0.5f) / height * 2f - 1f;
+                float radius = Mathf.Pow(
+                    Mathf.Pow(Mathf.Abs(dx), 3f) + Mathf.Pow(Mathf.Abs(dy), 3f),
+                    1f / 3f);
+                float alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(radius));
+                texture.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Pow(alpha, 1.8f)));
+            }
+
+            texture.Apply();
+            return texture;
+        }
+
         /// <summary>맞힌 핵심 단어를 떠다니는 영역에서 없앤다.</summary>
         public void Remove(string value)
         {
@@ -289,6 +349,13 @@ namespace CaseFileOmission.Playtest
                     var color = word.Text.color;
                     color.a = 1f - fade;
                     word.Text.color = color;
+
+                    if (word.Haze != null)
+                    {
+                        var hazeColor = word.Haze.color;
+                        hazeColor.a = 0.78f * (1f - fade);
+                        word.Haze.color = hazeColor;
+                    }
                 }
                 yield return null;
             }
