@@ -2838,7 +2838,8 @@ namespace CaseFileOmission.Playtest
 
                     // 새 TypewriterText의 Start가 실행된 뒤, 실제 타자 출력이 끝날 때까지 기다린다.
                     yield return null;
-                    while (typewriter != null && typewriter.IsTyping
+                    while (typewriter != null
+                        && (typewriter.IsTyping || title.maxVisibleCharacters < paragraphs[i].Length)
                         && Time.realtimeSinceStartup < typingDeadline)
                         yield return null;
 
