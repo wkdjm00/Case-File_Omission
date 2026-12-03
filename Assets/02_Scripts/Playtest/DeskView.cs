@@ -51,6 +51,8 @@ namespace CaseFileOmission.Playtest
         public Avatar GameBoardAvatar;
         [Tooltip("실제 사건보드에 꽂을 3D 압정 모델(Assets/00_Art/03_Models/MainMenu/Pushpin.fbx).")]
         public GameObject CaseBoardPinPrefab;
+        [Tooltip("사건보드 버튼을 눌렀을 때 사용할 카메라. 비워 두면 '카메라', 'Camera', 'CaseBoardCamera' 이름으로 자동 탐색한다.")]
+        public Camera CaseBoardCameraOverride;
         /// <summary>책상 위 타자기 모델. 최종 보고서 종이를 실제 확대 장면 안에 붙이는 기준점이다.</summary>
         public Transform Typewriter { get; private set; }
         /// <summary>메인 책상 위 실제 사건보드 모델.</summary>
@@ -608,11 +610,16 @@ namespace CaseFileOmission.Playtest
                     && !string.Equals(c.name, "MainMenuCamera", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
 
-            _caseBoardFocusCamera = cameras
-                .Where(c => string.Equals(c.name, "카메라", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(c.gameObject.name, "카메라", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(c => c.gameObject.activeInHierarchy && c.enabled)
-                .FirstOrDefault();
+            // 인스펙터에 지정한 카메라를 우선 사용한다.
+            // 자동 탐색은 Blender/Unity에서 흔히 쓰는 '카메라', 'Camera', 'Camera.001'과
+            // 사건보드 전용 이름을 인식한다. Main Camera와 MainMenuCamera는 후보에서 이미 제외했다.
+            _caseBoardFocusCamera = CaseBoardCameraOverride != null && CaseBoardCameraOverride != mainCamera
+                ? CaseBoardCameraOverride
+                : cameras
+                    .Where(c => c != null && c != mainCamera && GetCaseBoardCameraNamePriority(c) > 0)
+                    .OrderByDescending(GetCaseBoardCameraNamePriority)
+                    .ThenByDescending(c => c.gameObject.activeInHierarchy && c.enabled)
+                    .FirstOrDefault();
 
             bool IsReportCameraName(string name)
             {
@@ -651,9 +658,13 @@ namespace CaseFileOmission.Playtest
             }
 
             if (_caseBoardFocusCamera != null)
-                Debug.Log($"[CaseBoard] '{_caseBoardFocusCamera.name}' 카메라를 사건보드 전용 렌더링 카메라로 등록했습니다.");
+                Debug.Log($"[CaseBoard] 사건보드 전용 카메라 '{_caseBoardFocusCamera.gameObject.name}' 등록: " +
+                    $"위치={_caseBoardFocusCamera.transform.position}, " +
+                    $"회전={_caseBoardFocusCamera.transform.eulerAngles}, " +
+                    $"FOV={_caseBoardFocusCamera.fieldOfView:0.##}, " +
+                    $"정투영={_caseBoardFocusCamera.orthographic}. 이 카메라 구도를 그대로 사용합니다.", _caseBoardFocusCamera);
             else
-                Debug.LogWarning("[CaseBoard] 이름이 '카메라'인 Camera를 찾지 못했습니다. 기존 자동 확대 구도를 사용합니다.");
+                Debug.LogWarning("[CaseBoard] 사건보드용 카메라를 찾지 못했습니다. DeskView의 CaseBoardCameraOverride에 카메라를 지정하거나 이름을 '카메라' 또는 'Camera'로 설정하세요.");
 
             // 시작 화면은 MainCamera가 렌더링한다. 보조 카메라는 필요할 때만 켠다.
             foreach (var extra in cameras)
@@ -662,6 +673,24 @@ namespace CaseFileOmission.Playtest
                 var listener = extra.GetComponent<AudioListener>();
                 if (listener != null) listener.enabled = false;
             }
+        }
+
+        private static int GetCaseBoardCameraNamePriority(Camera camera)
+        {
+            if (camera == null) return 0;
+            string normalized = new string(camera.gameObject.name
+                .Where(char.IsLetterOrDigit)
+                .ToArray()).ToLowerInvariant();
+
+            if (normalized.Contains("caseboardfocuscamera")
+                || normalized.Contains("caseboardcamera")
+                || normalized.Contains("사건보드카메라"))
+                return 3;
+            if (normalized.StartsWith("카메라"))
+                return 2;
+            if (normalized == "camera" || normalized.StartsWith("camera"))
+                return 1;
+            return 0;
         }
 
         /// <summary>사건보드 카메라로 실제 렌더링을 전환한다. 메인 카메라의 기존 활성 상태를 기억한다.</summary>
