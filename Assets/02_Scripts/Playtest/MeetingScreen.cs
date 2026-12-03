@@ -414,11 +414,11 @@ namespace CaseFileOmission.Playtest
 
         // 카드 시트(카드.png, 2350×768): 첫 번째는 상세 설명 전용 앞면,
         // 두 번째는 그림·이름·요약이 있는 기본 앞면, 나머지 세 장은 자료 종류별 뒷면.
-        private static readonly Rect CardDetailFrontUv = new Rect(48f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
+        private static readonly Rect CardDetailFrontUv = new Rect(64f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
         internal static readonly Rect CardFrontUv = new Rect(519f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
         private static readonly Rect CardBackPhysicalUv = new Rect(979f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
-        private static readonly Rect CardBackDocumentUv = new Rect(1438f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
-        private static readonly Rect CardBackTestimonyUv = new Rect(1897f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+        private static readonly Rect CardBackDocumentUv = new Rect(1430f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+        private static readonly Rect CardBackTestimonyUv = new Rect(1884f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
 
         private Rect CardBackUvFor(string clueId)
         {
@@ -476,7 +476,10 @@ namespace CaseFileOmission.Playtest
             image.raycastTarget = false;
             card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -7);
 
-            string titleText = PlaytestTexts.MaterialTitle(S, clueId);
+            var material = PlaytestTexts.FindMaterial(S, clueId);
+            string titleText = !string.IsNullOrWhiteSpace(material?.Title)
+                ? material.Title
+                : (S.Clues.GetDefinition(clueId).DisplayName ?? clueId);
             if (distorted) titleText += " · 왜곡하여 제출";
             var heading = Ui.Label(card, titleText, 23, distorted ? ReportScreen.InkRed : ReportScreen.Ink, TextAnchor.MiddleCenter);
             Ui.Anchor(heading.rectTransform, 0.13f, 0.835f, 0.87f, 0.925f);
