@@ -213,12 +213,12 @@ namespace CaseFileOmission.Playtest
                     ? (paperAnchor.GetComponent<Renderer>() ?? paperAnchor.GetComponentInChildren<Renderer>(true))
                     : null;
 
-            Vector3 pageRight;
-            Vector3 pageUp;
-            Vector3 towardCamera;
-            Vector3 paperCenter;
-            float paperWidthWorld;
-            float paperHeightWorld;
+            Vector3 pageRight = Vector3.right;
+            Vector3 pageUp = Vector3.up;
+            Vector3 towardCamera = -_g.MainCamera.transform.forward;
+            Vector3 paperCenter = typewriter.position;
+            float paperWidthWorld = 0f;
+            float paperHeightWorld = 0f;
             bool pageUpUsesLocalX = false;
             bool flipTextureU = false;
             bool flipTextureV = false;
