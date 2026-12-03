@@ -457,22 +457,41 @@ namespace CaseFileOmission.Playtest
 
         private void UpdatePaperRise(int shownLength, string fullText)
         {
-            if (_paperCanvasObject == null) return;
+            if (_paperCanvasObject == null || _typewriter == null || _typewriter.Target == null)
+                return;
 
+            var target = _typewriter.Target;
+            var textInfo = target.textInfo;
             int safeLength = Mathf.Clamp(shownLength, 0, fullText != null ? fullText.Length : 0);
-            string visibleText = string.IsNullOrEmpty(fullText) ? string.Empty : fullText.Substring(0, safeLength);
+            if (safeLength <= 0 || textInfo == null || textInfo.characterInfo == null
+                || textInfo.characterCount <= 0 || textInfo.lineInfo == null || textInfo.lineCount <= 0)
+                return;
 
-            // 첫 줄은 고정한다. 글씨가 다음 줄로 넘어가는 순간에만 그 줄 높이만큼 종이를 한 번 급지한다.
-            // 글자 수에 따른 연속 이동이나 ScrollRect 자동 스크롤은 함께 사용하지 않는다.
-            int completedLineFeeds = Mathf.Max(0, EstimateLineCount(visibleText) - 1);
-            float rise = Mathf.Min(MaxPaperRise, completedLineFeeds * _paperLineHeightWorld);
+            // 추정 글자 수가 아니라 TextMeshPro가 실제 배치한 마지막 글자의 줄 번호를 사용한다.
+            // 같은 줄에서 여러 번 OnProgress가 호출되어도 줄 번호가 같으므로 추가 급지가 발생하지 않는다.
+            int characterIndex = Mathf.Clamp(safeLength - 1, 0, textInfo.characterCount - 1);
+            int printedLineIndex = Mathf.Max(0, textInfo.characterInfo[characterIndex].lineNumber);
+            int lineInfoIndex = Mathf.Clamp(printedLineIndex, 0, textInfo.lineCount - 1);
+
+            // 현재 글꼴·실제 줄 간격을 월드 단위로 환산해 정확히 한 줄만큼 급지한다.
+            float lineHeightPixels = textInfo.lineInfo[lineInfoIndex].lineHeight;
+            if (lineHeightPixels > 0.001f)
+            {
+                float measuredWorldHeight = target.rectTransform
+                    .TransformVector(Vector3.up * lineHeightPixels).magnitude;
+                if (measuredWorldHeight > 0.0001f)
+                    _paperLineHeightWorld = measuredWorldHeight;
+            }
+
+            float rise = Mathf.Min(MaxPaperRise, printedLineIndex * _paperLineHeightWorld);
             Vector3 offset = _paperRiseAxis * rise;
 
+            // 위치를 누적 이동하지 않고 시작 위치 + 실제 줄 번호로 계산한다.
+            // 같은 줄에서 콜백이 여러 번 오더라도 종이는 두 번 올라가지 않는다.
             if (_paperSurface != null)
                 _paperSurface.position = _paperSurfaceStartPosition + offset;
             if (_generatedPaperPlane != null)
                 _generatedPaperPlane.transform.position = _paperSurfaceStartPosition + offset;
-            // 글씨 Canvas도 실제 종이 Plane과 같은 이동량을 사용한다.
             _paperCanvasObject.transform.position = _paperStartPosition + offset;
         }
 
