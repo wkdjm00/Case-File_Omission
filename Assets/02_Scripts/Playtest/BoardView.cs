@@ -943,7 +943,8 @@ namespace CaseFileOmission.Playtest
                 if (candidateDepth <= 0.0001f) continue;
 
                 float currentDepth = BoundsPenetrationDepth(wallBounds, currentPlayerBounds);
-                if (currentDepth <= 0.0001f || candidateDepth >= currentDepth - 0.0005f)
+                // 이미 닿아 있는 벽을 따라 이동하는 것은 허용하고, 벽 안쪽으로 더 파고드는 이동만 막는다.
+                if (currentDepth <= 0.0001f || candidateDepth > currentDepth + 0.0005f)
                     return true;
             }
 
@@ -1048,7 +1049,9 @@ namespace CaseFileOmission.Playtest
                     out _,
                     out float currentDepth);
 
-                if (!currentlyOverlaps || candidateDepth >= currentDepth - 0.0005f)
+                // 시작 위치에서 이미 겹친 가구 옆으로는 빠져나오거나 나란히 이동할 수 있다.
+                // 새로운 충돌이 생기거나 겹침 깊이가 커질 때만 이동을 막는다.
+                if (!currentlyOverlaps || candidateDepth > currentDepth + 0.0005f)
                     return true;
             }
 
