@@ -20,6 +20,10 @@ namespace CaseFileOmission.Contracts
         [Range(0f, 1f)]
         public float OrganizationConditionChance = 0.4f;
 
+        [Header("조직 조건 유형 제한 (비어 있으면 전체 조건 사용)")]
+        [Tooltip("F8 트레일러 등 특정 테스트 세션에서만 사용할 조건을 제한한다. 일반 게임 설정은 비워 두어 전체 조건을 사용한다.")]
+        public List<OrganizationConditionType> AllowedOrganizationConditionTypes = new List<OrganizationConditionType>();
+
         [Header("재시도 정책 (04페이지 2026-11-09 구현 명세 확정)")]
         [Tooltip("요소 하나(시간표·거짓 자료 등)의 검증 실패 시 해당 요소 재생성 최대 횟수.")]
         public int MaxRetriesPerElement = 5;
