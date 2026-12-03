@@ -315,8 +315,7 @@ namespace CaseFileOmission.Playtest
                 drag.Enabled = myTurn;
                 drag.OnPresent = () => Present(cid, _flipped.Contains(cid) ? CardManipulation.Distort : CardManipulation.None);
                 drag.OnConceal = () => Present(cid, CardManipulation.Conceal);
-                var flipAnimator = slot.gameObject.AddComponent<CardFlipAnimator>();
-                drag.OnFlip = () => flipAnimator.Play(slot, front.gameObject, back.gameObject, () =>
+                drag.OnFlip = () => drag.PlayFlipAnimation(slot, front.gameObject, back.gameObject, () =>
                 {
                     if (!_flipped.Remove(cid)) _flipped.Add(cid);
                     bool showBack = _flipped.Contains(cid);
@@ -873,51 +872,6 @@ namespace CaseFileOmission.Playtest
             _ => o.ToString()
         };
 
-    }
-
-    /// <summary>카드를 옆으로 돌려 뒷면을 보여 주는 짧은 전환 연출.</summary>
-    public sealed class CardFlipAnimator : MonoBehaviour
-    {
-        private bool _playing;
-
-        public void Play(RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
-        {
-            if (_playing || card == null || front == null || back == null) return;
-            StartCoroutine(FlipRoutine(card, front, back, atHalfway, completed));
-        }
-
-        private System.Collections.IEnumerator FlipRoutine(
-            RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
-        {
-            _playing = true;
-            Vector3 startScale = card.localScale;
-            Quaternion startRotation = card.localRotation;
-            const float duration = 0.28f;
-            float elapsed = 0f;
-            bool switched = false;
-
-            while (elapsed < duration)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                float t = Mathf.Clamp01(elapsed / duration);
-                Vector3 scale = startScale;
-                scale.x = startScale.x * Mathf.Abs(Mathf.Cos(t * Mathf.PI));
-                card.localScale = scale;
-
-                if (!switched && t >= 0.5f)
-                {
-                    atHalfway?.Invoke();
-                    switched = true;
-                }
-
-                yield return null;
-            }
-
-            card.localScale = startScale;
-            card.localRotation = startRotation;
-            _playing = false;
-            completed?.Invoke();
-        }
     }
 
 }
