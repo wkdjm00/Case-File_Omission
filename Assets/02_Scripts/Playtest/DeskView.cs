@@ -605,7 +605,7 @@ namespace CaseFileOmission.Playtest
             private readonly StereoTargetEyeMask _stereoTargetEye;
             private readonly bool _layerCullSpherical;
             private readonly float[] _layerCullDistances;
-            private readonly OpaqueSortMode _opaqueSortMode;
+            private readonly UnityEngine.Rendering.OpaqueSortMode _opaqueSortMode;
             private readonly TransparencySortMode _transparencySortMode;
             private readonly Vector3 _transparencySortAxis;
             private readonly bool _usePhysicalProperties;
