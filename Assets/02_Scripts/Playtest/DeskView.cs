@@ -355,8 +355,7 @@ namespace CaseFileOmission.Playtest
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = false;
 
-            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
-                if (renderer != null) renderer.enabled = true;
+            RestoreGameBoardHierarchyVisibility();
         }
 
         private bool EnsureGameBoardAnimationGraph()
@@ -457,7 +456,8 @@ namespace CaseFileOmission.Playtest
         public void RefreshBoardTop()
         {
             if (!_markerObjects.TryGetValue(DeskObjectKind.ToScene, out var board) || board == null) return;
-            var renderers = board.GetComponentsInChildren<Renderer>();
+            RestoreGameBoardHierarchyVisibility();
+            var renderers = board.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return;
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
