@@ -817,12 +817,59 @@ namespace CaseFileOmission.Playtest
         private void PlaceProp(Transform parent, PropPlacement p)
         {
             if (p.Prefab == null || TempLayoutV1.GetRoom(p.RoomId) == null) return;
+
+            // 씬에 이전 좌표가 저장돼 있어도, 문 중앙에 놓인 복도 소품은 런타임 배치 전에 제외한다.
+            // 씬 빌더를 다시 실행해야만 입구가 비워지는 문제를 막는다.
+            if (IsPropPlacementBlockingDoorway(p))
+                return;
+
             var go = Instantiate(p.Prefab, parent);
             go.name = $"PROP_{p.RoomId}_{p.Prefab.name}";
             go.transform.position = RoomCenter(p.RoomId) + p.LocalPosition;
             go.transform.rotation = Quaternion.Euler(0, p.RotationY, 0);
             go.transform.localScale = Vector3.one * p.Scale;
-            // 배치한 프리팹의 콜라이더를 코드에서 비활성화하지 않는다.
+            // 배치한 프리팹의 콜라이더 설정값은 수정하지 않는다.
+        }
+
+        /// <summary>문 개구부 중앙과 안쪽 통행 구역에 겹치는 코드 배치 소품은 생성하지 않는다.</summary>
+        private static bool IsPropPlacementBlockingDoorway(PropPlacement prop)
+        {
+            if (prop == null || prop.Prefab == null) return false;
+            var room = TempLayoutV1.GetRoom(prop.RoomId);
+            if (room == null) return false;
+
+            Vector3 worldPosition = RoomCenter(prop.RoomId) + prop.LocalPosition;
+            const float depthClearance = 1.35f;
+            const float sideMargin = 0.2f;
+
+            foreach (var door in TempLayoutV1.Doors)
+            {
+                Vector3 opening;
+                if (door.RoomA == prop.RoomId)
+                    opening = new Vector3(door.AX, 0f, door.AZ);
+                else if (door.RoomB == prop.RoomId)
+                    opening = new Vector3(door.BX, 0f, door.BZ);
+                else
+                    continue;
+
+                Vector3 inward = new Vector3(room.CenterX - opening.x, 0f, room.CenterZ - opening.z);
+                if (inward.sqrMagnitude < 0.0001f) continue;
+                inward.Normalize();
+
+                Vector3 offset = worldPosition - opening;
+                float depth = Vector3.Dot(offset, inward);
+                if (depth < -0.15f || depth > depthClearance) continue;
+
+                Vector3 lateralAxis = new Vector3(-inward.z, 0f, inward.x);
+                float lateral = Mathf.Abs(Vector3.Dot(offset, lateralAxis));
+                if (lateral > door.Width * 0.5f + sideMargin) continue;
+
+                // 문 높이 아래에 놓인 소품은 문턱과 통행 공간을 막는 것으로 본다.
+                if (prop.LocalPosition.y <= TempLayoutV1.DoorHeight + 0.2f)
+                    return true;
+            }
+
+            return false;
         }
 
         // ───────────────────────── 인물 말 ─────────────────────────
