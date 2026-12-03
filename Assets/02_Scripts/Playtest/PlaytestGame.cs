@@ -2840,9 +2840,7 @@ namespace CaseFileOmission.Playtest
 
             if (revealBackgroundAfterText)
             {
-                // 도입 회고문은 빈 줄(
-
-)마다 한 단락씩 출력한다.
+// 도입 회고문은 빈 줄(엔터 두 번)마다 한 단락씩 출력한다.
                 // 한 단락이 끝나면 잠깐 읽을 시간을 주고, 이전 문장을 지운 다음 다음 단락을 타자기로 쓴다.
                 string[] paragraphs = text
                     .Replace("\r\n", "\n")
