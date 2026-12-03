@@ -2538,13 +2538,8 @@ namespace CaseFileOmission.Playtest
                 AutoPlayTrace("TRAILER_COMPLETE", AutoPlaySnapshot(), true);
                 Toast("트레일러 장면이 끝났습니다. 마지막 검은 화면에서 녹화를 마치세요.");
             }
-            catch (Exception ex)
-            {
-                completionStatus = "트레일러 자동 재생 중 예외 발생";
-                AutoPlayTrace("TRAILER_SEQUENCE_EXCEPTION", ex + " | " + AutoPlaySnapshot(), true);
-                Debug.LogException(ex);
-                Toast("트레일러 자동 재생 중 오류가 발생했습니다. 진단 로그를 확인하세요.");
-            }
+            // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
+            // 예외는 Unity Console에 기록되며 CaptureAutoPlayUnityLog가 자동 재생 진단 로그에도 남긴다.
             finally
             {
                 _autoPlayRoutine = null;
