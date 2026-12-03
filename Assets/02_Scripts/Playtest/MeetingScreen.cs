@@ -570,6 +570,42 @@ namespace CaseFileOmission.Playtest
             return card;
         }
 
+        /// <summary>F8 트레일러: 손패 첫 카드를 뒤집어 거짓말 장면을 준비한다.</summary>
+        public string PrepareTrailerLieCard()
+        {
+            if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null
+                || S.MeetingFlow.CurrentTurnId != S.PlayerId || S.MeetingFlow.PlayerHand.Count == 0)
+                return null;
+
+            string clueId = S.MeetingFlow.PlayerHand[0];
+            _selectedCard = clueId;
+            _flipped.Add(clueId);
+            Rebuild();
+            return clueId;
+        }
+
+        /// <summary>F8 트레일러: 뒤집은 카드를 왜곡·거짓으로 실제 제시해 게임 규칙에 반영한다.</summary>
+        public GameActionResult PresentTrailerLieCard(string clueId)
+        {
+            if (string.IsNullOrEmpty(clueId) || S?.State.CurrentPhase != GamePhase.Meeting)
+                return GameActionResult.Fail(GameActionFailure.InvalidInput);
+
+            var result = S.PresentCard(
+                clueId,
+                CardManipulation.Distort,
+                lying: true,
+                hasSupportingEvidence: HasSupport(clueId));
+            if (result.Success)
+            {
+                _tableCards.Add((clueId, true));
+                _selectedCard = null;
+                _flipped.Remove(clueId);
+                _g.CloseDialogueForAutoPlay();
+                Rebuild();
+            }
+            return result;
+        }
+
         /// <summary>임시 자동 플레이가 카드를 제시한 뒤 테이블과 손패 UI를 갱신한다.</summary>
         public void RecordAutomatedCard(string clueId)
         {
