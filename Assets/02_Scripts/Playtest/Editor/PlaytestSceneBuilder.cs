@@ -84,6 +84,8 @@ namespace CaseFileOmission.Playtest.Editor
             var root = new GameObject(isReleaseScene ? "Game_Main" : "P0_Playtest");
             SceneManager.MoveGameObjectToScene(root, scene);
             var game = root.AddComponent<PlaytestGame>();
+            // P0 테스트 씬에서는 개발 단축키를 켜고, 정식 Game_Main 씬에서는 끈다.
+            game.EnableDeveloperHotkeys = !isReleaseScene;
             game.MainCamera = camera;
             game.UiFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/00_Art/04_Fonts/DXTypeB/DXTypeB-KSCpc-EUC-H.ttf");
             game.ComputerFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/00_Art/04_Fonts/Galmuri/Galmuri11.ttf");
