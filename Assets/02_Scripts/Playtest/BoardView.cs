@@ -236,7 +236,7 @@ namespace CaseFileOmission.Playtest
             _objectsContractId = null;
         }
 
-        /// <summary>방 사이 통로 바닥(현관 홀 바닥 재질). 어느 방에도 속하지 않는 이동 공간이다.</summary>
+        /// <summary>방 사이 통로 바닥(응접실 프리팹 재질 사용). 어느 방에도 속하지 않는 이동 공간이다.</summary>
         private void BuildPassageFloor(Transform parent, RoomRect passage)
         {
             var floor = VisualOnlyMeshFactory.Create(PrimitiveType.Cube);
@@ -252,12 +252,12 @@ namespace CaseFileOmission.Playtest
             floor.transform.localScale = new Vector3(visualWidth, 0.1f, visualDepth);
             var renderer = floor.GetComponent<Renderer>();
             renderer.material = MakeMaterial(FloorColor(HouseLayoutFactory.CorridorStairs));
-            var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
-            var src = hall?.Prefab.transform.Find("Shell/Floor");
+            var materialSource = FindRoomPrefabForVisuals(HouseLayoutFactory.Reception);
+            var src = materialSource?.Prefab.transform.Find("Shell/Floor");
             if (src != null && src.GetComponent<Renderer>() != null)
             {
                 var size = MeshSize(src);
-                var shell = hall.Prefab.transform.Find("Shell");
+                var shell = materialSource.Prefab.transform.Find("Shell");
                 var shellScale = shell != null ? shell.lossyScale : Vector3.one;
                 float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
                 float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
@@ -284,17 +284,17 @@ namespace CaseFileOmission.Playtest
             var prefabFloor = PlaceRoomPrefab(root, room);
             Renderer floorRenderer = prefabFloor != null ? prefabFloor.GetComponent<Renderer>() : null;
 
-            // 프리팹이 없는 복도만 현관 홀 프리팹의 재질을 사용한 시각 바닥으로 만든다.
+            // 프리팹이 없는 중앙 복도는 응접실 프리팹의 바닥 재질을 이어받는다.
             if (floorRenderer == null && room.RoomId == HouseLayoutFactory.CorridorStairs)
             {
-                var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
-                var hallFloor = hall?.Prefab.transform.Find("Shell/Floor");
-                var source = hallFloor != null ? hallFloor.GetComponent<Renderer>() : null;
+                var materialSource = FindRoomPrefabForVisuals(HouseLayoutFactory.Reception);
+                var sourceFloor = materialSource?.Prefab.transform.Find("Shell/Floor");
+                var source = sourceFloor != null ? sourceFloor.GetComponent<Renderer>() : null;
                 if (source != null && source.sharedMaterial != null)
                 {
                     var material = new Material(source.sharedMaterial);
-                    var size = MeshSize(hallFloor);
-                    var shell = hallFloor.parent;
+                    var size = MeshSize(sourceFloor);
+                    var shell = sourceFloor.parent;
                     var shellScale = shell != null ? shell.lossyScale : Vector3.one;
                     float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
                     float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
@@ -342,6 +342,22 @@ namespace CaseFileOmission.Playtest
         }
 
         private bool HasRoomPrefab(string roomId) => RoomPrefabs.Exists(r => r != null && r.RoomId == roomId && r.Prefab != null);
+
+        /// <summary>복도 바닥·벽 재질용 프리팹. 제거된 현관 홀은 제외하고, 우선 응접실을 사용한다.</summary>
+        private RoomPrefab FindRoomPrefabForVisuals(string preferredRoomId)
+        {
+            if (RoomPrefabs == null) return null;
+            return RoomPrefabs
+                .Where(r => r != null && r.Prefab != null && r.RoomId != HouseLayoutFactory.EntranceHall)
+                .OrderBy(r => r.RoomId == preferredRoomId ? 0 : 1)
+                .ThenBy(r => r.RoomId, StringComparer.Ordinal)
+                .ThenBy(r => r.Prefab.name, StringComparer.Ordinal)
+                .FirstOrDefault(r =>
+                {
+                    var floor = r.Prefab.transform.Find("Shell/Floor");
+                    return floor != null && floor.GetComponent<Renderer>() != null;
+                });
+        }
 
         /// <summary>
         /// Rooms 폴더의 방 프리팹을 방 가운데에 둔다.
@@ -636,7 +652,7 @@ namespace CaseFileOmission.Playtest
         private void BuildWalls(Transform parent)
         {
             float t = TempLayoutV1.WallThickness;
-            // key: (세로벽이면 'X', 가로벽이면 'Z') + 좌표 + 벽지를 가져올 방(통로는 현관 홀)
+            // key: (세로벽이면 'X', 가로벽이면 'Z') + 좌표 + 벽지를 가져올 방(통로는 중앙 복도)
             var lines = new Dictionary<(char axis, float coord), List<(float from, float to, string owner)>>();
             void Add(char axis, float coord, float from, float to, string owner)
             {
@@ -658,16 +674,16 @@ namespace CaseFileOmission.Playtest
             // 통로 벽은 방 벽 바깥면에서 딱 끝낸다(방 벽 두께 안으로 들어가면 두 벽이 겹쳐 무늬가 깨져 보인다).
             foreach (var p in TempLayoutV1.Passages)
             {
-                string hall = HouseLayoutFactory.EntranceHall;
+                string corridor = HouseLayoutFactory.CorridorStairs;
                 if (p.Width > p.Depth)
                 {
-                    Add('Z', p.MaxZ + t * 0.5f, p.MinX, p.MaxX, hall);
-                    Add('Z', p.MinZ - t * 0.5f, p.MinX, p.MaxX, hall);
+                    Add('Z', p.MaxZ + t * 0.5f, p.MinX, p.MaxX, corridor);
+                    Add('Z', p.MinZ - t * 0.5f, p.MinX, p.MaxX, corridor);
                 }
                 else
                 {
-                    Add('X', p.MaxX + t * 0.5f, p.MinZ, p.MaxZ, hall);
-                    Add('X', p.MinX - t * 0.5f, p.MinZ, p.MaxZ, hall);
+                    Add('X', p.MaxX + t * 0.5f, p.MinZ, p.MaxZ, corridor);
+                    Add('X', p.MinX - t * 0.5f, p.MinZ, p.MaxZ, corridor);
                 }
             }
 
@@ -740,12 +756,13 @@ namespace CaseFileOmission.Playtest
 
         private readonly Dictionary<string, (Material, Material)> _wallMats = new Dictionary<string, (Material, Material)>();
 
-        /// <summary>방 프리팹 Shell/Wall_*의 징두리판·벽지 재질. 프리팹이 없는 방(복도)은 현관 홀 것을 쓴다.</summary>
+        /// <summary>방 프리팹 Shell/Wall_*의 징두리판·벽지 재질. 중앙 복도는 응접실 프리팹 재질을 쓴다.</summary>
         private (Material wainscot, Material wallpaper) WallMaterials(string roomId)
         {
             if (_wallMats.TryGetValue(roomId, out var cached)) return cached;
-            var entry = RoomPrefabs.Find(r => r != null && r.RoomId == roomId && r.Prefab != null)
-                        ?? RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
+            var entry = RoomPrefabs.Find(r => r != null && r.RoomId == roomId && r.Prefab != null
+                                              && r.RoomId != HouseLayoutFactory.EntranceHall)
+                        ?? FindRoomPrefabForVisuals(HouseLayoutFactory.Reception);
             Material wainscot = null, wallpaper = null;
             var shell = entry?.Prefab.transform.Find("Shell");
             if (shell != null)
