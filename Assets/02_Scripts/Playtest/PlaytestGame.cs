@@ -121,6 +121,9 @@ namespace CaseFileOmission.Playtest
             Board.Build();
             if (Desk.RingArrow == null) Desk.RingArrow = Art.TitleArrow; // 전화 신호 = 타이틀 선택 화살표
             Desk.Build(Board);
+            // 최종 보고서용으로 씬에 추가한 카메라가 있다면 그 구도만 저장하고 렌더링은 비활성화한다.
+            // 보조 카메라가 켜진 채 남아 사무실 복귀 화면을 덮어 그리는 문제를 막는다.
+            Desk.CaptureTypewriterFocusCamera(MainCamera);
             _mood = Mood != null ? Mood : gameObject.AddComponent<DeskMood>();
             _mood.Init(Desk, MainCamera);
             _phone = gameObject.AddComponent<PhoneController>();
