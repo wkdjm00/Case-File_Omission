@@ -115,6 +115,25 @@ namespace CaseFileOmission.Playtest
                 _g.ShowDialogue(pages, null);
         }
 
+        /// <summary>다른 참가자 차례에서 실제 제시된 카드와 발언 문장을 트레일러에 표시한다.</summary>
+        public void ShowAutomatedParticipantTurn()
+        {
+            if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null)
+                return;
+
+            foreach (var play in S.LastParticipantPlays.Where(p => !string.IsNullOrEmpty(p.MaterialId)))
+            {
+                if (_tableCards.Any(card => card.clueId == play.MaterialId && !card.distorted))
+                    continue;
+                _tableCards.Add((play.MaterialId, false));
+            }
+
+            Rebuild();
+            var pages = TurnStatements();
+            if (pages.Count > 0)
+                _g.ShowDialogue(pages, null);
+        }
+
         /// <summary>자동 카드 제시로 열린 실제 의문 대화창을 표시한다.</summary>
         public bool ShowQuestionForAutomatedAction(CardQuestion question)
         {
