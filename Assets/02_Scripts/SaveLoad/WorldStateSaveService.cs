@@ -1135,6 +1135,8 @@ namespace CaseFileOmission.SaveLoad
                 X = i.X,
                 Y = i.Y,
                 RotationDegrees = i.RotationDegrees,
+                PinTiltX = i.PinTiltX,
+                PinTiltY = i.PinTiltY,
                 OnBoard = i.OnBoard
             }).ToArray(),
             Links = board.Links.Select(l => new CaseBoardLinkDto { ItemA = l.ItemA, ItemB = l.ItemB }).ToArray()
@@ -1196,6 +1198,8 @@ namespace CaseFileOmission.SaveLoad
                         X = item.X,
                         Y = item.Y,
                         RotationDegrees = item.RotationDegrees,
+                        PinTiltX = item.PinTiltX,
+                        PinTiltY = item.PinTiltY,
                         OnBoard = item.OnBoard
                     });
                 }
