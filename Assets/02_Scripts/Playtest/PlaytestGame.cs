@@ -252,8 +252,7 @@ namespace CaseFileOmission.Playtest
 
         public void Toast(string message)
         {
-            // 트레일러 영상에는 게임 알림 토스트를 노출하지 않는다.
-            if (_trailerRecordingMode || string.IsNullOrEmpty(message)) return;
+            if (string.IsNullOrEmpty(message)) return;
             _toastText.text = message;
             _toastLayer.gameObject.SetActive(true);
             _toastUntil = Time.time + 3.5f;
@@ -2454,26 +2453,18 @@ namespace CaseFileOmission.Playtest
             if (_autoPlayDiagnosticsActive)
                 EndAutoPlayDiagnostics("새 트레일러 녹화 세션 시작");
 
-            // F8 전용: 사건의 공식 기록·증거 상태를 조작하는 조건만 100% 부여한다.
-            // 일반 게임의 조직 조건 40% 및 조건 후보 목록은 변경하지 않는다.
+            // F8 세션도 일반 플레이와 같은 기본 의뢰 생성 확률·조건 목록을 사용한다.
             if (_trailerContractGenerationConfig != null)
                 Destroy(_trailerContractGenerationConfig);
             _trailerContractGenerationConfig = ContractGenerationConfig.CreateDefault();
-            _trailerContractGenerationConfig.OrganizationConditionChance = 1f;
-            _trailerContractGenerationConfig.AllowedOrganizationConditionTypes = new List<OrganizationConditionType>
-            {
-                OrganizationConditionType.DesignateOfficialCulprit,
-                OrganizationConditionType.DisguiseAsSuicide,
-                OrganizationConditionType.ConcealCulpritClues
-            };
 
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
             _trailerCameraPoseCaptured = false;
-            MuteTrailerAudio();
             _trailerContractReportShown = false;
             _trailerLieShown = false;
-            _seed = Mathf.Max(1, DefaultSeed);
+            // 고정 시드가 아닌 일반 새 게임처럼 매번 새 의뢰를 생성한다.
+            _seed = Mathf.Max(1, Environment.TickCount & int.MaxValue);
             _resultShownFor = null;
             _endingShown = null;
             _contractResultOpen = false;
@@ -2555,188 +2546,31 @@ namespace CaseFileOmission.Playtest
 사건이 어떻게 기억될지를 결정하는 사람이 되었다.",
                     2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
-                // 1. 조직의 의뢰: 실제 전화기 줌인·수화기 들기·조직 대사·의뢰 수락.
+                // 전화 장면은 실제 플레이어가 대사를 넘기고 의뢰 수락 여부를 고른다.
                 Desk?.SetRinging(true);
                 yield return new WaitForSecondsRealtime(0.75f);
-                StartPhoneCall(autoAdvance: true);
-                float phoneDeadline = Time.realtimeSinceStartup + 120f;
-                while (_phone != null && _phone.InCall && Time.realtimeSinceStartup < phoneDeadline)
-                    yield return null;
-                if (_phone != null && _phone.InCall)
-                {
-                    _phone.CancelCall();
-                    AutoPlayTrace("TRAILER_PHONE_TIMEOUT", "전화 장면 제한 시간이 지나 다음 장면으로 이동합니다.", true);
-                }
-                yield return new WaitForSecondsRealtime(0.8f);
-
-                // 2. 컴퓨터 조사: 현재 의뢰 개요와 조직이 별도로 전달한 조건을 실제 컴퓨터 UI로 보여 준다.
-                FocusDesk(DeskObjectKind.Computer, () =>
-                    OpenWindow(() => _computer.OpenFirstDocumentForTrailer()));
-                while (_cameraMoving) yield return null;
-                yield return new WaitForSecondsRealtime(4.5f);
-                _computer.OpenOrganizationConditionForTrailer();
-                yield return new WaitForSecondsRealtime(4.5f);
-                CloseWindow();
-                yield return new WaitForSecondsRealtime(0.8f);
-
-                // 3. 현장 게임보드: 실제 접이식 보드를 펼치고 체스말 시점으로 들어간다.
-                if (Session != null && Session.CurrentContract != null)
-                {
-                    Interact(DeskObjectKind.ToScene);
-                    float boardDeadline = Time.realtimeSinceStartup + 35f;
-                    while ((Current != View.Board || _unfoldTransition) && Time.realtimeSinceStartup < boardDeadline)
-                        yield return null;
-                    if (Current != View.Board)
-                        GoBoard();
-
-                    // 이동·방 조사·NPC 대화를 실제 GameSession API로 실행한다.
-                    // 엿들을 수 있는 대화가 생성된 방에서는 Overhear()도 실행한다.
-                    yield return TemporaryAutoPlayInvestigation(
-                        nested: true,
-                        cycle: 1);
-                }
-
-                // 의뢰 조건 완료 결과 기록을 잠시 보여 준다.
-                if (_contractResultOpen)
-                {
-                    yield return new WaitForSecondsRealtime(4.5f);
-                    CloseContractResult();
-                    yield return new WaitForSecondsRealtime(0.9f);
-                }
-                else if (Session != null && Session.CurrentContract != null)
-                {
-                    AutoPlayTrace("TRAILER_CONTRACT_NOT_CLOSED",
-                        $"현재 의뢰가 결과 단계까지 종료되지 않았습니다. {AutoPlaySnapshot()}", true);
-                    if (Current == View.Meeting && Session.State.CurrentPhase == GamePhase.Meeting)
-                    {
-                        AutoPlayTryConcludeMeeting(Session, forceConclusion: true);
-                        yield return new WaitForSecondsRealtime(2.0f);
-                    }
-                    if (_contractResultOpen)
-                    {
-                        yield return new WaitForSecondsRealtime(4.5f);
-                        CloseContractResult();
-                    }
-                }
-
-                // 6. 메인 사건 조사 준비: F8 테스트 세션에만 보유 단서를 채워 메인 보드와 최종 보고서 장면을 구성한다.
-                PrepareTrailerMainCase();
-                GoDesk();
-                yield return new WaitForSecondsRealtime(0.9f);
-
-                FocusDesk(DeskObjectKind.CaseBoard, () => _caseBoard.Open());
-                float caseBoardDeadline = Time.realtimeSinceStartup + 12f;
-                while (!_caseBoard.IsOpen && Time.realtimeSinceStartup < caseBoardDeadline)
+                StartPhoneCall(autoAdvance: false);
+                while (_phone != null && _phone.InCall)
                     yield return null;
 
-                var boardState = Session.GetCaseBoard();
-                var mainItems = boardState.VisibleItems
-                    .Where(item => item != null && !item.BoardDecorationOnly)
-                    .Select(item => item.ItemId)
-                    .ToList();
+                // 여기서 자동 연출을 멈춘다. 이후 컴퓨터 열람부터 최종 보고서까지 전부 일반 입력으로 진행한다.
+                // 시스템은 방 이동·조사·단서 획득·시간 경과·회의 선택·카드 제출·보고서 정답 입력을 대신하지 않는다.
+                completionStatus = "F8 수동 플레이 촬영 중";
+                AutoPlayTrace("TRAILER_MANUAL_HANDOFF",
+                    "전화 장면 종료. 이후 플레이는 전부 사용자 입력으로 진행합니다. " + AutoPlaySnapshot(),
+                    true);
+                EndAutoPlayDiagnostics("자동 진행 종료 — 수동 플레이로 인계");
 
-                // 한 단서를 중심으로 여러 단서를 이어 붙이는 실제 붉은 실 연결 상태를 순차적으로 보여 준다.
-                if (mainItems.Count >= 2)
-                {
-                    for (int i = 1; i < Mathf.Min(mainItems.Count, 6); i++)
-                    {
-                        if (boardState.Connect(mainItems[0], mainItems[i]))
-                        {
-                            _caseBoard.RefreshForTrailer();
-                            yield return new WaitForSecondsRealtime(0.8f);
-                        }
-                    }
-                }
-                yield return new WaitForSecondsRealtime(4.0f);
-
-                // 8. 마지막 최종 보고서: 실제 종이·입력란을 먼저 열고, 플레이어 입력과 같은 UI 제출로 빈칸을 완성한다.
-                GoDesk();
-                yield return new WaitForSecondsRealtime(0.8f);
-                Session.PostReport.RestoreStages(PhoneCallStage.NotReached, RebelRecruitmentStage.NotOffered);
-
-                FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
-                float typewriterDeadline = Time.realtimeSinceStartup + 240f;
-                while ((_cameraMoving || (_finalReport != null && !_finalReport.IsOpen))
-                    && Time.realtimeSinceStartup < typewriterDeadline)
+                var manualSession = Session;
+                while (manualSession != null
+                    && Session == manualSession
+                    && !manualSession.IsGameOver
+                    && Current != View.Title)
                     yield return null;
 
-                if (_finalReport == null || !_finalReport.IsOpen)
-                {
-                    AutoPlayTrace("TRAILER_FINAL_REPORT_OPEN_FAILED",
-                        "최종 보고서 화면을 열지 못해 타자기 입력을 시작할 수 없습니다.", true);
-                    yield break;
-                }
+                completionStatus = "F8 수동 플레이 촬영 종료";
 
-                // 종이에 현재까지의 문장이 실제 타자기 애니메이션으로 인쇄될 때까지 기다린다.
-                yield return null;
-                while (_finalReport.IsTyping && Time.realtimeSinceStartup < typewriterDeadline)
-                    yield return null;
-
-                int typedAnswerCount = 0;
-                while (!Session.FinalReport.Report.IsComplete
-                    && typedAnswerCount < 64
-                    && Time.realtimeSinceStartup < typewriterDeadline)
-                {
-                    while (!_finalReport.CanEnterTrailerAnswer
-                        && !Session.FinalReport.Report.IsComplete
-                        && Time.realtimeSinceStartup < typewriterDeadline)
-                        yield return null;
-
-                    if (Session.FinalReport.Report.IsComplete) break;
-                    if (!_finalReport.CanEnterTrailerAnswer) break;
-
-                    string answer = _finalReport.NextTrailerAnswer;
-                    if (string.IsNullOrWhiteSpace(answer))
-                    {
-                        AutoPlayTrace("TRAILER_FINAL_REPORT_NO_ANSWER",
-                            "현재 보고서 빈칸에서 입력할 정답 단서를 찾지 못했습니다.", true);
-                        break;
-                    }
-
-                    // 실제 TMP_InputField에 한 글자씩 표시한 뒤, 그 입력란의 Enter 제출 이벤트를 호출한다.
-                    yield return _finalReport.TypeAnswerForTrailer(answer, 0.085f);
-                    typedAnswerCount++;
-
-                    // 오답·부분 입력·빈칸 완료에 대한 반응은 FinalReportScreen.SubmitInput이 처리한다.
-                    // 완료된 구간은 단서 글씨 퇴장 → 새 종이 본문 인쇄 → 다음 입력란 생성 순서를 기다린다.
-                    yield return null;
-                    float nextInputDeadline = Mathf.Min(typewriterDeadline, Time.realtimeSinceStartup + 30f);
-                    while (!Session.FinalReport.Report.IsComplete
-                        && (!_finalReport.CanEnterTrailerAnswer || _finalReport.IsTyping)
-                        && Time.realtimeSinceStartup < nextInputDeadline)
-                        yield return null;
-                    yield return new WaitForSecondsRealtime(0.25f);
-                    while (_finalReport.IsTyping && Time.realtimeSinceStartup < typewriterDeadline)
-                        yield return null;
-                }
-
-                if (!Session.FinalReport.Report.IsComplete)
-                {
-                    AutoPlayTrace("TRAILER_FINAL_REPORT_TYPING_FAILED",
-                        $"실제 입력 UI로 최종 보고서를 완성하지 못했습니다. 입력 시도={typedAnswerCount}; " +
-                        $"완료 빈칸={Session.FinalReport.Report.Blanks.Count(b => b.IsFilled)}/{Session.FinalReport.Report.Blanks.Count}.",
-                        true);
-                }
-                else
-                {
-                    AutoPlayTrace("TRAILER_FINAL_REPORT_TYPED",
-                        $"실제 입력란에 {typedAnswerCount}개 정답을 한 글자씩 입력하고 Enter 제출로 보고서를 완성했습니다.", true);
-
-                    // 마지막 Enter 뒤에도 종이 본문이 다시 구성되고 타자기 출력이 끝날 때까지 화면을 유지한다.
-                    yield return new WaitForSecondsRealtime(1.0f);
-                    float finalPrintDeadline = Time.realtimeSinceStartup + 90f;
-                    while (_finalReport.IsTyping && Time.realtimeSinceStartup < finalPrintDeadline)
-                        yield return null;
-                    yield return new WaitForSecondsRealtime(5.0f);
-                }
-
-                // 9. 암전 후 조직의 마지막 대사. 이 검은 화면을 유지한 채 영상 녹화를 마친다.
-                yield return ShowTrailerBlackText(
-                    "이제 모든 단서를 다 찾은 모양이지?",
-                    2.5f, 1.6f, 0f, true);
-
-                completionStatus = "F8 게임플레이 트레일러 시퀀스 완료";
-                AutoPlayTrace("TRAILER_COMPLETE", AutoPlaySnapshot(), true);
+                AutoPlayTrace("TRAILER_MANUAL_SESSION_ENDED", AutoPlaySnapshot(), true);
             }
             // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
             // 예외는 Unity Console에 기록되며 CaptureAutoPlayUnityLog가 자동 재생 진단 로그에도 남긴다.
@@ -2745,7 +2579,7 @@ namespace CaseFileOmission.Playtest
                 _autoPlayRoutine = null;
                 // 정상 완료 뒤에는 녹화 종료 시점까지 무음을 유지한다.
                 // 실패·예외로 끝난 경우에는 오디오를 원래 상태로 복구한다.
-                if (completionStatus != "F8 게임플레이 트레일러 시퀀스 완료")
+                if (completionStatus != "F8 수동 플레이 촬영 중")
                 {
                     _trailerRecordingMode = false;
                     RestoreTrailerAudio();
