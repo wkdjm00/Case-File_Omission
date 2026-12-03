@@ -505,15 +505,15 @@ namespace CaseFileOmission.Playtest
             if (!string.IsNullOrEmpty(speaker))
             {
                 var name = Ui.Label(box, speaker, 29, new Color(0.95f, 0.92f, 0.82f), TextAnchor.LowerLeft);
-                Ui.Anchor(name.rectTransform, 0.07f, 0.80f, 0.72f, 0.94f);
+                Ui.Anchor(name.rectTransform, 0.07f, 0.66f, 0.72f, 0.80f);
                 var rule = Ui.Panel(box, "NameRule", new Color(0.86f, 0.83f, 0.74f, 0.45f));
-                Ui.Anchor(rule, 0.07f, 0.765f, 0.38f, 0.765f);
+                Ui.Anchor(rule, 0.07f, 0.625f, 0.38f, 0.625f);
                 rule.offsetMax = new Vector2(0, 2);
                 rule.GetComponent<Image>().raycastTarget = false;
             }
 
             // 대화 내용·선택지 자리(이름 밑줄 아래).
-            var area = Ui.Anchor(Ui.Rect(box, "Body"), 0.07f, 0.055f, 0.93f, 0.735f);
+            var area = Ui.Anchor(Ui.Rect(box, "Body"), 0.07f, 0.055f, 0.93f, 0.595f);
             bool lastPage = index >= pages.Count - 1;
             if (!lastPage || !hasChoices)
             {
