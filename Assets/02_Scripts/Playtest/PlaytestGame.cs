@@ -56,6 +56,8 @@ namespace CaseFileOmission.Playtest
         private readonly List<GameObject> _hiddenDuringDialogue = new List<GameObject>();
         private PhoneController _phone;
         private readonly List<string> _log = new List<string>();
+        // 현장 말 이동 화면에서 실제로 새로 획득한 단서만 보여 주는 기록.
+        private readonly List<string> _clueGainLog = new List<string>();
         private TMPro.TMP_Text _toastText;
         private float _toastUntil;
         private int _seed;
@@ -220,6 +222,7 @@ namespace CaseFileOmission.Playtest
         private void StartNewSession(int seed)
         {
             _autoPlaySession = false;
+            _clueGainLog.Clear();
             _seed = seed;
             Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
             Session.StartNewGame();
@@ -257,6 +260,7 @@ namespace CaseFileOmission.Playtest
         public void GoBoard()
         {
             if (Session.State.CurrentPhase != GamePhase.Investigation) { Toast("진행 중인 조사가 없습니다. 전화로 의뢰를 받으세요."); return; }
+            if (Current != View.Board) _clueGainLog.Clear();
             // 책상에서 사건보드 탭이 열린 채 현장으로 전환되면 입력 차단 상태가 남는다.
             _caseBoard?.CloseVisuals();
             Desk?.SetCaseBoardFocusOcclusion(false);
@@ -526,6 +530,9 @@ namespace CaseFileOmission.Playtest
 
         private void BuildLogPanel()
         {
+            // 일반 행동·알림 기록은 표시하지 않는다. 현장에서 새 단서를 얻었을 때만 패널을 만든다.
+            if (Current != View.Board || _clueGainLog.Count == 0) return;
+
             var panel = Ui.Anchor(
                 Ui.Panel(_hudLayer, "Log", new Color(0.015f, 0.018f, 0.022f, 0.46f)),
                 0.53f, 0.006f, 0.98f, 0.142f);
@@ -538,7 +545,7 @@ namespace CaseFileOmission.Playtest
                 new Color(0.72f, 0.73f, 0.70f, 0.58f), TextAnchor.MiddleLeft);
             Ui.Anchor(heading.rectTransform, 0.04f, 0.83f, 0.96f, 0.98f);
 
-            var visibleLines = _log.AsEnumerable().Reverse().Take(4).ToList();
+            var visibleLines = _clueGainLog.AsEnumerable().Reverse().Take(4).ToList();
             while (visibleLines.Count < 4) visibleLines.Add("");
             var t = Ui.Label(panel, string.Join("\n", visibleLines), 13,
                 new Color(0.84f, 0.83f, 0.79f, 0.76f), TextAnchor.UpperLeft);
@@ -565,6 +572,15 @@ namespace CaseFileOmission.Playtest
 
         private void ReportResult(GameActionResult result, string successNote)
         {
+            // 현장 화면에서 실제로 새로 확보된 자료만 전용 기록 패널에 남긴다.
+            if (Current == View.Board)
+            {
+                foreach (string clueId in result.NewClueIds)
+                    AddClueGainLog("단서 확보: " + PlaytestTexts.MaterialTitle(Session, clueId));
+                foreach (string clueName in result.NewMainCaseClues)
+                    AddClueGainLog("메인 사건 단서 확보: " + clueName);
+            }
+
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(successNote)) parts.Add(successNote);
             if (result.NewClueIds.Count > 0)
@@ -575,6 +591,13 @@ namespace CaseFileOmission.Playtest
                 parts.Add("메인 사건 단서: " + string.Join(", ", result.NewMainCaseClues));
             if (result.TimeSpent > 0 && parts.Count == 0) parts.Add($"{result.TimeSpent}칸 사용. 새로 얻은 것은 없다.");
             if (parts.Count > 0) Toast(string.Join("  /  ", parts));
+        }
+
+        private void AddClueGainLog(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            _clueGainLog.Add(message);
+            if (_clueGainLog.Count > 4) _clueGainLog.RemoveAt(0);
         }
 
         private void InvestigateObject(string objectId)
