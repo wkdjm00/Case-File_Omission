@@ -614,7 +614,7 @@ namespace CaseFileOmission.Playtest
             private readonly float _focalLength;
             private readonly float _focusDistance;
             private readonly float _aperture;
-            private readonly float _iso;
+            private readonly int _iso;
             private readonly float _shutterSpeed;
             private readonly int _bladeCount;
             private readonly Vector2 _curvature;
