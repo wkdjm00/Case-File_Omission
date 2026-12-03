@@ -28,6 +28,8 @@ namespace CaseFileOmission.Playtest
         private const float PrintableTextWidthPixels = PaperPixelWidth * (PrintableAreaRight - PrintableAreaLeft);
         // 글씨 시작점은 고정하고, 종이 Plane만 높이의 5%만큼 위로 올린다.
         private const float PaperTopRevealFraction = 0.05f;
+        // 기존 글씨 크기(30 px)의 절반 높이만큼 종이와 글씨를 함께 추가 이동한다.
+        private const float TextStartExtraHalfHeightPixels = 15f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -317,8 +319,10 @@ namespace CaseFileOmission.Playtest
                     }
 
                     _paperRiseAxis = pageUp.normalized;
-                    // 종이와 글씨 Canvas를 같은 양만큼 위로 올려 상대적인 시작 위치를 유지한다.
-                    Vector3 initialTopRevealOffset = _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                    // 종이와 글씨 Canvas를 함께 올린다. 기존 종이 노출량에 글씨 높이의 절반을 추가한다.
+                    float halfGlyphHeightWorld = (paperWidthWorld / PaperPixelWidth) * TextStartExtraHalfHeightPixels;
+                    Vector3 initialTopRevealOffset = _paperRiseAxis
+                        * (paperHeightWorld * PaperTopRevealFraction + halfGlyphHeightWorld);
                     _paperSurfaceStartPosition = paperCenter + initialTopRevealOffset;
                     _paperSurface.position = _paperSurfaceStartPosition;
                     _paperStartPosition = paperCenter + surfaceNormal * 0.002f + initialTopRevealOffset;
@@ -372,7 +376,9 @@ namespace CaseFileOmission.Playtest
                     + towardCamera * platenDepth;
 
                 _paperRiseAxis = pageUp.normalized;
-                Vector3 initialTopRevealOffset = _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                float halfGlyphHeightWorld = (paperWidthWorld / PaperPixelWidth) * TextStartExtraHalfHeightPixels;
+                Vector3 initialTopRevealOffset = _paperRiseAxis
+                    * (paperHeightWorld * PaperTopRevealFraction + halfGlyphHeightWorld);
                 _paperSurfaceStartPosition = paperCenter + initialTopRevealOffset;
                 _paperStartPosition = paperCenter + initialTopRevealOffset;
                 _generatedPaperPlane = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
