@@ -6,6 +6,7 @@ using CaseFileOmission.Game;
 using CaseFileOmission.Reports;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
@@ -47,9 +48,9 @@ namespace CaseFileOmission.Playtest
     }
 
     /// <summary>
-    /// UI-003 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
-    /// 현재 의뢰의 메인 사건과 관련된 획득 단서는 보드를 열 때 자동으로 배치한다.
-    /// 플레이어는 종이 두 장을 차례로 눌러 실제 압정 사이에 붉은 실을 직접 연결하거나 해제한다.
+    /// UI-003 메인사건 공용 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
+    /// 획득한 메인사건 단서는 이미지 없이 단서명만 자동 배치하고, 일반 조사 자료는 보고서에서 직접 끌어온다.
+    /// Shift를 누른 채 종이 두 장을 차례로 클릭하면 실제 압정 사이에 붉은 실을 연결하거나 해제한다.
     /// </summary>
     public sealed class CaseBoardScreen
     {
@@ -79,10 +80,9 @@ namespace CaseFileOmission.Playtest
 
         public void Open()
         {
-            if (S == null || S.CurrentContract == null)
+            if (S == null)
             {
                 _g.RestoreCaseBoardCamera();
-                _g.Toast("진행 중인 의뢰가 없습니다.");
                 return;
             }
 
@@ -98,11 +98,11 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
-            bool itemsAdded = SyncMainIncidentMaterials();
+            bool itemsAdded = SyncMainCaseClues();
             BuildWorldCanvas();
             RebuildItems();
             if (itemsAdded) _g.SaveCheckpoint();
-            _g.Toast("단서 두 장을 차례로 클릭해 붉은 실을 연결하세요. 연결된 두 장을 다시 선택하면 실을 풉니다. · Tab: 보고서 · Esc: 책상");
+            _g.Toast("Shift를 누른 채 단서 두 장을 차례로 클릭해 붉은 실을 연결하세요. 연결된 두 장을 다시 Shift+클릭하면 실을 풉니다. · Tab: 보고서 · Esc: 책상");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
@@ -248,9 +248,15 @@ namespace CaseFileOmission.Playtest
 
             string title;
             Texture2D clueTexture = null;
+            bool mainCaseNameOnly = CaseBoardState.TryGetMainCaseClueName(item.ItemId, out var mainCaseClueName);
             if (item.BoardDecorationOnly)
             {
                 title = "메모";
+            }
+            else if (mainCaseNameOnly)
+            {
+                // 메인사건 자동 항목은 보고서 단서 사진 칸을 비워 두고, 아래쪽 정식 단서명만 표시한다.
+                title = mainCaseClueName;
             }
             else
             {
@@ -405,95 +411,39 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 현재 의뢰의 핵심 사건을 직접 다루는 획득 자료를 보드에 자동 배치한다.
-        /// 사건 현장 흔적의 이벤트 ID를 기준으로 목격·검증 자료를 찾으며,
-        /// 부수 범죄 이벤트 자료는 자동 배치에서 제외한다.
+        /// 의뢰가 아닌 메인사건 진행 추적기에 실제로 획득 기록이 있는 단서명을 공용 보드에 자동 등록한다.
+        /// 각 항목은 별도 단서 이미지 없이 사진 영역을 비워 둔 이름표 카드로 표시한다.
         /// </summary>
-        private bool SyncMainIncidentMaterials()
+        private bool SyncMainCaseClues()
         {
-            if (_state == null || S == null || S.CurrentContract == null)
+            if (_state == null || S?.MainCase == null)
                 return false;
 
-            string contractId = S.CurrentContract.ContractId;
-            var contractMaterials = S.Materials
-                .Where(m => m != null && m.ContractId == contractId && !string.IsNullOrEmpty(m.MaterialId))
+            var itemIds = S.MainCase.AcquiredClueNames
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .Select(CaseBoardState.CreateMainCaseNameItemId)
                 .ToList();
 
-            var sceneTrace = contractMaterials.FirstOrDefault(m =>
-                m.MaterialId.EndsWith("-scene-trace", StringComparison.OrdinalIgnoreCase));
-            if (sceneTrace == null || string.IsNullOrEmpty(sceneTrace.AboutEventId))
-                return false;
-
-            var subCrimeEventIds = new HashSet<string>(
-                S.CurrentContract.SubCrimeLinks
-                    .Where(link => link != null && !string.IsNullOrEmpty(link.EventId))
-                    .Select(link => link.EventId),
-                StringComparer.Ordinal);
-            var mainInfoIds = new HashSet<string>(
-                sceneTrace.StatedInfoIds.Where(id => !string.IsNullOrEmpty(id)),
-                StringComparer.Ordinal);
-
-            var acquired = contractMaterials
-                .Where(m => S.Clues.Exists(m.MaterialId))
-                .Where(m => string.IsNullOrEmpty(m.AboutEventId) || !subCrimeEventIds.Contains(m.AboutEventId))
-                .ToList();
-
-            var mainIds = new HashSet<string>(StringComparer.Ordinal);
-            var mainOrder = new List<string>();
-            void AddMainMaterial(string id)
-            {
-                if (!string.IsNullOrEmpty(id) && mainIds.Add(id))
-                    mainOrder.Add(id);
-            }
-
-            foreach (var material in acquired)
-            {
-                bool isCoreSceneTrace = material.MaterialId == sceneTrace.MaterialId;
-                bool isCoreEvent = string.Equals(material.AboutEventId, sceneTrace.AboutEventId, StringComparison.Ordinal);
-                bool sharesCoreFact = material.StatedInfoIds.Any(mainInfoIds.Contains);
-                bool isCoreDiscoveryStatement = material.MaterialId.EndsWith("-discovery-testimony", StringComparison.OrdinalIgnoreCase);
-
-                if (isCoreSceneTrace || isCoreEvent || sharesCoreFact || isCoreDiscoveryStatement)
-                    AddMainMaterial(material.MaterialId);
-            }
-
-            // 메인 사건 자료를 직접 반박·검증하는 획득 자료도 함께 배치한다.
-            bool expanded;
-            do
-            {
-                expanded = false;
-                foreach (var material in acquired)
-                {
-                    if (mainIds.Contains(material.MaterialId))
-                        continue;
-
-                    bool referencesMainMaterial = material.RebuttedByMaterialIds.Any(mainIds.Contains)
-                        || acquired.Any(other =>
-                            mainIds.Contains(other.MaterialId)
-                            && other.RebuttedByMaterialIds.Contains(material.MaterialId, StringComparer.Ordinal));
-
-                    if (referencesMainMaterial)
-                    {
-                        AddMainMaterial(material.MaterialId);
-                        expanded = true;
-                    }
-                }
-            }
-            while (expanded);
-
-            if (mainOrder.Count == 0)
-                return false;
-
-            bool hasNewItems = mainOrder.Any(id => _state.Get(id) == null);
+            bool hasNewItems = itemIds.Any(id => _state.Get(id) == null);
             if (hasNewItems)
-                _state.SyncMaterials(mainOrder, decorationCount: 0);
+                _state.SyncMaterials(itemIds, decorationCount: 0);
             return hasNewItems;
         }
 
-        /// <summary>첫 번째 자료를 선택하고 두 번째 자료를 눌러 붉은 실을 직접 연결한다.</summary>
+        private static string BoardItemTitle(GameSession session, string itemId) =>
+            CaseBoardState.TryGetMainCaseClueName(itemId, out var name)
+                ? name
+                : PlaytestTexts.MaterialTitle(session, itemId);
+
+        /// <summary>Shift를 누른 채 첫 번째 자료와 두 번째 자료를 클릭해 붉은 실을 연결하거나 해제한다.</summary>
         private void OnCardClicked(BoardCardDrag card, PointerEventData e)
         {
-            if (_state == null || card == null || e.button != PointerEventData.InputButton.Left)
+            var keyboard = Keyboard.current;
+            bool shiftHeld = keyboard != null
+                && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            if (_state == null || card == null || e.button != PointerEventData.InputButton.Left || !shiftHeld)
                 return;
 
             var target = _state.Get(card.ItemId);
@@ -504,7 +454,7 @@ namespace CaseFileOmission.Playtest
             {
                 _threadFromItemId = card.ItemId;
                 SetThreadSelectionOutline();
-                _g.Toast($"'{PlaytestTexts.MaterialTitle(S, card.ItemId)}'을(를) 선택했어요. 연결할 단서를 클릭하세요.");
+                _g.Toast($"'{BoardItemTitle(S, card.ItemId)}'을(를) 선택했어요. Shift를 누른 채 연결할 단서를 클릭하세요.");
                 return;
             }
 
