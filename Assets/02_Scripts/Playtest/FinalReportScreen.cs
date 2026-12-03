@@ -307,9 +307,9 @@ namespace CaseFileOmission.Playtest
 
             var canvasRect = canvasObject.GetComponent<RectTransform>();
             canvasRect.sizeDelta = new Vector2(PaperPixelWidth, paperPixelHeight);
-            // 카메라 쪽을 앞면으로 삼아 글씨가 좌우 반전되지 않게 한다.
+            // Canvas의 가로축이 화면의 오른쪽과 일치하도록 방향을 잡아 글씨가 좌우 반전되지 않게 한다.
             canvasRect.position = _paperStartPosition;
-            canvasRect.rotation = Quaternion.LookRotation(normal, up);
+            canvasRect.rotation = Quaternion.LookRotation(-normal, up);
             canvasRect.localScale = Vector3.one * unitsPerPixel;
 
             _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
