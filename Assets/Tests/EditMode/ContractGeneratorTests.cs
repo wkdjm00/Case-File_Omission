@@ -126,6 +126,28 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void PickFeasibleCondition_RespectsConfiguredAllowedTypes_AndKeepsConditionGuaranteed()
+        {
+            var config = ContractGenerationConfig.CreateDefault();
+            config.OrganizationConditionChance = 1f;
+            config.AllowedOrganizationConditionTypes = new List<OrganizationConditionType>
+            {
+                OrganizationConditionType.DesignateOfficialCulprit,
+                OrganizationConditionType.DisguiseAsSuicide,
+                OrganizationConditionType.ConcealCulpritClues
+            };
+            var generator = new ContractGenerator(config, new Random(20261203));
+
+            for (int i = 0; i < 200; i++)
+            {
+                var candidate = generator.CreateCandidate($"trailer-{i}");
+                Assert.IsTrue(candidate.OrgCondition.HasCondition, "F8 전용 조건 확률 100%에서는 조건이 반드시 있어야 합니다.");
+                CollectionAssert.Contains(config.AllowedOrganizationConditionTypes, candidate.OrgCondition.Type);
+                Assert.IsTrue(ContractGenerator.IsConditionFeasible(candidate.OrgCondition.Type, candidate));
+            }
+        }
+
+        [Test]
         public void CreateCandidate_TruthIsFixedBeforeElements()
         {
             var config = ContractGenerationConfig.CreateDefault();
