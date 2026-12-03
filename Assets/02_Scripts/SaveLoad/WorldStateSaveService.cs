@@ -1183,7 +1183,8 @@ namespace CaseFileOmission.SaveLoad
                 {
                     if (item == null || string.IsNullOrEmpty(item.ItemId) || board.Get(item.ItemId) != null)
                         continue;
-                    if (!item.BoardDecorationOnly && t.Clues != null && !t.Clues.Exists(item.ItemId))
+                    bool isMainCaseNameOnly = CaseBoardState.TryGetMainCaseClueName(item.ItemId, out _);
+                    if (!item.BoardDecorationOnly && !isMainCaseNameOnly && t.Clues != null && !t.Clues.Exists(item.ItemId))
                     {
                         Log(logger, "SAVE_UNKNOWN_CLUE_ID", "사건보드 항목의 자료가 없어 건너뜁니다.", contractId: dto.ContractId, clueId: item.ItemId);
                         continue;
