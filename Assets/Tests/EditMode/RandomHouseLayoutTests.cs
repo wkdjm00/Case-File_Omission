@@ -18,7 +18,7 @@ namespace CaseFileOmission.Tests
                 var layout = RandomHouseLayout.Generate(seed);
                 var issues = RandomHouseLayout.Validate(layout);
                 Assert.IsEmpty(issues, $"시드 {seed}:\n" + string.Join("\n", issues));
-                Assert.AreEqual(HouseLayoutFactory.Connections.Length, layout.Passages.Count, $"시드 {seed}: 연결마다 통로 하나");
+                Assert.AreEqual(6, layout.Passages.Count, $"시드 {seed}: 현관 홀 없이 연결마다 통로 하나");
             }
         }
 
@@ -34,33 +34,32 @@ namespace CaseFileOmission.Tests
                 {
                     var expected = authored.Rooms.Single(r => r.RoomId == id);
                     var actual = layout.Rooms.Single(r => r.RoomId == id);
-                    if (id == HouseLayoutFactory.CorridorStairs)
-                    {
-                        Assert.AreEqual(6.3f, actual.Width, 0.001f, $"시드 {seed}: 복도 홀 너비");
-                        Assert.AreEqual(6.3f, actual.Depth, 0.001f, $"시드 {seed}: 복도 홀 깊이");
-                    }
-                    else
-                    {
-                        Assert.AreEqual(expected.Width, actual.Width, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
-                        Assert.AreEqual(expected.Depth, actual.Depth, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
-                    }
+                    Assert.AreEqual(expected.Width, actual.Width, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
+                    Assert.AreEqual(expected.Depth, actual.Depth, 0.001f, $"시드 {seed}, {id}: 프리팹 방향을 바꾸지 않아야 함");
                 }
             }
         }
 
         [Test]
-        public void AuthoredRooms_UseFullFurnitureDimensions_AndRandomGridAdaptsToLargestRoom()
+        public void AuthoredRooms_MatchPrefabFloorDimensions_AndRandomGridAdaptsToLargestSpace()
         {
             var authored = TempLayoutV1.CreateV1();
-            Assert.AreEqual(12.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.EntranceHall).Width, 0.001f);
-            Assert.AreEqual(11.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
-            Assert.AreEqual(11.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Width, 0.001f);
-            Assert.AreEqual(7.6f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Width, 0.001f);
-            Assert.AreEqual(6.6f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Depth, 0.001f);
-            Assert.AreEqual(9f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Width, 0.001f);
-            Assert.AreEqual(8.8f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Depth, 0.001f);
-            Assert.AreEqual(11f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Width, 0.001f);
-            Assert.AreEqual(9.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Depth, 0.001f);
+            Assert.AreEqual(5.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Width, 0.001f);
+            Assert.AreEqual(4.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Reception).Depth, 0.001f);
+            Assert.AreEqual(5.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Width, 0.001f);
+            Assert.AreEqual(4.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Dining).Depth, 0.001f);
+            Assert.AreEqual(4.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Width, 0.001f);
+            Assert.AreEqual(4.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Kitchen).Depth, 0.001f);
+            Assert.AreEqual(3.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Width, 0.001f);
+            Assert.AreEqual(3.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.PantryUtility).Depth, 0.001f);
+            Assert.AreEqual(4.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Bedroom).Width, 0.001f);
+            Assert.AreEqual(4.25f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Bedroom).Depth, 0.001f);
+            Assert.AreEqual(4.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Width, 0.001f);
+            Assert.AreEqual(4.75f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.Study).Depth, 0.001f);
+            Assert.AreEqual(4.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.CorridorStairs).Width, 0.001f);
+            Assert.AreEqual(4.5f, authored.Rooms.Single(r => r.RoomId == HouseLayoutFactory.CorridorStairs).Depth, 0.001f);
+            Assert.IsFalse(HouseLayoutFactory.AllRoomIds.Contains(HouseLayoutFactory.EntranceHall));
+
             float largest = authored.Rooms.Max(r => Math.Max(r.Width, r.Depth));
             Assert.AreEqual(largest + RandomHouseLayout.PassageWidth + TempLayoutV1.WallThickness,
                 RandomHouseLayout.CellSize, 0.001f);
