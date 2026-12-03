@@ -37,6 +37,21 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void PinTilts_AreRandomizedWithinTwentyDegrees_AndReproducible()
+        {
+            var first = NewBoard("a", "b", "c", "d", "e");
+            var second = NewBoard("a", "b", "c", "d", "e");
+
+            foreach (var item in first.Items.Where(i => !i.BoardDecorationOnly))
+            {
+                Assert.That(item.PinTiltX, Is.InRange(-20f, 20f));
+                Assert.That(item.PinTiltY, Is.InRange(-20f, 20f));
+                Assert.AreEqual(item.PinTiltX, second.Get(item.ItemId).PinTiltX, 1e-6f);
+                Assert.AreEqual(item.PinTiltY, second.Get(item.ItemId).PinTiltY, 1e-6f);
+            }
+        }
+
+        [Test]
         public void InitialLayout_IsReproducibleFromSeed_AndReentryKeepsPositions()
         {
             var first = NewBoard("a", "b", "c", "d");
