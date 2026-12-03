@@ -43,6 +43,7 @@ namespace CaseFileOmission.Playtest.Editor
         }
 
         public const string ScenePath = "Assets/01_Scenes/P0_Playtest.unity";
+        public const string ReleaseScenePath = "Assets/01_Scenes/Game_Main.unity";
 
         private const string Pieces = "Assets/00_Art/00_Prefabs/Game_Piece/";
         private const string Common = "Assets/00_Art/09_export/Prefabs/MapDesigne/공용/";
@@ -56,9 +57,18 @@ namespace CaseFileOmission.Playtest.Editor
             BuildAndSave();
         }
 
-        /// <summary>additive면 지금 열린 씬을 건드리지 않고 새 씬을 옆에 만들어 저장한 뒤 닫는다.</summary>
-        public static void BuildAndSave(bool additive = false)
+        [MenuItem("Case File/정식 빌드 씬 만들기")]
+        public static void BuildReleaseScene()
         {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            BuildAndSave(false, ReleaseScenePath);
+        }
+
+        /// <summary>additive면 지금 열린 씬을 건드리지 않고 새 씬을 옆에 만들어 저장한 뒤 닫는다.</summary>
+        public static void BuildAndSave(bool additive = false, string outputPath = null)
+        {
+            outputPath = string.IsNullOrEmpty(outputPath) ? ScenePath : outputPath;
+            bool isReleaseScene = outputPath == ReleaseScenePath;
             EnsureMainMenuFoldingBoardPrefab();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, additive ? NewSceneMode.Additive : NewSceneMode.Single);
 
@@ -71,7 +81,7 @@ namespace CaseFileOmission.Playtest.Editor
             var light = scene.GetRootGameObjects().Select(g => g.GetComponent<Light>()).FirstOrDefault(l => l != null);
             if (light != null) light.intensity = 1.1f;
 
-            var root = new GameObject("P0_Playtest");
+            var root = new GameObject(isReleaseScene ? "Game_Main" : "P0_Playtest");
             SceneManager.MoveGameObjectToScene(root, scene);
             var game = root.AddComponent<PlaytestGame>();
             game.MainCamera = camera;
@@ -115,10 +125,12 @@ namespace CaseFileOmission.Playtest.Editor
 
             game.Desk = desk;
 
-            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorSceneManager.SaveScene(scene, outputPath);
             AddToBuildSettings();
             if (additive) EditorSceneManager.CloseScene(scene, true);
-            Debug.Log($"[P0] 테스트 씬을 만들었습니다: {ScenePath}");
+            Debug.Log(isReleaseScene
+                ? $"[정식 빌드] 게임 씬을 만들었습니다: {outputPath}"
+                : $"[P0] 테스트 씬을 만들었습니다: {outputPath}");
         }
 
         [MenuItem("Case File/메인화면 접이식 게임보드 교체")]
@@ -617,10 +629,13 @@ namespace CaseFileOmission.Playtest.Editor
 
         private static void AddToBuildSettings()
         {
-            var scenes = EditorBuildSettings.scenes.ToList();
-            if (scenes.Any(s => s.path == ScenePath)) return;
-            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
-            EditorBuildSettings.scenes = scenes.ToArray();
+            // 빌드 시작 씬은 정식 Game_Main 하나만 활성화한다.
+            // P0_Playtest는 프로젝트 안에 남기되 빌드 목록에서는 비활성화해 테스트 씬으로 분리한다.
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene(ReleaseScenePath, true),
+                new EditorBuildSettingsScene(ScenePath, false)
+            };
         }
     }
 }
