@@ -1796,6 +1796,13 @@ namespace CaseFileOmission.Playtest
             bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
             SetMouseLook(mouseLook);
 
+            // 사건보드에서는 카드가 아닌 3D 압정과 붉은 실을 직접 클릭해 조작한다.
+            // 보고서 탭·모달이 열려 있으면 그 UI 입력을 우선한다.
+            bool boardPointerBlocked = _phone.InCall || _cameraMoving || _unfoldTransition
+                || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen;
+            if (_caseBoard != null && _caseBoard.IsOpen && !boardPointerBlocked)
+                _caseBoard.HandlePointerInput();
+
             if (Current == View.Board)
             {
                 UpdateFieldMarks(blocked);
