@@ -125,7 +125,11 @@ namespace CaseFileOmission.Playtest
             }
 
             // 우선 사용자가 배치한 종이 기준 Plane을 찾는다. 못 찾으면 타자기 모델에서 기본 크기·위치를 계산한다.
+            var sceneTransforms = UnityEngine.Object.FindObjectsOfType<Transform>(true)
+                .Where(t => t != null && t.gameObject.scene == root.gameObject.scene);
             return root.GetComponentsInChildren<Transform>(true)
+                .Concat(sceneTransforms)
+                .Distinct()
                 .Where(t => t != root
                     && t != typewriter
                     && NearTypewriter(t)
