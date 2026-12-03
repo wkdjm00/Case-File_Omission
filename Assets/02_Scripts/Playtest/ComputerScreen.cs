@@ -515,16 +515,22 @@ namespace CaseFileOmission.Playtest
                 string orgCondition = conditionContract.OrgCondition != null && conditionContract.OrgCondition.HasCondition
                     ? PlaytestTexts.Condition(S, conditionContract.OrgCondition)
                     : "별도 조직 추가 조건 없음";
+                string conditionRoomId = S.Campaign.SceneRoomId;
+                if (S.PendingOffer != null
+                    && S.PendingOffer.Contract != null
+                    && S.PendingOffer.Contract.ContractId == conditionContract.ContractId
+                    && S.PendingOffer.Timeline != null)
+                    conditionRoomId = S.PendingOffer.Timeline.SceneRoomId;
 
                 org.Docs.Add(new Doc
                 {
                     Id = "CONDITION-" + conditionContract.ContractId,
                     Title = "조직 전달 — 의뢰 조건",
-                    Body = "[의뢰 내용]\n" +
-                           $"사건 유형: {PlaytestTexts.Crime(conditionContract.PoliceCrimeType)}\n" +
-                           $"사건 장소: 주택 — {PlaytestTexts.Room(S.Campaign.SceneRoomId)}\n" +
-                           "의뢰 내용: 사건의 정황을 조사하고 관련 자료를 확인한다.\n\n" +
-                           "[조직 추가 조건]\n" + orgCondition
+                    Body = "[의뢰 내용]\\n" +
+                           $"사건 유형: {PlaytestTexts.Crime(conditionContract.PoliceCrimeType)}\\n" +
+                           $"사건 장소: 주택 — {PlaytestTexts.Room(conditionRoomId)}\\n" +
+                           "의뢰 내용: 사건의 정황을 조사하고 관련 자료를 확인한다.\\n\\n" +
+                           "[조직 추가 조건]\\n" + orgCondition
                 });
             }
 
