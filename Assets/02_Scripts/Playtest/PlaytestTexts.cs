@@ -99,6 +99,12 @@ namespace CaseFileOmission.Playtest
         private static string TargetName(GameSession s, string id)
         {
             if (s.Npcs.Exists(id)) return TempName(s, id);
+
+            // 수락 전 제안에 포함된 조직 조건의 대상 NPC도 이전 의뢰의 NPC 목록 대신 제안 데이터에서 찾는다.
+            var pendingNpcs = s.PendingOffer?.Npcs;
+            if (pendingNpcs != null && pendingNpcs.Exists(id))
+                return pendingNpcs.Get(id).DisplayName;
+
             var m = FindMaterial(s, id) ?? s.PendingOffer?.GetMaterial(id);
             if (m == null) return "지정 물품";
             string where = m.RoomId == null ? "" : $" — {Room(m.RoomId)}{(m.ObjectId != null ? " " + CaseCatalog.ObjectName(m.ObjectId) : "")}";
