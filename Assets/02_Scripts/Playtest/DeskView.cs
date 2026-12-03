@@ -1146,7 +1146,7 @@ namespace CaseFileOmission.Playtest
             if (up.sqrMagnitude < 0.001f) return false;
             if (Vector3.Dot(up, Vector3.up) < 0f) up = -up;
 
-            right = Vector3.Cross(up, normal).normalized;
+            right = Vector3.Cross(normal, up).normalized;
             if (right.sqrMagnitude < 0.5f) return false;
 
             float halfWidth = Mathf.Abs(Vector3.Dot(axisX, right)) * halfLengths[0]
@@ -1219,7 +1219,7 @@ namespace CaseFileOmission.Playtest
             if (Vector3.Dot(up, Vector3.up) < 0f && Mathf.Abs(Vector3.Dot(normal, Vector3.up)) < 0.95f)
                 up = -up;
 
-            right = Vector3.Cross(up, normal).normalized;
+            right = Vector3.Cross(normal, up).normalized;
             if (right.sqrMagnitude < 0.5f) right = CaseBoard.right.normalized;
 
             float widthExtent = ProjectedBoundsHalfExtent(bounds, right) * 2f;
