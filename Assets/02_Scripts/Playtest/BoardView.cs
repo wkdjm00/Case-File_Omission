@@ -861,14 +861,6 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private bool IsObservable(GameSession s, string room, Vector3 target, Dictionary<string, List<string>> byRoom)
-        {
-            string here = s.PlayerRoom;
-            if (here == null || room != here) return false;
-            var me = _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform.position : SlotPosition(here, byRoom[here].IndexOf(s.PlayerId), s.PlayerId);
-            return (me - target).sqrMagnitude <= ObservationRange * ObservationRange;
-        }
-
         // ───────────────────────── 자유 이동·상호작용(탐사 조작) ─────────────────────────
 
         public Transform PlayerPiece(GameSession s) => s != null && _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform : null;
@@ -1611,7 +1603,7 @@ namespace CaseFileOmission.Playtest
             return keys;
         }
 
-        /// <summary>08 관찰 범위: 플레이어와 같은 방, 8 m 안의 인물만 보인다. 플레이어 자신은 항상 보인다.</summary>
+        /// <summary>상호작용 범위와 별개로 인물 말은 사건보드 전체에 표시한다.</summary>
         public const float ObservationRange = 8f;
 
         /// <summary>
