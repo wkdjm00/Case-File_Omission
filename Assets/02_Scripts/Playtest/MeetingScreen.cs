@@ -53,6 +53,50 @@ namespace CaseFileOmission.Playtest
                 _tableCards.Add((play.MaterialId, false));
         }
 
+        /// <summary>자동 회의에서 선택할 손패를 실제 카드 UI에 차례로 표시하기 위한 목록이다.</summary>
+        public List<string> GetAutomatedHandPreviewIds()
+        {
+            if (S?.CurrentContract == null) return new List<string>();
+            var held = S.Clues.GetHeldByPlayerClueIds(S.CurrentContract.ContractId);
+            int required = Mathf.Min(CardPresentationLimits.PlayerNormalTurnLimit, held.Count);
+            string preferredTarget = S.CurrentContract.OrgCondition.Type == CaseFileOmission.Contracts.OrganizationConditionType.DesignateOfficialCulprit
+                ? S.CurrentContract.OrgCondition.TargetId
+                : S.CurrentContract.Truth.PerpetratorId;
+            return held.OrderByDescending(id =>
+                {
+                    if (string.IsNullOrEmpty(preferredTarget)) return 0;
+                    var material = S.Materials.FirstOrDefault(m => m.MaterialId == id);
+                    return material != null && (material.SubjectNpcId == preferredTarget
+                        || (material.IdentifiesPerpetrator && preferredTarget == S.CurrentContract.Truth.PerpetratorId)) ? 1 : 0;
+                })
+                .ThenBy(id => id, StringComparer.Ordinal)
+                .Take(required)
+                .ToList();
+        }
+
+        /// <summary>회의 준비 화면에서 손패 선택 표시를 한 장씩 갱신한다. 최종 확정은 StartAutomatedMeeting이 한다.</summary>
+        public void PreviewAutomatedHandCard(string clueId)
+        {
+            if (S?.CurrentContract == null || S.State.CurrentPhase != GamePhase.Investigation
+                || !S.State.IsTimeBlockEnded || string.IsNullOrEmpty(clueId))
+                return;
+            if (!S.Clues.GetHeldByPlayerClueIds(S.CurrentContract.ContractId).Contains(clueId))
+                return;
+            if (_chosen.Add(clueId))
+                Rebuild();
+        }
+
+        /// <summary>자동 카드 제시로 열린 실제 의문 대화창을 표시한다.</summary>
+        public bool ShowQuestionForAutomatedAction(CardQuestion question)
+        {
+            if (question == null || S?.State.CurrentPhase != GamePhase.Meeting)
+                return false;
+            _g.ShowDialogue(
+                new List<(string, string)> { (QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)) },
+                QuestionChoices(question));
+            return true;
+        }
+
         /// <summary>자동 플레이 전용: 회의 준비 화면에서 멈추지 않고 기존 규칙에 맞춰 보유 자료 중 앞에서부터 손패 한도를 선택한다.</summary>
         public bool StartAutomatedMeeting(out int selectedCount, out int availableCount, out string failureReason)
         {
