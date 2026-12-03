@@ -629,8 +629,9 @@ namespace CaseFileOmission.Playtest
             _scroll.verticalNormalizedPosition = 1f;
 
             var paperText = Ui.Label(content, "", 30, new Color(0.045f, 0.025f, 0.012f, 1f), TextAnchor.UpperLeft);
-            // TMP 글씨의 바깥 여백을 0으로 두어 첫 글자 원점을 종이 시작점과 맞춘다.
+            // TMP 글씨의 바깥 여백을 0으로 둔 뒤, 본문만 글자 한 글자 높이(30px)만큼 위로 올린다.
             Ui.Stretch(paperText.rectTransform, 0f, 0f, 0f, 0f);
+            paperText.rectTransform.anchoredPosition = new Vector2(0f, 30f);
             paperText.richText = false;
             paperText.color = new Color(0.045f, 0.025f, 0.012f, 1f);
             paperText.enableAutoSizing = false;
