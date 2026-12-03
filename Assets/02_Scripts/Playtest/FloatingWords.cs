@@ -322,6 +322,26 @@ namespace CaseFileOmission.Playtest
                 Mathf.Clamp(areaRect.center.y, minY, maxY));
         }
 
+        // 최초 생성 위치를 검사할 때만 사용한다. 매 프레임 단어끼리 충돌 계산은 하지 않는다.
+        private bool CanOccupy(
+            Vector2 position,
+            Vector2 size,
+            Rect areaRect,
+            bool hasPaperBounds,
+            Rect paperBounds)
+        {
+            float halfWidth = size.x * 0.5f;
+            float halfHeight = size.y * 0.5f;
+
+            if (position.x - halfWidth < areaRect.xMin + ScreenPadding
+                || position.x + halfWidth > areaRect.xMax - ScreenPadding
+                || position.y - halfHeight < areaRect.yMin + ScreenPadding
+                || position.y + halfHeight > areaRect.yMax - ScreenPadding)
+                return false;
+
+            return !hasPaperBounds || !OverlapsPaper(position, size, paperBounds, PaperPadding);
+        }
+
         private bool OverlapsOtherWords(Vector2 position, Vector2 size, Word ignore)
         {
             foreach (var other in _words)
