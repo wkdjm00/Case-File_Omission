@@ -1581,7 +1581,7 @@ namespace CaseFileOmission.Playtest
                     return;
                 }
 
-                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving)
+                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving && !_unfoldTransition)
                 {
                     if (_report != null && _report.IsBoardTabOpen)
                     {
