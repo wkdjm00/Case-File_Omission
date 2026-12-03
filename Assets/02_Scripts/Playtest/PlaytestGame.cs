@@ -2872,9 +2872,7 @@ namespace CaseFileOmission.Playtest
         private float _camPitch = 25f;
         private const float CamPitchMin = 18f, CamPitchMax = 32f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
-        private const float PlayerRadius = Rooms.TempLayoutV1.PlayerCollisionRadius;
-        private const float PlayerCapsuleHeight = Rooms.TempLayoutV1.PlayerCollisionHeight;
-        private const float PlayerCapsuleCenter = PlayerCapsuleHeight * 0.5f;
+        private bool _missingPlayerBoxColliderWarningLogged;
 
         /// <summary>
         /// WASD 이동(사용자 지정): 카메라가 보는 방향 기준으로 걷고, 걷는 방향을 바라본다. 벽·계단은 막는다(인물 말은 통과).
@@ -2897,53 +2895,26 @@ namespace CaseFileOmission.Playtest
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
 
-            // 이동 공간은 플레이어 크기(임시 캡슐 치수)로 검사한다.
-            // 실제 충돌체는 프리팹에 이미 있는 Collider만 사용하며, 새 Collider를 추가하지 않는다.
-            var moveCollider = me.GetComponent<Collider>() ?? me.GetComponentInChildren<Collider>(true);
-            var stuckIn = Blockers(from);
-
-            bool Blocked(Vector3 candidate)
+            // Player.prefab에 이미 들어 있는 BoxCollider만 사용한다.
+            // BoxCollider의 size/center/isTrigger 등 설정값은 읽기만 하고 수정하지 않는다.
+            // 해당 콜라이더가 없거나 비활성화되어 있으면 대체 충돌체를 만들지 않고 이동을 중단한다.
+            var moveCollider = me.GetComponent<BoxCollider>()
+                ?? me.GetComponentInChildren<BoxCollider>(true);
+            if (moveCollider == null || !moveCollider.enabled || !moveCollider.gameObject.activeInHierarchy)
             {
-                foreach (var obstacle in Blockers(candidate))
+                if (!_missingPlayerBoxColliderWarningLogged)
                 {
-                    // 시작 위치에 겹치지 않던 장애물에는 새로 진입할 수 없다.
-                    if (!stuckIn.Contains(obstacle)) return true;
-
-                    // 시작부터 가구와 겹쳤다면, 겹침 깊이가 줄어드는 방향으로 빠져나오는 것만 허용한다.
-                    if (moveCollider != null && moveCollider.enabled)
-                    {
-                        Vector3 candidateColliderPosition = moveCollider.transform.position + (candidate - from);
-                        if (Physics.ComputePenetration(
-                            moveCollider, candidateColliderPosition, moveCollider.transform.rotation,
-                            obstacle, obstacle.transform.position, obstacle.transform.rotation,
-                            out _, out float candidateDepth))
-                        {
-                            if (!Physics.ComputePenetration(
-                                moveCollider, moveCollider.transform.position, moveCollider.transform.rotation,
-                                obstacle, obstacle.transform.position, obstacle.transform.rotation,
-                                out _, out float currentDepth))
-                                return true;
-                            if (candidateDepth >= currentDepth - 0.0005f) return true;
-                        }
-                        else
-                        {
-                            return true;
-                        }
-                    }
-                    else
-                    {
-                        return true;
-                    }
+                    Debug.LogError("[Movement] Player.prefab의 활성 BoxCollider를 찾지 못해 이동을 중단했습니다.", this);
+                    _missingPlayerBoxColliderWarningLogged = true;
                 }
-
-                // 생성 벽은 Collider를 추가하지 않았으므로 렌더러 경계로만 검사한다.
-                float currentWallDepth = Board.GeneratedWallPenetrationDepth(from, PlayerRadius, PlayerCapsuleHeight);
-                float candidateWallDepth = Board.GeneratedWallPenetrationDepth(candidate, PlayerRadius, PlayerCapsuleHeight);
-                if (candidateWallDepth > 0.0001f && candidateWallDepth >= currentWallDepth - 0.0005f)
-                    return true;
-
-                return false;
+                return;
             }
+            _missingPlayerBoxColliderWarningLogged = false;
+
+            // 기존 BoxCollider의 실제 크기·중심·방향으로 가구와 벽을 판정한다.
+            // 벽은 Collider가 아닌 기존 Renderer.bounds 검사로 유지한다.
+            bool Blocked(Vector3 candidate) =>
+                Board == null || Board.IsPositionBlockedByHouse(moveCollider, from, candidate);
 
             if (Blocked(to))
             {
@@ -2968,31 +2939,6 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             AfterStateChange();
-        }
-
-        /// <summary>플레이어 캡슐 크기로 현재 집 안의 가구·구조 충돌체를 찾는다. 바닥·인물 말·책상 오브젝트는 제외한다.</summary>
-        private List<Collider> Blockers(Vector3 p)
-        {
-            var list = new List<Collider>();
-            float segmentHalf = Mathf.Max(0f, PlayerCapsuleHeight * 0.5f - PlayerRadius);
-            Vector3 center = p + Vector3.up * PlayerCapsuleCenter;
-            Vector3 bottom = center - Vector3.up * segmentHalf;
-            Vector3 top = center + Vector3.up * segmentHalf;
-
-            foreach (var collider in Physics.OverlapCapsule(
-                bottom, top, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
-            {
-                if (collider == null || Board == null || !Board.IsHouseCollision(collider))
-                    continue;
-                if (collider.GetComponent<RoomFloorMarker>() != null
-                    || collider.GetComponentInParent<PieceView>() != null
-                    || collider.GetComponentInParent<DeskObjectMarker>() != null)
-                    continue;
-
-                list.Add(collider);
-            }
-
-            return list;
         }
 
         /// <summary>카메라 자세: 캐릭터 머리 쪽을 중심으로 yaw·pitch 궤도, 휠로 정한 거리.</summary>
