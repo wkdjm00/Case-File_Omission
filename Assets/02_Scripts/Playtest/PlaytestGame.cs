@@ -2792,12 +2792,6 @@ namespace CaseFileOmission.Playtest
             titleGroup.alpha = 1f;
 
             // 검은 화면 자막은 Ui.Label에서 지정한 순백색을 타자기 효과가 덮어쓰지 않는다.
-            var typewriter = title.gameObject.AddComponent<TypewriterText>();
-            typewriter.Target = title;
-            typewriter.PreserveTargetColor = true;
-            typewriter.FullText = text;
-            typewriter.StartLength = 0;
-
             yield return null;
             if (fadeIn > 0f)
             {
@@ -2809,15 +2803,65 @@ namespace CaseFileOmission.Playtest
                 group.alpha = 1f;
             }
 
-            float typingDeadline = Time.realtimeSinceStartup + 75f;
-            while (typewriter != null && typewriter.IsTyping
-                && Time.realtimeSinceStartup < typingDeadline)
-                yield return null;
-            yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
-
             if (revealBackgroundAfterText)
             {
-                // 먼저 글자만 사라진다. 이 구간에는 배경을 완전한 검정으로 유지한다.
+                // 도입 회고문은 빈 줄(
+
+)마다 한 단락씩 출력한다.
+                // 한 단락이 끝나면 잠깐 읽을 시간을 주고, 이전 문장을 지운 다음 다음 단락을 타자기로 쓴다.
+                string[] paragraphs = text
+                    .Replace("\r\n", "\n")
+                    .Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(part => part.Trim())
+                    .Where(part => !string.IsNullOrEmpty(part))
+                    .ToArray();
+
+                TypewriterText typewriter = null;
+                float typingDeadline = Time.realtimeSinceStartup + 120f;
+                for (int i = 0; i < paragraphs.Length; i++)
+                {
+                    if (typewriter != null)
+                    {
+                        Destroy(typewriter);
+                        yield return null;
+                    }
+
+                    title.text = paragraphs[i];
+                    title.maxVisibleCharacters = 0;
+                    titleGroup.alpha = 1f;
+
+                    typewriter = title.gameObject.AddComponent<TypewriterText>();
+                    typewriter.Target = title;
+                    typewriter.PreserveTargetColor = true;
+                    typewriter.FullText = paragraphs[i];
+                    typewriter.StartLength = 0;
+
+                    // 새 TypewriterText의 Start가 실행된 뒤, 실제 타자 출력이 끝날 때까지 기다린다.
+                    yield return null;
+                    while (typewriter != null && typewriter.IsTyping
+                        && Time.realtimeSinceStartup < typingDeadline)
+                        yield return null;
+
+                    // 짧은 문장은 짧게, 긴 문장은 조금 더 오래 보여 준다.
+                    float paragraphHold = Mathf.Clamp(paragraphs[i].Length * 0.04f, 0.8f, 2.0f);
+                    yield return new WaitForSecondsRealtime(paragraphHold);
+
+                    if (i < paragraphs.Length - 1)
+                    {
+                        const float clearDuration = 0.28f;
+                        for (float elapsed = 0f; elapsed < clearDuration; elapsed += Time.unscaledDeltaTime)
+                        {
+                            titleGroup.alpha = 1f - Mathf.SmoothStep(0f, 1f, elapsed / clearDuration);
+                            yield return null;
+                        }
+                        titleGroup.alpha = 0f;
+                    }
+                }
+
+                // 마지막 단락도 완전히 읽을 수 있도록 기존 도입부 유지 시간을 추가한다.
+                yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
+
+                // 마지막 글자도 사라진 뒤 검은 덮개만 서서히 투명해져 사무실을 드러낸다.
                 const float textFadeDuration = 0.75f;
                 for (float elapsed = 0f; elapsed < textFadeDuration; elapsed += Time.unscaledDeltaTime)
                 {
@@ -2826,7 +2870,6 @@ namespace CaseFileOmission.Playtest
                 }
                 titleGroup.alpha = 0f;
 
-                // 글자가 완전히 사라진 뒤 검은 덮개만 서서히 투명해져 사무실을 드러낸다.
                 if (fadeOut > 0f)
                 {
                     for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
@@ -2837,14 +2880,31 @@ namespace CaseFileOmission.Playtest
                 }
                 group.alpha = 0f;
             }
-            else if (fadeOut > 0f)
+            else
             {
-                for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
-                {
-                    group.alpha = 1f - Mathf.SmoothStep(0f, 1f, elapsed / fadeOut);
+                // 엔딩 검정 화면 등 짧은 문구는 기존처럼 한 번에 타자 출력한다.
+                var typewriter = title.gameObject.AddComponent<TypewriterText>();
+                typewriter.Target = title;
+                typewriter.PreserveTargetColor = true;
+                typewriter.FullText = text;
+                typewriter.StartLength = 0;
+
+                yield return null;
+                float typingDeadline = Time.realtimeSinceStartup + 75f;
+                while (typewriter != null && typewriter.IsTyping
+                    && Time.realtimeSinceStartup < typingDeadline)
                     yield return null;
+                yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
+
+                if (fadeOut > 0f)
+                {
+                    for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
+                    {
+                        group.alpha = 1f - Mathf.SmoothStep(0f, 1f, elapsed / fadeOut);
+                        yield return null;
+                    }
+                    group.alpha = 0f;
                 }
-                group.alpha = 0f;
             }
 
             if (!keepOnScreen)
