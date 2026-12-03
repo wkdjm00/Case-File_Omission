@@ -1,11 +1,14 @@
+using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// 설정 창: 보고서 작성 화면과 같은 서류 커버·작성 종이·잉크 색을 사용한다.
-    /// 볼륨 값은 PlayerPrefs에 저장한다. 배경음·효과음 값은 해당 오디오 재생 코드가 연결되면 사용한다.
+    /// 설정 창: 전체 볼륨과 변경 가능한 게임 조작 키를 관리한다.
+    /// 키 변경값은 PlayerPrefs에 저장되어 다음 실행에도 유지된다.
     /// </summary>
     public sealed class SettingsScreen
     {
@@ -16,6 +19,11 @@ namespace CaseFileOmission.Playtest
         private readonly FieldArt _art;
         private static readonly Color Accent = new Color(0.55f, 0.12f, 0.08f, 1f);
         private const float MockW = 1376f, MockH = 768f;
+
+        private readonly Dictionary<GameKeyAction, TMP_Text> _keyLabels =
+            new Dictionary<GameKeyAction, TMP_Text>();
+        private GameKeyAction? _waitingForKey;
+        private TMP_Text _captureHint;
 
         public SettingsScreen(FieldArt art) => _art = art;
 
@@ -29,6 +37,9 @@ namespace CaseFileOmission.Playtest
 
         public void Open(RectTransform layer)
         {
+            _waitingForKey = null;
+            _captureHint = null;
+            _keyLabels.Clear();
             Ui.Clear(layer);
             var dim = Ui.Stretch(Ui.Panel(layer, "SettingsDim", new Color(0, 0, 0, 0.68f)));
 
@@ -71,43 +82,108 @@ namespace CaseFileOmission.Playtest
             var keyRule = Ui.Panel(keyPaper, "TitleRule", ReportScreen.Ink);
             Ui.Anchor(keyRule, 0.28f, 0.845f, 0.72f, 0.85f);
 
+            _captureHint = Ui.Label(keyPaper, "오른쪽 키를 누르고 새 키를 입력하세요. Esc는 취소.", 14,
+                ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            Ui.Anchor(_captureHint.rectTransform, 0.04f, 0.775f, 0.96f, 0.825f);
+
             var keyContent = Ui.Scroll(
-                Ui.Anchor(Ui.Rect(keyPaper, "KeyContent"), 0.08f, 0.10f, 0.92f, 0.82f),
+                Ui.Anchor(Ui.Rect(keyPaper, "KeyContent"), 0.08f, 0.09f, 0.92f, 0.76f),
                 new Color(0, 0, 0, 0));
             var keyLayout = keyContent.GetComponent<VerticalLayoutGroup>();
-            keyLayout.spacing = 7;
-            keyLayout.padding = new RectOffset(8, 8, 4, 4);
+            keyLayout.spacing = 6;
+            keyLayout.padding = new RectOffset(7, 7, 4, 4);
 
-            KeyGroup(keyContent, "타이틀", new[]
+            KeyBindingGroup(keyContent, "타이틀", new[]
             {
-                ("W / S · ↑ / ↓", "메뉴 고르기"),
-                ("Enter · Space · 클릭", "고른 메뉴 실행")
+                ("메뉴 위", GameKeyAction.MenuUp),
+                ("메뉴 아래", GameKeyAction.MenuDown),
+                ("메뉴 확인", GameKeyAction.MenuConfirm)
             });
-            KeyGroup(keyContent, "사무실 책상", new[]
+            KeyBindingGroup(keyContent, "현장 이동", new[]
             {
-                ("마우스 클릭", "전화기·컴퓨터·보고서·사건보드·타자기 열기"),
-                ("게임보드 클릭", "사건 현장으로 이동"),
-                ("Esc", "타이틀로")
+                ("앞으로", GameKeyAction.MoveForward),
+                ("뒤로", GameKeyAction.MoveBackward),
+                ("왼쪽", GameKeyAction.MoveLeft),
+                ("오른쪽", GameKeyAction.MoveRight)
             });
-            KeyGroup(keyContent, "사건 현장", new[]
+            KeyBindingGroup(keyContent, "현장 행동", new[]
             {
-                ("W A S D", "이동"),
-                ("마우스", "시점 돌리기"),
-                ("Alt (누르는 동안)", "커서 보이기 — 화면 버튼 누르기"),
-                ("마우스 휠", "카메라 거리"),
-                ("E", "가까운 인물·물건 조사 / 대화, 대사 넘기기"),
-                ("Tab", "의뢰 보고서 열기"),
-                ("F", "사격 확정"),
-                ("R", "재장전")
+                ("조사·대화·대사 넘기기", GameKeyAction.Interact),
+                ("사격 확정", GameKeyAction.Fire),
+                ("재장전", GameKeyAction.Reload)
             });
-            KeyGroup(keyContent, "공통", new[]
+            KeyBindingGroup(keyContent, "화면·저장", new[]
             {
-                ("F5", "저장(현재 슬롯)"),
-                ("F9", "가장 최근 저장 불러오기")
+                ("의뢰 보고서 열기·닫기", GameKeyAction.ToggleContractReport),
+                ("뒤로·화면 닫기", GameKeyAction.Back),
+                ("저장", GameKeyAction.SaveGame),
+                ("최근 저장 불러오기", GameKeyAction.LoadGame)
             });
 
-            var close = Ui.Button(dim, "닫기", () => { PlayerPrefs.Save(); Ui.Clear(layer); }, true, 42, Accent, 22);
+            var fixedTitle = Ui.Line(keyContent, "마우스: 클릭·시점 회전 / 휠: 카메라 거리 / Alt 누르기: 커서 표시", 14, ReportScreen.InkDim);
+            fixedTitle.enableAutoSizing = true;
+            fixedTitle.fontSizeMax = 14;
+
+            var close = Ui.Button(dim, "닫기", () =>
+            {
+                _waitingForKey = null;
+                PlayerPrefs.Save();
+                Ui.Clear(layer);
+            }, true, 42, Accent, 22);
             Ui.Anchor((RectTransform)close.transform, 0.89f, 0.89f, 0.965f, 0.95f);
+        }
+
+        /// <summary>키 변경 버튼을 누른 뒤 새 키 입력을 기다린다. 입력 대기 중 게임 조작으로 전달하지 않는다.</summary>
+        public bool HandleKeyCapture(Keyboard keyboard)
+        {
+            if (!_waitingForKey.HasValue) return false;
+            if (keyboard == null) return true;
+
+            if (keyboard.escapeKey.wasPressedThisFrame)
+            {
+                var cancelled = _waitingForKey.Value;
+                _waitingForKey = null;
+                RefreshKeyLabel(cancelled);
+                if (_captureHint != null) _captureHint.text = "키 변경을 취소했습니다.";
+                return true;
+            }
+
+            var keys = keyboard.allKeys;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                var control = keys[i];
+                if (!control.wasPressedThisFrame) continue;
+
+                var action = _waitingForKey.Value;
+                if (GameKeyBindings.TrySetKey(action, control.keyCode, out string reason))
+                {
+                    _waitingForKey = null;
+                    RefreshKeyLabel(action);
+                    if (_captureHint != null) _captureHint.text = "키를 변경했습니다.";
+                }
+                else if (_captureHint != null)
+                {
+                    _captureHint.text = reason;
+                }
+                return true;
+            }
+
+            return true;
+        }
+
+        private void BeginKeyCapture(GameKeyAction action)
+        {
+            _waitingForKey = action;
+            if (_keyLabels.TryGetValue(action, out var label) && label != null)
+                label.text = "입력 대기";
+            if (_captureHint != null)
+                _captureHint.text = "새 키를 누르세요. Esc는 취소합니다.";
+        }
+
+        private void RefreshKeyLabel(GameKeyAction action)
+        {
+            if (_keyLabels.TryGetValue(action, out var label) && label != null)
+                label.text = GameKeyBindings.GetDisplayName(action);
         }
 
         private static void Heading(RectTransform parent, string text)
@@ -118,21 +194,27 @@ namespace CaseFileOmission.Playtest
             rule.gameObject.AddComponent<LayoutElement>().preferredHeight = 2;
         }
 
-        private static void KeyGroup(RectTransform parent, string title, (string key, string action)[] rows)
+        private void KeyBindingGroup(RectTransform parent, string title, (string label, GameKeyAction action)[] rows)
         {
-            var heading = Ui.Line(parent, title, 19, ReportScreen.InkRed);
+            var heading = Ui.Line(parent, title, 17, ReportScreen.InkRed);
             heading.fontStyle = TMPro.FontStyles.Bold;
-            foreach (var (key, action) in rows)
+
+            foreach (var (label, action) in rows)
             {
-                var row = Ui.Rect(parent, "Key:" + key);
-                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 38;
-                var k = Ui.Label(row, key, 17, ReportScreen.Ink, TextAnchor.MiddleLeft);
-                Ui.Anchor(k.rectTransform, 0.02f, 0, 0.39f, 1);
-                var a = Ui.Label(row, action, 17, ReportScreen.InkDim, TextAnchor.MiddleLeft);
-                Ui.Anchor(a.rectTransform, 0.41f, 0, 0.99f, 1);
-                a.enableAutoSizing = true;
-                a.fontSizeMin = 12;
-                a.fontSizeMax = 17;
+                var row = Ui.Rect(parent, "Key:" + action);
+                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 37;
+
+                var name = Ui.Label(row, label, 15, ReportScreen.Ink, TextAnchor.MiddleLeft);
+                Ui.Anchor(name.rectTransform, 0.02f, 0.02f, 0.58f, 0.98f);
+                name.enableAutoSizing = true;
+                name.fontSizeMin = 11;
+                name.fontSizeMax = 15;
+
+                var button = Ui.Button(row, GameKeyBindings.GetDisplayName(action),
+                    () => BeginKeyCapture(action), true, 31, Accent, 14);
+                Ui.Anchor((RectTransform)button.transform, 0.62f, 0.08f, 0.98f, 0.92f);
+                var buttonText = button.GetComponentInChildren<TMP_Text>();
+                if (buttonText != null) _keyLabels[action] = buttonText;
             }
         }
 
