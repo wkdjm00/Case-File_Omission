@@ -207,6 +207,10 @@ namespace CaseFileOmission.Playtest
             foreach (var prop in Props)
                 if (prop.RoomId != HouseLayoutFactory.EntranceHall && !HasRoomPrefab(prop.RoomId))
                     PlaceProp(_house, prop);
+
+            // 방 프리팹의 가구·장식·기존 가구 콜라이더가 문 앞을 막지 않도록 실제 입구 폭만큼 비운다.
+            Physics.SyncTransforms();
+            ClearDoorwayObstructions();
             Physics.SyncTransforms();
         }
 
@@ -271,44 +275,32 @@ namespace CaseFileOmission.Playtest
             root.SetParent(parent, false);
             root.position = new Vector3(room.CenterX, 0, room.CenterZ);
 
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floor.name = "Floor";
-            floor.transform.SetParent(root, false);
-            // 바닥 네 변을 벽 두께의 절반만큼 연장한다. 인접한 방 바닥은 벽 중심선에서 만나므로
-            // 문 개구부 아래까지 하나의 연속된 바닥처럼 이어진다.
-            float floorExpand = TempLayoutV1.WallThickness;
-            floor.transform.localScale = new Vector3(room.Width + floorExpand, 0.1f, room.Depth + floorExpand);
-            floor.transform.localPosition = new Vector3(0, -0.05f, 0);
-            // 보드가 코드로 생성한 바닥은 시각용이다. 충돌 판정은 프리팹에 실제로 배치된 콜라이더만 사용한다.
-            Destroy(floor.GetComponent<Collider>());
-            floor.AddComponent<RoomFloorMarker>().RoomId = room.RoomId;
-            var renderer = floor.GetComponent<Renderer>();
-            var color = FloorColor(room.RoomId);
-            renderer.material = MakeMaterial(color);
+            var floorMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floorMarker.name = "FloorMarker";
+            floorMarker.transform.SetParent(root, false);
+            floorMarker.transform.localScale = new Vector3(room.Width + TempLayoutV1.WallThickness, 0.1f, room.Depth + TempLayoutV1.WallThickness);
+            floorMarker.transform.localPosition = new Vector3(0, -0.05f, 0);
+            // 이 표시는 방 ID·클릭 판정용일 뿐이며, 렌더링이나 충돌체를 추가하지 않는다.
+            Destroy(floorMarker.GetComponent<Collider>());
+            floorMarker.AddComponent<RoomFloorMarker>().RoomId = room.RoomId;
+            var markerRenderer = floorMarker.GetComponent<Renderer>();
+            markerRenderer.enabled = false;
+
+            // 방 프리팹에 바닥이 있으면 그 메쉬·재질·UV·크기를 그대로 보여 준다.
             var prefabFloor = PlaceRoomPrefab(root, room);
-            // 복도·계단은 프리팹이 없어 현관 홀 프리팹의 바닥 재질을 같이 쓴다.
-            if (prefabFloor == null && room.RoomId == HouseLayoutFactory.CorridorStairs)
+            Renderer floorRenderer = prefabFloor != null ? prefabFloor.GetComponent<Renderer>() : null;
+            if (floorRenderer == null)
             {
-                var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
-                prefabFloor = hall?.Prefab.transform.Find("Shell/Floor");
+                // 프리팹이 없는 통로 노드에만 임시 단색 바닥을 사용한다.
+                markerRenderer.enabled = true;
+                floorRenderer = markerRenderer;
+                floorRenderer.sharedMaterial = MakeMaterial(FloorColor(room.RoomId));
             }
-            if (prefabFloor != null)
-            {
-                // 프리팹 바닥 재질을 판 바닥(방 전체 크기)에 옮기고, 무늬 크기가 프리팹과 같게 반복 횟수를 늘린다.
-                var src = prefabFloor.GetComponent<Renderer>();
-                var size = MeshSize(prefabFloor);
-                var shell = prefabFloor.parent;
-                var shellScale = shell != null ? shell.lossyScale : Vector3.one;
-                float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
-                float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
-                var mat = new Material(src.sharedMaterial);
-                var tiling = mat.mainTextureScale;
-                mat.mainTextureScale = new Vector2(tiling.x * room.Width / Mathf.Max(0.1f, sourceWidth), tiling.y * room.Depth / Mathf.Max(0.1f, sourceDepth));
-                renderer.material = mat;
-                color = mat.color;
-            }
-            _floors[room.RoomId] = renderer;
-            _floorColors[room.RoomId] = color;
+
+            _floors[room.RoomId] = floorRenderer;
+            _floorColors[room.RoomId] = floorRenderer.sharedMaterial != null
+                ? floorRenderer.sharedMaterial.color
+                : FloorColor(room.RoomId);
 
             // 조사 지점: 방 안 상호작용 기준점(고정 ID). 외형을 바꿔도 이 지점과 ID는 유지한다.
             var point = new GameObject("INTERACT_" + room.RoomId).transform;
@@ -357,8 +349,16 @@ namespace CaseFileOmission.Playtest
             if (shell != null)
                 foreach (Transform t in shell)
                 {
-                    if (t.name == "Floor") floor = t;
-                    t.gameObject.SetActive(false);
+                    if (t.name == "Floor")
+                    {
+                        floor = t;
+                        t.gameObject.SetActive(true);
+                    }
+                    else
+                    {
+                        // 게임보드에서는 프리팹의 바닥 그대로 보이고, 벽은 개구부가 반영된 보드 벽이 맡는다.
+                        t.gameObject.SetActive(false);
+                    }
                 }
             // 원본 구조 충돌체는 끄고 가구 Col_* 충돌체는 유지한다.
             // 벽 충돌은 아래 BuildWalls에서 개구부를 반영해 생성한 벽 세그먼트가 담당한다.
@@ -384,6 +384,126 @@ namespace CaseFileOmission.Playtest
                     || name == "Ceiling"
                     || name.StartsWith("Wall_", StringComparison.Ordinal);
                 if (structural) collider.enabled = false;
+            }
+        }
+
+        /// <summary>
+        /// 방 프리팹의 문 앞을 플레이어 말 너비만큼 비운다.
+        /// 시각 오브젝트와 기존 Col_* 가구 충돌체를 함께 제거해 보이는 것/막히는 판정이 다르지 않게 한다.
+        /// </summary>
+        private void ClearDoorwayObstructions()
+        {
+            foreach (var pair in _roomPrefabInstances)
+            {
+                string roomId = pair.Key;
+                Transform roomRoot = pair.Value;
+                RoomRect room = TempLayoutV1.GetRoom(roomId);
+                if (roomRoot == null || room == null) continue;
+
+                var openings = new List<(Vector3 point, string neighbor)>();
+                foreach (var door in TempLayoutV1.Doors)
+                {
+                    if (door.RoomA == roomId)
+                        openings.Add((new Vector3(door.AX, 0f, door.AZ), door.RoomB));
+                    if (door.RoomB == roomId)
+                        openings.Add((new Vector3(door.BX, 0f, door.BZ), door.RoomA));
+                }
+                if (openings.Count == 0) continue;
+
+                float playerWidth = TempLayoutV1.PlayerCollisionRadius * 2f;
+                float clearDepth = playerWidth;
+                var clearZones = new List<Bounds>();
+                foreach (var opening in openings)
+                {
+                    RoomRect neighbor = TempLayoutV1.GetRoom(opening.neighbor);
+                    if (neighbor == null) continue;
+
+                    Vector3 inward = new Vector3(room.CenterX - opening.point.x, 0f, room.CenterZ - opening.point.z);
+                    if (inward.sqrMagnitude < 0.0001f) continue;
+                    inward.Normalize();
+
+                    bool joinedAlongX = Mathf.Abs(room.CenterX - neighbor.CenterX) > Mathf.Abs(room.CenterZ - neighbor.CenterZ);
+                    Vector3 size = joinedAlongX
+                        ? new Vector3(clearDepth, 2.2f, playerWidth)
+                        : new Vector3(playerWidth, 2.2f, clearDepth);
+                    Vector3 center = opening.point + inward * (clearDepth * 0.5f + 0.05f) + Vector3.up;
+                    clearZones.Add(new Bounds(center, size));
+                }
+                if (clearZones.Count == 0) continue;
+
+                var colliderRoot = roomRoot.Find("Colliders");
+                var shellRoot = roomRoot.Find("Shell");
+                var visualSections = new[] {
+                    roomRoot.Find("Furniture"),
+                    roomRoot.Find("Decor"),
+                    roomRoot.Find("Props")
+                }.Where(t => t != null).ToArray();
+
+                Transform VisualObjectRoot(Transform item)
+                {
+                    foreach (var section in visualSections)
+                    {
+                        if (item != section && !item.IsChildOf(section)) continue;
+                        Transform top = item;
+                        while (top.parent != null && top.parent != section)
+                            top = top.parent;
+                        return top.parent == section ? top : item;
+                    }
+                    return null;
+                }
+
+                var renderers = roomRoot.GetComponentsInChildren<Renderer>(true)
+                    .Where(r => r != null
+                        && (colliderRoot == null || (r.transform != colliderRoot && !r.transform.IsChildOf(colliderRoot)))
+                        && (shellRoot == null || (r.transform != shellRoot && !r.transform.IsChildOf(shellRoot))))
+                    .ToArray();
+                var toHide = new HashSet<GameObject>();
+
+                foreach (var renderer in renderers)
+                {
+                    if (!clearZones.Any(zone => zone.Intersects(renderer.bounds))) continue;
+                    var visualRoot = VisualObjectRoot(renderer.transform);
+                    if (visualRoot != null)
+                        toHide.Add(visualRoot.gameObject);
+                }
+
+                if (colliderRoot != null)
+                {
+                    foreach (var collider in colliderRoot.GetComponentsInChildren<Collider>(true))
+                    {
+                        if (collider == null || !collider.gameObject.name.StartsWith("Col_", StringComparison.Ordinal))
+                            continue;
+                        if (!clearZones.Any(zone => zone.Intersects(collider.bounds))) continue;
+
+                        Bounds proxyBounds = collider.bounds;
+                        collider.gameObject.SetActive(false);
+
+                        // 충돌 박스가 보이는 모델보다 조금 더 커도 실제 모델도 함께 제거한다.
+                        Renderer nearest = null;
+                        float nearestDistance = float.PositiveInfinity;
+                        foreach (var candidate in renderers)
+                        {
+                            if (candidate == null) continue;
+                            Vector3 closest = candidate.bounds.ClosestPoint(proxyBounds.center);
+                            float distance = (closest - proxyBounds.center).sqrMagnitude;
+                            if (distance < nearestDistance)
+                            {
+                                nearestDistance = distance;
+                                nearest = candidate;
+                            }
+                        }
+
+                        if (nearest != null && nearestDistance <= 1.0f)
+                        {
+                            var visualRoot = VisualObjectRoot(nearest.transform);
+                            if (visualRoot != null)
+                                toHide.Add(visualRoot.gameObject);
+                        }
+                    }
+                }
+
+                foreach (var item in toHide)
+                    if (item != null) item.SetActive(false);
             }
         }
 
@@ -658,7 +778,8 @@ namespace CaseFileOmission.Playtest
 
                 // 플레이어 말은 WASD로 자유롭게 걷는다 — 그 방 안(문턱 포함)에 있거나 걷는 중이면 자리 배치로 옮기지 않는다.
                 if (pair.Key == s.PlayerId && (piece.IsMoving || IsInsideRoom(piece.transform.position, room, 0.4f))) continue;
-                bool visible = pair.Key == s.PlayerId || IsObservable(s, room, target, byRoom);
+                // 인물 말은 플레이어가 어느 방에 있든 사건보드 전체에서 계속 보이게 한다.
+                bool visible = true;
                 bool wasVisible = piece.gameObject.activeSelf;
                 string fromRoom = RoomAt(piece.transform.position);
 
@@ -1680,11 +1801,12 @@ namespace CaseFileOmission.Playtest
             string here = s.PlayerRoom;
             foreach (var pair in _floors)
             {
+                // 프리팹 바닥은 색 보정도 하지 않는다. 저장된 텍스처·재질·UV를 그대로 둔다.
+                if (HasRoomPrefab(pair.Key)) continue;
+
                 var c = _floorColors[pair.Key];
-                // 바닥에 임의의 노란색 강조를 덧씌우지 않는다. 프리팹/방별 바닥 재질을 그대로 유지한다.
-                bool textured = HasRoomPrefab(pair.Key);
                 if (here != null && pair.Key != here && s.Rooms.RoomExists(pair.Key) && s.Rooms.AreConnected(here, pair.Key))
-                    c = Color.Lerp(c, new Color(0.4f, 0.75f, 0.45f), textured ? 0.15f : 0.35f);
+                    c = Color.Lerp(c, new Color(0.4f, 0.75f, 0.45f), 0.35f);
                 pair.Value.material.color = c;
             }
             // 사건 현장 붉은 원판은 모델링하지 않은 표시라 두지 않는다(사용자 지정 2026-12-01).
