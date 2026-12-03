@@ -26,6 +26,8 @@ namespace CaseFileOmission.Playtest
         private const float PrintableAreaBottom = 0.235f;
         private const float PrintableAreaTop = 0.91f;
         private const float PrintableTextWidthPixels = PaperPixelWidth * (PrintableAreaRight - PrintableAreaLeft);
+        // 글씨 시작점은 고정하고, 종이 Plane만 높이의 5%만큼 위로 올린다.
+        private const float PaperTopRevealFraction = 0.05f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -274,7 +276,6 @@ namespace CaseFileOmission.Playtest
 
                     paperCenter = paperAnchor.position;
                     _paperSurface = paperAnchor;
-                    _paperSurfaceStartPosition = paperCenter;
                     _paperSurfaceOriginalPosition = paperCenter;
                     _hasOriginalPaperSurfacePosition = true;
                     _paperSurfaceRenderer = anchorRenderer;
@@ -316,6 +317,10 @@ namespace CaseFileOmission.Playtest
                     }
 
                     _paperRiseAxis = pageUp.normalized;
+                    // 실제 종이만 위로 이동한다. 글씨 Canvas는 원래 시작 좌표에 그대로 둔다.
+                    _paperSurfaceStartPosition = paperCenter
+                        + _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                    _paperSurface.position = _paperSurfaceStartPosition;
                     _paperStartPosition = paperCenter + surfaceNormal * 0.002f;
                     Debug.Log($"[FinalReport] 실제 Plane '{paperAnchor.name}' 크기 사용: {paperWidthWorld:0.###} × {paperHeightWorld:0.###} m");
                 }
@@ -366,12 +371,13 @@ namespace CaseFileOmission.Playtest
                     + pageUp * (maxUp - (maxUp - minUp) * 0.22f)
                     + towardCamera * platenDepth;
 
-                _paperSurfaceStartPosition = paperCenter;
-                _paperRiseAxis = pageUp;
+                _paperRiseAxis = pageUp.normalized;
+                _paperSurfaceStartPosition = paperCenter
+                    + _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
                 _paperStartPosition = paperCenter;
                 _generatedPaperPlane = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
                 _generatedPaperPlane.name = "FinalReportPaperPlane_Fallback";
-                _generatedPaperPlane.transform.position = paperCenter;
+                _generatedPaperPlane.transform.position = _paperSurfaceStartPosition;
                 _generatedPaperPlane.transform.rotation = Quaternion.LookRotation(
                     Vector3.Cross(pageRight, pageUp).normalized,
                     pageUp);
