@@ -572,8 +572,143 @@ namespace CaseFileOmission.Playtest
         private float? _typewriterCameraFov;
         private Camera _caseBoardFocusCamera;
         private bool _caseBoardCameraActive;
-        private bool _mainCameraWasEnabledBeforeCaseBoardFocus;
+        private MainCameraSnapshot _mainCameraBeforeCaseBoard;
+        private string _mainUrpCameraDataBeforeCaseBoard;
+        private bool _mainHadUrpCameraDataBeforeCaseBoard;
         private readonly System.Collections.Generic.Dictionary<DeskObjectKind, GameObject> _markerObjects = new System.Collections.Generic.Dictionary<DeskObjectKind, GameObject>();
+
+        /// <summary>메인 카메라의 원래 렌더링 설정과 위치를 사건보드 화면에서 복귀할 때 복구한다.</summary>
+        private sealed class MainCameraSnapshot
+        {
+            private readonly Vector3 _position;
+            private readonly Quaternion _rotation;
+            private readonly bool _enabled;
+            private readonly CameraClearFlags _clearFlags;
+            private readonly Color _backgroundColor;
+            private readonly int _cullingMask;
+            private readonly int _eventMask;
+            private readonly bool _orthographic;
+            private readonly float _orthographicSize;
+            private readonly float _fieldOfView;
+            private readonly float _nearClipPlane;
+            private readonly float _farClipPlane;
+            private readonly Rect _rect;
+            private readonly float _depth;
+            private readonly RenderingPath _renderingPath;
+            private readonly bool _useOcclusionCulling;
+            private readonly bool _allowHDR;
+            private readonly bool _allowMSAA;
+            private readonly bool _allowDynamicResolution;
+            private readonly bool _forceIntoRenderTexture;
+            private readonly int _targetDisplay;
+            private readonly RenderTexture _targetTexture;
+            private readonly StereoTargetEyeMask _stereoTargetEye;
+            private readonly bool _layerCullSpherical;
+            private readonly float[] _layerCullDistances;
+            private readonly OpaqueSortMode _opaqueSortMode;
+            private readonly TransparencySortMode _transparencySortMode;
+            private readonly Vector3 _transparencySortAxis;
+            private readonly bool _usePhysicalProperties;
+            private readonly Vector2 _sensorSize;
+            private readonly Vector2 _lensShift;
+            private readonly float _focalLength;
+            private readonly float _focusDistance;
+            private readonly float _aperture;
+            private readonly float _iso;
+            private readonly float _shutterSpeed;
+            private readonly int _bladeCount;
+            private readonly Vector2 _curvature;
+            private readonly float _barrelClipping;
+            private readonly float _anamorphism;
+
+            public MainCameraSnapshot(Camera camera)
+            {
+                _position = camera.transform.position;
+                _rotation = camera.transform.rotation;
+                _enabled = camera.enabled;
+                _clearFlags = camera.clearFlags;
+                _backgroundColor = camera.backgroundColor;
+                _cullingMask = camera.cullingMask;
+                _eventMask = camera.eventMask;
+                _orthographic = camera.orthographic;
+                _orthographicSize = camera.orthographicSize;
+                _fieldOfView = camera.fieldOfView;
+                _nearClipPlane = camera.nearClipPlane;
+                _farClipPlane = camera.farClipPlane;
+                _rect = camera.rect;
+                _depth = camera.depth;
+                _renderingPath = camera.renderingPath;
+                _useOcclusionCulling = camera.useOcclusionCulling;
+                _allowHDR = camera.allowHDR;
+                _allowMSAA = camera.allowMSAA;
+                _allowDynamicResolution = camera.allowDynamicResolution;
+                _forceIntoRenderTexture = camera.forceIntoRenderTexture;
+                _targetDisplay = camera.targetDisplay;
+                _targetTexture = camera.targetTexture;
+                _stereoTargetEye = camera.stereoTargetEye;
+                _layerCullSpherical = camera.layerCullSpherical;
+                _layerCullDistances = camera.layerCullDistances;
+                _opaqueSortMode = camera.opaqueSortMode;
+                _transparencySortMode = camera.transparencySortMode;
+                _transparencySortAxis = camera.transparencySortAxis;
+                _usePhysicalProperties = camera.usePhysicalProperties;
+                _sensorSize = camera.sensorSize;
+                _lensShift = camera.lensShift;
+                _focalLength = camera.focalLength;
+                _focusDistance = camera.focusDistance;
+                _aperture = camera.aperture;
+                _iso = camera.iso;
+                _shutterSpeed = camera.shutterSpeed;
+                _bladeCount = camera.bladeCount;
+                _curvature = camera.curvature;
+                _barrelClipping = camera.barrelClipping;
+                _anamorphism = camera.anamorphism;
+            }
+
+            public void Restore(Camera camera)
+            {
+                if (camera == null) return;
+                camera.clearFlags = _clearFlags;
+                camera.backgroundColor = _backgroundColor;
+                camera.cullingMask = _cullingMask;
+                camera.eventMask = _eventMask;
+                camera.orthographic = _orthographic;
+                camera.orthographicSize = _orthographicSize;
+                camera.fieldOfView = _fieldOfView;
+                camera.nearClipPlane = _nearClipPlane;
+                camera.farClipPlane = _farClipPlane;
+                camera.rect = _rect;
+                camera.depth = _depth;
+                camera.renderingPath = _renderingPath;
+                camera.useOcclusionCulling = _useOcclusionCulling;
+                camera.allowHDR = _allowHDR;
+                camera.allowMSAA = _allowMSAA;
+                camera.allowDynamicResolution = _allowDynamicResolution;
+                camera.forceIntoRenderTexture = _forceIntoRenderTexture;
+                camera.targetDisplay = _targetDisplay;
+                camera.targetTexture = _targetTexture;
+                camera.stereoTargetEye = _stereoTargetEye;
+                camera.layerCullSpherical = _layerCullSpherical;
+                camera.layerCullDistances = _layerCullDistances;
+                camera.opaqueSortMode = _opaqueSortMode;
+                camera.transparencySortMode = _transparencySortMode;
+                camera.transparencySortAxis = _transparencySortAxis;
+                camera.usePhysicalProperties = _usePhysicalProperties;
+                camera.sensorSize = _sensorSize;
+                camera.lensShift = _lensShift;
+                camera.focalLength = _focalLength;
+                camera.focusDistance = _focusDistance;
+                camera.aperture = _aperture;
+                camera.iso = _iso;
+                camera.shutterSpeed = _shutterSpeed;
+                camera.bladeCount = _bladeCount;
+                camera.curvature = _curvature;
+                camera.barrelClipping = _barrelClipping;
+                camera.anamorphism = _anamorphism;
+                camera.transform.SetPositionAndRotation(_position, _rotation);
+                camera.enabled = _enabled;
+            }
+        }
 
         /// <summary>사건보드 확대에 실제로 사용할 씬 카메라(게임 시작 시 이름이 '카메라'인 카메라).</summary>
         public Camera CaseBoardFocusCamera => _caseBoardFocusCamera;
@@ -693,33 +828,79 @@ namespace CaseFileOmission.Playtest
             return 0;
         }
 
-        /// <summary>사건보드 카메라로 실제 렌더링을 전환한다. 메인 카메라의 기존 활성 상태를 기억한다.</summary>
-        public bool ActivateCaseBoardFocusCamera(Camera mainCamera)
+        /// <summary>
+        /// 보조 Camera는 구도·렌더링 설정을 읽는 기준으로만 사용한다.
+        /// 실제 화면은 계속 MainCamera 하나가 렌더링하며, 모델의 Transform은 변경하지 않는다.
+        /// </summary>
+        public bool ApplyCaseBoardCameraToMain(Camera mainCamera)
         {
-            if (_caseBoardFocusCamera == null || !_caseBoardFocusCamera.gameObject.activeInHierarchy)
+            if (mainCamera == null || _caseBoardFocusCamera == null
+                || !_caseBoardFocusCamera.gameObject.activeInHierarchy)
                 return false;
 
             if (!_caseBoardCameraActive)
-                _mainCameraWasEnabledBeforeCaseBoardFocus = mainCamera != null && mainCamera.enabled;
+            {
+                _mainCameraBeforeCaseBoard = new MainCameraSnapshot(mainCamera);
+                var mainUrpData = mainCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                _mainHadUrpCameraDataBeforeCaseBoard = mainUrpData != null;
+                _mainUrpCameraDataBeforeCaseBoard = mainUrpData != null
+                    ? JsonUtility.ToJson(mainUrpData)
+                    : null;
+            }
 
-            var listener = _caseBoardFocusCamera.GetComponent<AudioListener>();
-            if (listener != null) listener.enabled = false;
+            // Camera.CopyFrom은 투영 방식, FOV/Orthographic Size, 클리핑,
+            // Culling Mask, Clear Flags, HDR/MSAA 및 나머지 Camera 렌더링 설정을 복사한다.
+            // 위치·회전은 Transform에서 별도로 복사한다.
+            mainCamera.CopyFrom(_caseBoardFocusCamera);
+            mainCamera.transform.SetPositionAndRotation(
+                _caseBoardFocusCamera.transform.position,
+                _caseBoardFocusCamera.transform.rotation);
 
-            _caseBoardFocusCamera.enabled = true;
-            if (mainCamera != null) mainCamera.enabled = false;
+            // 복사 원본 Camera는 렌더링에 쓰지 않는다. MainCamera만 계속 활성화한다.
+            _caseBoardFocusCamera.enabled = false;
+            mainCamera.enabled = true;
+
+            var sourceUrpData = _caseBoardFocusCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            var targetUrpData = mainCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (sourceUrpData != null)
+            {
+                if (targetUrpData == null)
+                    targetUrpData = mainCamera.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(sourceUrpData), targetUrpData);
+            }
+
             _caseBoardCameraActive = true;
+            Debug.Log($"[CaseBoard] 메인 카메라에 '{_caseBoardFocusCamera.gameObject.name}' 구도 복사 완료. " +
+                $"Position={mainCamera.transform.position}, Rotation={mainCamera.transform.eulerAngles}, " +
+                $"FOV={mainCamera.fieldOfView:0.##}, Orthographic={mainCamera.orthographic}. " +
+                $"렌더러={mainCamera.name} 하나만 사용합니다.", mainCamera);
             return true;
         }
 
-        /// <summary>사건보드 화면을 닫을 때 실제 렌더링을 메인 카메라로 돌린다.</summary>
+        /// <summary>사건보드 화면을 닫을 때 메인 카메라의 원래 렌더링 설정·위치를 복구한다.</summary>
         public void RestoreMainCameraAfterCaseBoard(Camera mainCamera)
         {
-            if (_caseBoardFocusCamera != null)
-                _caseBoardFocusCamera.enabled = false;
+            if (!_caseBoardCameraActive || mainCamera == null)
+                return;
 
-            if (mainCamera != null && _caseBoardCameraActive)
-                mainCamera.enabled = _mainCameraWasEnabledBeforeCaseBoardFocus;
+            _mainCameraBeforeCaseBoard?.Restore(mainCamera);
 
+            var mainUrpData = mainCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (_mainHadUrpCameraDataBeforeCaseBoard)
+            {
+                if (mainUrpData == null)
+                    mainUrpData = mainCamera.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (!string.IsNullOrEmpty(_mainUrpCameraDataBeforeCaseBoard))
+                    JsonUtility.FromJsonOverwrite(_mainUrpCameraDataBeforeCaseBoard, mainUrpData);
+            }
+            else if (mainUrpData != null)
+            {
+                UnityEngine.Object.Destroy(mainUrpData);
+            }
+
+            _mainCameraBeforeCaseBoard = null;
+            _mainUrpCameraDataBeforeCaseBoard = null;
+            _mainHadUrpCameraDataBeforeCaseBoard = false;
             _caseBoardCameraActive = false;
         }
 
