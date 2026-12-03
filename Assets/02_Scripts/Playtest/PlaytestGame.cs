@@ -3475,6 +3475,18 @@ namespace CaseFileOmission.Playtest
                 if (Current != View.Meeting) GoMeeting();
                 yield return null;
 
+                // 회의 준비 종이에 실제 보유 카드가 한 장씩 선택되는 모습을 보여 준 뒤 자동 확정한다.
+                if (_trailerRecordingMode)
+                {
+                    var handPreview = _meeting.GetAutomatedHandPreviewIds();
+                    foreach (var clueId in handPreview)
+                    {
+                        _meeting.PreviewAutomatedHandCard(clueId);
+                        yield return new WaitForSecondsRealtime(0.38f);
+                    }
+                    yield return new WaitForSecondsRealtime(0.55f);
+                }
+
                 if (!_meeting.StartAutomatedMeeting(out int selectedCount, out int availableCount, out string failureReason))
                 {
                     _autoPlayMeetingStartFailed = true;
@@ -3560,24 +3572,55 @@ namespace CaseFileOmission.Playtest
 
                     if (question != null)
                     {
-                        var response = AutoPlayHasSupportingEvidence(question.ClueId)
-                            ? session.RespondToQuestion(question.QuestionId, true)
-                            : session.GiveUpQuestion(question.QuestionId);
-                        if (!response.Success)
+                        if (_trailerRecordingMode)
                         {
-                            response = session.GiveUpQuestion(question.QuestionId);
+                            // 실제 회의 UI 질문·선택지를 열고, 근거가 있으면 대응, 없으면 포기를 자동으로 누른다.
+                            bool hasSupport = AutoPlayHasSupportingEvidence(question.ClueId);
+                            _meeting.ShowQuestionForAutomatedAction(question);
+                            yield return AdvanceTrailerDialogue(1.15f, hasSupport ? 0 : 1);
+
+                            // UI 선택 콜백이 정상 실행됐는지 실제 질문 상태로 확인한다.
+                            if (!question.IsClosed && session.State.CurrentPhase == GamePhase.Meeting && !session.IsGameOver)
+                            {
+                                var fallback = hasSupport
+                                    ? session.RespondToQuestion(question.QuestionId, true)
+                                    : session.GiveUpQuestion(question.QuestionId);
+                                if (!fallback.Success)
+                                    fallback = session.GiveUpQuestion(question.QuestionId);
+                                if (!fallback.Success)
+                                {
+                                    RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, false, PlaytestTexts.Failure(fallback.Failure));
+                                    break;
+                                }
+                                AfterStateChange(false);
+                                _meeting.RefreshAfterAutomatedAction();
+                            }
+
+                            RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, question.IsClosed,
+                                question.IsClosed ? "실제 질문 UI의 선택지를 자동 클릭해 처리" : "질문 UI 처리 결과를 확인하지 못함");
+                        }
+                        else
+                        {
+                            var response = AutoPlayHasSupportingEvidence(question.ClueId)
+                                ? session.RespondToQuestion(question.QuestionId, true)
+                                : session.GiveUpQuestion(question.QuestionId);
                             if (!response.Success)
                             {
-                                RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, false, PlaytestTexts.Failure(response.Failure));
-                                Toast("자동 회의가 의문 처리에서 멈췄습니다: " + PlaytestTexts.Failure(response.Failure));
-                                break;
+                                response = session.GiveUpQuestion(question.QuestionId);
+                                if (!response.Success)
+                                {
+                                    RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, false, PlaytestTexts.Failure(response.Failure));
+                                    Toast("자동 회의가 의문 처리에서 멈췄습니다: " + PlaytestTexts.Failure(response.Failure));
+                                    break;
+                                }
                             }
+                            RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, true,
+                                "질문에 응답하거나 포기 처리");
+                            AfterStateChange(false);
+                            _meeting.RefreshAfterAutomatedAction();
                         }
-                        RecordAutoPlayAction("회의 의문 처리 " + question.QuestionId, true,
-                            "질문에 응답하거나 포기 처리");
-                        AfterStateChange(false);
-                        _meeting.RefreshAfterAutomatedAction();
-                        yield return new WaitForSeconds(_trailerRecordingMode ? 0.55f : 0.04f);
+
+                        yield return new WaitForSecondsRealtime(_trailerRecordingMode ? 0.6f : 0.04f);
                         continue;
                     }
 
