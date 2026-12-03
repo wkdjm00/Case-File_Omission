@@ -3381,7 +3381,7 @@ namespace CaseFileOmission.Playtest
                         && Session.CurrentContract != null && Current == View.Board)
                     {
                         _trailerContractReportShown = true;
-                        OpenWindow(_report.OpenForTrailer);
+                        OpenWindow(() => _report.OpenForTrailer());
                         yield return new WaitForSecondsRealtime(7.5f);
                         CloseWindow();
                         yield return new WaitForSecondsRealtime(0.8f);
