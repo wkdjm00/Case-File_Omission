@@ -500,11 +500,10 @@ namespace CaseFileOmission.Playtest.Editor
                 P(Load(Sweet + "Pan3/Pan3.prefab"), HouseLayoutFactory.PantryUtility, 0.3f, 0, 1.3f, 0, 0.35f),
                 P(Load(Sweet + "Hook/Hook.prefab"), HouseLayoutFactory.PantryUtility, -1.2f, 0.4f, 1.3f, 0, 0.4f),
 
-                // 복도 양쪽 벽에 부착: 폭·깊이 4.5 m 기준으로 벽면 중심에서 안쪽으로 0.185 m 둔다.
-                P(sconce, HouseLayoutFactory.CorridorStairs, -2.19f, 1.35f, 0f, 90f, 0.6f),
-                P(sconce, HouseLayoutFactory.CorridorStairs, 2.19f, 1.35f, 0f, -90f, 0.6f),
-                // 액자는 복도 끝 벽 중앙에 두고 바닥 높이가 아닌 벽 높이에 건다.
-                P(portrait, HouseLayoutFactory.CorridorStairs, 0f, 1.45f, 2.19f, 180f, 0.9f),
+                // 복도 장식은 문 개구부를 피해서 벽 모서리에 둔다.
+                // 복도 문 위치는 의뢰별로 달라지므로 문 폭의 끝 범위(±1.75 m) 안에는 소품을 배치하지 않는다.
+                P(sconce, HouseLayoutFactory.CorridorStairs, -2.19f, 1.35f, -2.05f, 90f, 0.6f),
+                P(sconce, HouseLayoutFactory.CorridorStairs, 2.19f, 1.35f, 2.05f, -90f, 0.6f),
 
                 P(table, HouseLayoutFactory.Bedroom, -2.2f, 0, 1.8f, 0, 0.8f),
                 P(candle15, HouseLayoutFactory.Bedroom, -2.2f, 0.47f, 1.8f, 0, 2f),

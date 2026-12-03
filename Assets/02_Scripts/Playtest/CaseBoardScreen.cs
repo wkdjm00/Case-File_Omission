@@ -297,7 +297,8 @@ namespace CaseFileOmission.Playtest
                 typeof(Canvas),
                 typeof(CanvasScaler),
                 typeof(GraphicRaycaster));
-            _canvasObject.transform.SetParent(room, true);
+            // 월드 캔버스가 책상 프리팹 부모의 축 변환을 상속해 좌우 반전되지 않도록 씬 루트에 둔다.
+            _canvasObject.transform.SetParent(null, true);
 
             var canvas = _canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
@@ -313,7 +314,7 @@ namespace CaseFileOmission.Playtest
             _canvasRect = _canvasObject.GetComponent<RectTransform>();
             _canvasRect.sizeDelta = new Vector2(CanvasPixelWidth, canvasHeight);
             _canvasRect.position = _surfaceCenter + _normal * PaperPlaneOffset;
-            _canvasRect.rotation = Quaternion.LookRotation(_normal, _up);
+            _canvasRect.rotation = Quaternion.LookRotation(-_normal, _up);
             _canvasRect.localScale = Vector3.one * scale;
 
             _cardsLayer = Ui.Stretch(Ui.Rect(_canvasRect, "CluePapers"));
@@ -375,21 +376,24 @@ namespace CaseFileOmission.Playtest
             {
                 title = "메모";
             }
-            else if (mainCaseNameOnly)
-            {
-                // 메인사건 자동 항목은 이전과 같이 이미지 없이 단서명만 표시한다.
-                title = mainCaseClueName;
-            }
             else
             {
-                title = PlaytestTexts.MaterialTitle(S, item.ItemId);
-                var material = PlaytestTexts.FindMaterial(S, item.ItemId);
-                var definition = S.Clues.Exists(item.ItemId) ? S.Clues.GetDefinition(item.ItemId) : null;
+                // 메인사건 자동 단서도 이제 이름만 두지 않고 해당 이름의 단서 이미지를 함께 표시한다.
+                title = mainCaseNameOnly ? mainCaseClueName : PlaytestTexts.MaterialTitle(S, item.ItemId);
+                var material = mainCaseNameOnly ? null : PlaytestTexts.FindMaterial(S, item.ItemId);
+                var definition = !mainCaseNameOnly && S.Clues.Exists(item.ItemId)
+                    ? S.Clues.GetDefinition(item.ItemId)
+                    : null;
                 var format = definition != null ? definition.Format : (material?.Format ?? Evidence.ClueFormat.Document);
                 clueTexture = art.ClueImageFor(title, format);
 
-                // 보고서의 단서 이미지 UI 텍스처를 기존 크기의 28%로 축소한다.
-                // 단서 그림은 이 텍스처 안의 기존 사진 구멍과 동일한 비율·위치에 들어간다.
+                // 씬의 단서 이미지 배열 연결이 비어 있는 경우에도 빈 사진 칸으로 끝나지 않게 기본 문서 이미지를 찾는다.
+                if (clueTexture == null && art.ClueImages != null)
+                    clueTexture = art.ClueImages.FirstOrDefault(t => t != null && t.name == "서류철");
+                if (clueTexture == null)
+                    Debug.LogWarning($"[CaseBoard] 단서 이미지가 연결되지 않았습니다: '{title}'. PlaytestGame.Art.ClueImages 연결을 확인하세요.");
+
+                // 보고서의 단서 이미지 UI 텍스처를 기존 크기의 28%로 표시한다.
                 const float photoFrameScale = 0.28f;
                 const float photoFrameCenterX = 0.5f;
                 const float photoFrameCenterY = 0.62f;
@@ -402,18 +406,32 @@ namespace CaseFileOmission.Playtest
                     photoFrameCenterX + halfFrameWidth,
                     photoFrameCenterY + halfFrameHeight);
 
-                // 프레임과 사진·이름은 ReportScreen의 실제 단서 사진 레이아웃을 그대로 따른다.
-                ReportScreen.Sheet(photoFrame, art.ReportPhoto, CluePhotoUv, ReportScreen.TabPaper);
+                if (art.ReportPhoto != null)
+                {
+                    ReportScreen.Sheet(photoFrame, art.ReportPhoto, CluePhotoUv, ReportScreen.TabPaper);
+                }
+                else
+                {
+                    Debug.LogWarning("[CaseBoard] 보고서_단서이미지 텍스처가 연결되지 않았습니다. PlaytestGame.Art.ReportPhoto를 확인하세요.");
+                    var fallbackFrame = photoFrame.gameObject.AddComponent<Image>();
+                    fallbackFrame.color = ReportScreen.TabPaper;
+                }
+
                 var frameGraphic = photoFrame.GetComponent<Graphic>();
-                if (frameGraphic != null) frameGraphic.raycastTarget = false;
+                if (frameGraphic != null)
+                {
+                    frameGraphic.raycastTarget = false;
+                    frameGraphic.color = Color.white;
+                }
                 photoFrame.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
 
-                // 사진은 프레임 안의 사진 구멍에, 이름은 프레임 자체의 아래쪽 캡션 영역에 둔다.
+                // 사진은 보고서와 같은 사진 구멍 안에 배치한다. RawImage를 프레임 하위에 추가해 프레임이 덮이지 않게 한다.
                 if (clueTexture != null)
                 {
                     var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
                     var raw = picture.gameObject.AddComponent<RawImage>();
                     raw.texture = clueTexture;
+                    raw.color = Color.white;
                     raw.raycastTarget = false;
                     var fit = picture.gameObject.AddComponent<AspectRatioFitter>();
                     fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
