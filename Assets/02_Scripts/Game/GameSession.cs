@@ -584,8 +584,9 @@ namespace CaseFileOmission.Game
         public HashSet<string> InvestigatedObjectIds { get; } = new HashSet<string>();
 
         /// <summary>
-        /// 문서·자료 열람. 처음 확인하는 문서는 1시간(4칸), 이미 읽은 자료를 다시 여는 동작은 0칸이다.
-        /// 의뢰 사이처럼 시간 예산이 없는 구간의 첫 열람도 0칸으로 기록한다.
+        /// 문서·자료 열람. 조사 행동으로 명시적으로 시간을 소모하는 경우에만 첫 열람에 1시간(4칸)을 쓴다.
+        /// 컴퓨터 열람은 spendTime=false를 전달하므로 세계 시각·NPC·경찰 행동·조사 예산을 바꾸지 않는다.
+        /// 이미 읽은 자료와 의뢰 사이의 열람은 0칸이다.
         /// </summary>
         public GameActionResult ReadDocument(string documentId, bool spendTime = true)
         {
