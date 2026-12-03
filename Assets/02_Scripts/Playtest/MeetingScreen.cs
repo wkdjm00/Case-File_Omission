@@ -203,15 +203,6 @@ namespace CaseFileOmission.Playtest
                 Ui.Stretch(t.rectTransform);
             }
 
-            // 왼쪽 기록란도 회의 결과를 적어 두는 종이처럼 표시한다.
-            var resolutionArea = Ui.Anchor(Ui.Rect(body, "ResolutionPaper"), 0, 0.31f, 0.24f, 0.91f);
-            var resolutionPaper = Ui.Stretch(Ui.Rect(resolutionArea, "PaperBackground"));
-            ReportScreen.Sheet(resolutionPaper, _g.Art != null ? _g.Art.ReportWriting : null,
-                ReportScreen.WritingUv, ReportScreen.TabPaper);
-            var resolutionScroll = Ui.Stretch(Ui.Rect(resolutionArea, "ResolutionScroll"));
-            var log = Ui.Scroll(resolutionScroll, new Color(0, 0, 0, 0));
-            BuildResolution(log);
-
             // 결론 제안·회의 마치기는 상시 패널이 아니라 차례가 돌아올 때 대화 선택지로만 나온다(사용자 지정 2026-12-01).
 
             // 아래: 손패와 제시 조작
@@ -306,21 +297,29 @@ namespace CaseFileOmission.Playtest
                 // 뒤집은(왜곡) 카드는 어두운 붉은 기운을 두른다. 내 차례면 낼 수 있는 카드에 빛 테두리.
                 if (flipped) Glow(slot, new Color(0.45f, 0.02f, 0.08f, 1f));
                 else if (myTurn) Glow(slot, selected ? new Color(1f, 0.35f, 0.2f, 0.85f) : new Color(1f, 0.82f, 0.45f, 0.45f));
-                CardFace(slot, cid, selected, () => { _selectedCard = cid; Rebuild(); }, cardW / 150f);
-                if (flipped)
-                {
-                    var back = CardImage(Ui.Stretch(Ui.Rect(slot, "FlippedBack")), CardBackUv);
-                    back.raycastTarget = false;
-                    var name = Ui.Label(slot, PlaytestTexts.MaterialCardTitle(s, cid), 18, new Color(1f, 0.85f, 0.7f), TextAnchor.MiddleCenter);
-                    Ui.Anchor(name.rectTransform, 0.1f, 0.04f, 0.9f, 0.14f);
-                    name.raycastTarget = false;
-                }
+                var front = CardFace(slot, cid, selected, () => HandleHandCardClick(cid), cardW / 150f);
+                front.gameObject.SetActive(!flipped);
+
+                // 왜곡용 뒷면은 카드.png의 자료 종류별 뒷면을 그대로 사용한다.
+                var back = Ui.Rect(slot, "CardBack_" + cid);
+                Ui.Stretch(back);
+                var backImage = CardImage(back, CardBackUvFor(cid));
+                backImage.raycastTarget = false;
+                var backButton = back.gameObject.AddComponent<Button>();
+                backButton.targetGraphic = backImage;
+                backButton.onClick.AddListener(() => HandleHandCardClick(cid));
+                back.gameObject.SetActive(flipped);
+
                 // 기획 §2 카드 조작: 위(가운데)로 끌면 제시, 옆으로 밀면 뒤집기(왜곡), 아래(내 쪽)로 끌면 끌어오기(은폐).
                 var drag = slot.gameObject.AddComponent<CardDrag>();
                 drag.Enabled = myTurn;
                 drag.OnPresent = () => Present(cid, _flipped.Contains(cid) ? CardManipulation.Distort : CardManipulation.None);
                 drag.OnConceal = () => Present(cid, CardManipulation.Conceal);
-                drag.OnFlip = () => { if (!_flipped.Remove(cid)) _flipped.Add(cid); Rebuild(); };
+                var flipAnimator = slot.gameObject.AddComponent<CardFlipAnimator>();
+                drag.OnFlip = () => flipAnimator.Play(slot, front.gameObject, back.gameObject, () =>
+                {
+                    if (!_flipped.Remove(cid)) _flipped.Add(cid);
+                }, Rebuild);
                 drag.OnCancel = Rebuild;
                 if (selected) selectedSlot = slot;
             }
@@ -328,21 +327,21 @@ namespace CaseFileOmission.Playtest
             var hint = Ui.Label(hand, myTurn ? "위로 끌어 제시 · 옆으로 밀어 뒤집기(왜곡) · 아래로 끌어 은폐" : "다른 참가자의 차례", 18, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
             Ui.Anchor(hint.rectTransform, 0.25f, -0.05f, 0.75f, 0.04f);
 
-            // 대체 카드 묶음: 오른쪽 아래에 뒷면 더미와 남은 장 수.
-            var pile = Ui.Anchor(Ui.Rect(hand, "Reserve"), 0.79f, 0.1f, 0.845f, 0.75f);
-            for (int i = Mathf.Min(3, flow.PlayerReserve.Count) - 1; i >= 0; i--)
-            {
-                var back = CardImage(Ui.Stretch(Ui.Rect(pile, "Back" + i)), CardBackUv);
-                ((RectTransform)back.transform).anchoredPosition = new Vector2(i * 3, i * 3);
-            }
-            var pileText = Ui.Label(pile, $"대체 묶음 {flow.PlayerReserve.Count}장", 16, Ui.TextColor, TextAnchor.UpperCenter);
-            Ui.Anchor(pileText.rectTransform, -0.4f, -0.22f, 1.4f, -0.02f);
+            // 대체 묶음은 내부 게임 규칙으로만 유지한다. 카드 뒷면 더미와 장수 표시는 제거했다.
 
-            // 오른쪽 아래: 이번 차례 제시 수와 차례 넘기기(시안의 End Turn 자리). 결론 제안·회의 마치기는 차례가 돌아온 뒤 대화 선택지로만 나온다.
+            // 오른쪽 아래: 이번 차례 제시 수와 보고서 작성 도장과 같은 모양의 차례 넘기기.
             var controls = Ui.Anchor(Ui.Rect(hand, "Controls"), 0.855f, 0.1f, 1, 0.75f);
             Ui.Vertical(controls, 8, 6);
             Ui.Line(controls, $"이번 차례 제시 {flow.PresentedThisTurn(s.PlayerId)}/{MeetingFlow.GetTurnLimit(MeetingParticipantKind.Player)}", 18, Ui.DimTextColor);
-            Ui.Button(controls, flow.PresentedThisTurn(s.PlayerId) == 0 ? "차례 넘기기" : "차례 끝내기", EndTurn, myTurn, 64, Ui.AccentColor, 24);
+            var endTurnRow = Ui.Rect(controls, "EndTurnStampRow");
+            var endTurnLayout = endTurnRow.gameObject.AddComponent<LayoutElement>();
+            endTurnLayout.minHeight = 44f;
+            endTurnLayout.preferredHeight = 44f;
+            ReportScreen.Stamp(endTurnRow,
+                flow.PresentedThisTurn(s.PlayerId) == 0 ? "차례 넘기기" : "차례 끝내기",
+                EndTurn, 144f);
+            var stampButton = endTurnRow.GetComponentInChildren<Button>();
+            if (stampButton != null) stampButton.interactable = myTurn;
         }
 
         private readonly HashSet<string> _flipped = new HashSet<string>();
@@ -410,41 +409,88 @@ namespace CaseFileOmission.Playtest
             return choices;
         }
 
-        // 카드 시트(카드.png, 2350×768)에서 자른 칸. 앞면은 그림 칸(위)·글 칸(가운데)·이름 띠(아래)가 있는 두 번째 카드, 뒷면은 세 번째 카드.
-        internal static readonly Rect CardFrontUv =new Rect(519f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
-        private static readonly Rect CardBackUv = new Rect(979f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+        // 카드 시트(카드.png, 2350×768): 첫 번째는 상세 설명 전용 앞면,
+        // 두 번째는 그림·이름·요약이 있는 기본 앞면, 나머지 세 장은 자료 종류별 뒷면.
+        private static readonly Rect CardDetailFrontUv = new Rect(48f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
+        internal static readonly Rect CardFrontUv = new Rect(519f / 2350f, 48f / 768f, 412f / 2350f, 657f / 768f);
+        private static readonly Rect CardBackPhysicalUv = new Rect(979f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+        private static readonly Rect CardBackDocumentUv = new Rect(1438f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
+        private static readonly Rect CardBackTestimonyUv = new Rect(1897f / 2350f, 48f / 768f, 403f / 2350f, 661f / 768f);
 
-        /// <summary>중앙에 제출된 카드를 클릭하면 카드 크기로 확대하고 전체 내용까지 읽을 수 있게 한다.</summary>
+        private Rect CardBackUvFor(string clueId)
+        {
+            var format = S.Clues.Exists(clueId) ? S.Clues.GetDefinition(clueId).Format : ClueFormat.Document;
+            return format switch
+            {
+                ClueFormat.PhysicalObject => CardBackPhysicalUv,
+                ClueFormat.Testimony => CardBackTestimonyUv,
+                _ => CardBackDocumentUv
+            };
+        }
+
+        private void HandleHandCardClick(string clueId)
+        {
+            // 같은 카드를 한 번 선택한 뒤 다시 클릭하면 상세 설명 전용 앞면을 확대한다.
+            if (_selectedCard == clueId)
+            {
+                ShowSubmittedCardDetails(clueId, _flipped.Contains(clueId));
+                return;
+            }
+
+            _selectedCard = clueId;
+            Rebuild();
+        }
+
+        /// <summary>카드를 다시 클릭하면 첫 번째 카드 앞면으로 확대해 전체 설명을 그 면에 표시한다.</summary>
         private void ShowSubmittedCardDetails(string clueId, bool distorted)
         {
             if (string.IsNullOrEmpty(clueId) || !S.Clues.Exists(clueId)) return;
             if (_expandedSubmittedCard != null) UnityEngine.Object.Destroy(_expandedSubmittedCard);
 
-            var dim = Ui.Stretch(Ui.Panel(_g.WindowLayer, "SubmittedCardZoom", new Color(0.015f, 0.012f, 0.01f, 0.92f)));
+            var dim = Ui.Stretch(Ui.Panel(_g.WindowLayer, "SubmittedCardZoom", new Color(0.015f, 0.012f, 0.01f, 0.90f)));
             _expandedSubmittedCard = dim.gameObject;
             dim.SetAsLastSibling();
 
-            // 종이 카드와 본문을 나란히 배치해 카드 안에서 잘려 보이던 긴 내용을 전부 읽을 수 있다.
-            var panel = Ui.Anchor(Ui.Panel(dim, "CardDetailPanel", new Color(0.12f, 0.105f, 0.09f, 0.98f)), 0.11f, 0.07f, 0.89f, 0.93f);
-            var titleText = PlaytestTexts.MaterialTitle(S, clueId);
-            var heading = Ui.Label(panel, distorted ? titleText + "  ·  왜곡하여 제출" : titleText, 34,
-                distorted ? new Color(1f, 0.62f, 0.48f) : new Color(0.94f, 0.87f, 0.72f), TextAnchor.MiddleLeft);
-            Ui.Anchor(heading.rectTransform, 0.06f, 0.91f, 0.88f, 0.99f);
+            var detailCardArea = Ui.Anchor(Ui.Rect(dim, "DetailedFrontCard"), 0.34f, 0.045f, 0.66f, 0.955f);
+            CardDetailedFace(detailCardArea, clueId, distorted);
 
-            var expandedCardArea = Ui.Anchor(Ui.Rect(panel, "ExpandedCard"), 0.055f, 0.11f, 0.365f, 0.89f);
-            CardFace(expandedCardArea, clueId, false, () => { }, 1.5f);
-
-            var bodyHeader = Ui.Label(panel, "자료 내용", 23, new Color(0.81f, 0.73f, 0.61f), TextAnchor.MiddleLeft);
-            Ui.Anchor(bodyHeader.rectTransform, 0.41f, 0.83f, 0.92f, 0.9f);
-            var bodyArea = Ui.Anchor(Ui.Rect(panel, "FullCardTextArea"), 0.405f, 0.14f, 0.93f, 0.82f);
-            var bodyContent = Ui.Scroll(bodyArea, new Color(0.055f, 0.05f, 0.045f, 0.96f));
-            var bodyText = Ui.Line(bodyContent, PlaytestTexts.MaterialBody(S, clueId), 25, new Color(0.9f, 0.87f, 0.81f));
-            bodyText.margin = new Vector4(20f, 18f, 20f, 18f);
-            bodyText.lineSpacing = 6f;
-
-            var close = Ui.Button(panel, "닫기", CloseSubmittedCardDetails, true, 52f, new Color(0.34f, 0.12f, 0.09f, 1f), 22);
-            Ui.Anchor(close.GetComponent<RectTransform>(), 0.88f, 0.02f, 0.97f, 0.1f);
+            var closeArea = Ui.Anchor(Ui.Rect(dim, "CloseDetail"), 0.64f, 0.91f, 0.70f, 0.98f);
+            var closeImage = closeArea.gameObject.AddComponent<Image>();
+            closeImage.color = new Color(0, 0, 0, 0.01f);
+            closeImage.raycastTarget = true;
+            var closeText = Ui.Label(closeArea, "×", 34, Color.white, TextAnchor.MiddleCenter);
+            Ui.Stretch(closeText.rectTransform);
+            var closeButton = closeArea.gameObject.AddComponent<Button>();
+            closeButton.targetGraphic = closeImage;
+            closeButton.onClick.AddListener(CloseSubmittedCardDetails);
         }
+
+        private void CardDetailedFace(RectTransform parent, string clueId, bool distorted)
+        {
+            var card = Ui.Rect(parent, "CardDetailFace_" + clueId);
+            Ui.Stretch(card);
+            var image = CardImage(card, CardDetailFrontUv);
+            image.raycastTarget = false;
+            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -7);
+
+            string titleText = PlaytestTexts.MaterialTitle(S, clueId);
+            if (distorted) titleText += " · 왜곡하여 제출";
+            var heading = Ui.Label(card, titleText, 23, distorted ? ReportScreen.InkRed : ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(heading.rectTransform, 0.13f, 0.835f, 0.87f, 0.925f);
+            heading.fontStyle = TMPro.FontStyles.Bold;
+            heading.enableAutoSizing = true;
+            heading.fontSizeMin = 14;
+            heading.fontSizeMax = 27;
+
+            var bodyArea = Ui.Anchor(Ui.Rect(card, "DetailedDescription"), 0.13f, 0.13f, 0.87f, 0.81f);
+            var bodyContent = Ui.Scroll(bodyArea, new Color(0, 0, 0, 0));
+            var bodyText = Ui.Line(bodyContent, PlaytestTexts.MaterialBody(S, clueId), 20, ReportScreen.Ink);
+            bodyText.margin = new Vector4(12f, 10f, 12f, 10f);
+            bodyText.lineSpacing = 3f;
+            bodyText.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            bodyText.overflowMode = TMPro.TextOverflowModes.Overflow;
+        }
+
 
         private void CloseSubmittedCardDetails()
         {
@@ -474,7 +520,7 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private void CardFace(RectTransform parent, string clueId, bool selected, UnityEngine.Events.UnityAction onClick, float textScale = 1f)
+        private RectTransform CardFace(RectTransform parent, string clueId, bool selected, UnityEngine.Events.UnityAction onClick, float textScale = 1f)
         {
             var s = S;
             var card = Ui.Rect(parent, "Card_" + clueId);
@@ -526,6 +572,8 @@ namespace CaseFileOmission.Playtest
                     e.GetComponent<Image>().raycastTarget = false;
                 }
             }
+
+            return card;
         }
 
         /// <summary>임시 자동 플레이가 카드를 제시한 뒤 테이블과 손패 UI를 갱신한다.</summary>
@@ -820,4 +868,52 @@ namespace CaseFileOmission.Playtest
         };
 
     }
+
+    /// <summary>카드를 옆으로 돌려 뒷면을 보여 주는 짧은 전환 연출.</summary>
+    public sealed class CardFlipAnimator : MonoBehaviour
+    {
+        private bool _playing;
+
+        public void Play(RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
+        {
+            if (_playing || card == null || front == null || back == null) return;
+            StartCoroutine(FlipRoutine(card, front, back, atHalfway, completed));
+        }
+
+        private System.Collections.IEnumerator FlipRoutine(
+            RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
+        {
+            _playing = true;
+            Vector3 startScale = card.localScale;
+            Quaternion startRotation = card.localRotation;
+            const float duration = 0.28f;
+            float elapsed = 0f;
+            bool switched = false;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                Vector3 scale = startScale;
+                scale.x = startScale.x * Mathf.Abs(Mathf.Cos(t * Mathf.PI));
+                card.localScale = scale;
+
+                if (!switched && t >= 0.5f)
+                {
+                    front.SetActive(false);
+                    back.SetActive(true);
+                    atHalfway?.Invoke();
+                    switched = true;
+                }
+
+                yield return null;
+            }
+
+            card.localScale = startScale;
+            card.localRotation = startRotation;
+            _playing = false;
+            completed?.Invoke();
+        }
+    }
+
 }
