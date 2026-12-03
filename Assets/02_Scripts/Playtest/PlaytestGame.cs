@@ -1809,6 +1809,14 @@ namespace CaseFileOmission.Playtest
             Desk.SetLabelsVisible(!_phone.InCall && !_deskFocused);
             UpdateDeskFocusReturn();
 
+            // 이동 입력은 카메라 보간 상태와 분리한다. 전환 플래그가 남아 있어도
+            // 실제 대화·창·전화·모달이 닫혀 있고 현장 화면이면 WASD를 처리한다.
+            bool movementUiBlocked = _phone.InCall || WindowLayer.childCount > 0
+                || _modalLayer.childCount > 0 || _field.DialogueOpen
+                || (_caseBoard != null && _caseBoard.IsOpen);
+            if (Current == View.Board && !movementUiBlocked)
+                UpdatePlayerMovement(kb);
+
             bool blocked = _phone.InCall || _cameraMoving || _unfoldTransition || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen
                 || (_caseBoard != null && _caseBoard.IsOpen);
 
@@ -1838,8 +1846,6 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
-                // 조사 화면에서 실제 이동 입력을 처리한다. UI·대화·전환 차단을 통과한 프레임에만 실행된다.
-                UpdatePlayerMovement(kb);
                 if (kb != null && kb.eKey.wasPressedThisFrame) InteractNearest();
                 if (kb != null && kb.fKey.wasPressedThisFrame) ConfirmShot();
                 if (kb != null && kb.rKey.wasPressedThisFrame) Act(Session.Reload(), "재장전했다.");
@@ -2947,54 +2953,46 @@ namespace CaseFileOmission.Playtest
             }
             _missingPlayerBoxColliderWarningLogged = false;
 
-            var blockersAtStart = Blockers(from);
-            float currentWallDepth = Board.GeneratedWallPenetrationDepth(from, PlayerRadius, PlayerCapsuleHeight);
+            Bounds currentPlayerBounds = moveCollider.bounds;
 
             bool Blocked(Vector3 candidate)
             {
-                // Capsule은 실제 Collider를 추가하는 것이 아니라, 예전과 동일한 Physics.OverlapCapsule 질의다.
+                // 기존 BoxCollider의 실제 월드 경계를 후보 위치로 평행 이동해 겹침 깊이를 비교한다.
+                // 캡슐 질의는 장애물 후보 검색에만 쓰며, 실제 Collider 컴포넌트는 추가하지 않는다.
+                Vector3 delta = candidate - from;
+                Bounds candidatePlayerBounds = new Bounds(currentPlayerBounds.center + delta, currentPlayerBounds.size);
+
                 foreach (var obstacle in Blockers(candidate))
                 {
-                    // 시작 위치에서 겹치지 않던 가구·벽 충돌체에 새로 들어가는 것은 금지한다.
-                    if (!blockersAtStart.Contains(obstacle))
-                        return true;
+                    if (obstacle == null) continue;
 
-                    // 시작부터 겹친 가구는 기존 BoxCollider의 실제 겹침이 더 깊어질 때만 막는다.
-                    bool currentlyOverlaps = Physics.ComputePenetration(
-                        moveCollider,
-                        moveCollider.transform.position,
-                        moveCollider.transform.rotation,
-                        obstacle,
-                        obstacle.transform.position,
-                        obstacle.transform.rotation,
-                        out _,
-                        out float currentDepth);
-
-                    Vector3 candidateColliderPosition = moveCollider.transform.position + (candidate - from);
-                    bool candidateOverlaps = Physics.ComputePenetration(
-                        moveCollider,
-                        candidateColliderPosition,
-                        moveCollider.transform.rotation,
-                        obstacle,
-                        obstacle.transform.position,
-                        obstacle.transform.rotation,
-                        out _,
-                        out float candidateDepth);
-
+                    float currentDepth = BoundsPenetrationDepth(obstacle.bounds, currentPlayerBounds);
+                    float candidateDepth = BoundsPenetrationDepth(obstacle.bounds, candidatePlayerBounds);
                     const float collisionTolerance = 0.002f;
-                    if (candidateOverlaps
-                        && (!currentlyOverlaps || candidateDepth > currentDepth + collisionTolerance))
+
+                    // 새 장애물과 겹치거나 기존 장애물 안쪽으로 더 들어갈 때만 막는다.
+                    // 시작부터 겹친 가구를 따라 옆으로 이동하거나 빠져나오는 것은 허용한다.
+                    if (candidateDepth > collisionTolerance
+                        && candidateDepth > currentDepth + collisionTolerance)
                         return true;
                 }
 
-                // 코드로 만든 벽에는 Collider를 추가하지 않는다. 기존 벽 Renderer 경계로만 판정한다.
+                // 생성 벽은 Collider가 없으므로 같은 캡슐 크기의 렌더 경계 판정을 유지한다.
                 float candidateWallDepth = Board.GeneratedWallPenetrationDepth(candidate, PlayerRadius, PlayerCapsuleHeight);
+                float currentWallDepth = Board.GeneratedWallPenetrationDepth(from, PlayerRadius, PlayerCapsuleHeight);
                 const float wallTolerance = 0.002f;
-                if (candidateWallDepth > wallTolerance
-                    && (currentWallDepth <= wallTolerance || candidateWallDepth > currentWallDepth + wallTolerance))
-                    return true;
+                return candidateWallDepth > wallTolerance
+                    && (currentWallDepth <= wallTolerance || candidateWallDepth > currentWallDepth + wallTolerance);
+            }
 
-                return false;
+            static float BoundsPenetrationDepth(Bounds obstacle, Bounds player)
+            {
+                if (!obstacle.Intersects(player)) return 0f;
+                float x = Mathf.Min(obstacle.max.x, player.max.x) - Mathf.Max(obstacle.min.x, player.min.x);
+                float y = Mathf.Min(obstacle.max.y, player.max.y) - Mathf.Max(obstacle.min.y, player.min.y);
+                float z = Mathf.Min(obstacle.max.z, player.max.z) - Mathf.Max(obstacle.min.z, player.min.z);
+                if (x <= 0f || y <= 0f || z <= 0f) return 0f;
+                return Mathf.Min(x, Mathf.Min(y, z));
             }
 
             if (Blocked(to))
