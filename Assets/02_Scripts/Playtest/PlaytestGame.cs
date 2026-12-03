@@ -105,6 +105,7 @@ namespace CaseFileOmission.Playtest
 
         // F8 게임플레이 트레일러 녹화 모드. 임시 세션만 사용하며 저장 슬롯은 읽거나 덮어쓰지 않는다.
         private bool _trailerRecordingMode;
+        private bool _trailerCollectingEvidence;
         private bool _trailerCameraPoseCaptured;
         private const float TrailerCameraDistance = 4.4f;
         private const float TrailerCameraPitch = 25f;
@@ -2082,6 +2083,7 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         private void AutoPlayTryWriteContractReport()
         {
+            if (_trailerCollectingEvidence) return;
             var session = Session;
             if (session?.CurrentContract == null || session.Report == null || session.IsGameOver)
                 return;
@@ -2134,6 +2136,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>조직의 회수 대상이 있는 방에서, 목격 가능 인물이 없을 때만 실제 Steal 행동을 시도한다.</summary>
         private bool AutoPlayTryRecoverOrganizationTarget()
         {
+            if (_trailerCollectingEvidence) return false;
             if (!AutoPlayIsRecoveryCondition() || AutoPlayRecoveryTargetHeld() || Session?.CurrentContract == null)
                 return false;
 
@@ -2184,6 +2187,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>조직이 지정한 범인 관련 단서를 기존 물리적 증거 조작 시스템으로 은폐한다.</summary>
         private void AutoPlayTryConcealOrganizationTargets()
         {
+            if (_trailerCollectingEvidence) return;
             var session = Session;
             var condition = session?.CurrentContract?.OrgCondition;
             if (condition == null
@@ -2431,6 +2435,16 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
+            // 카드게임 장면까지 재생을 마친 뒤 F8을 다시 누르면 녹화 모드만 종료한다.
+            if (_trailerRecordingMode && _autoPlayRoutine == null)
+            {
+                _trailerRecordingMode = false;
+                _trailerCameraPoseCaptured = false;
+                _autoPlaySession = false;
+                RestoreTrailerAudio();
+                return;
+            }
+
             // 실제 플레이 중인 세션은 교체하지 않는다. 기존 F8 임시 세션은 새 녹화 세션으로 바꿀 수 있다.
             if (Session != null && Current != View.Title && !_autoPlaySession)
             {
@@ -2546,31 +2560,123 @@ namespace CaseFileOmission.Playtest
 사건이 어떻게 기억될지를 결정하는 사람이 되었다.",
                     2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
-                // 전화 장면은 실제 플레이어가 대사를 넘기고 의뢰 수락 여부를 고른다.
+                // 조직 전화 장면: 실제 전화 UI와 수화기 연출을 보여 주고, 트레일러에서는 첫 번째 선택으로 의뢰를 수락한다.
                 Desk?.SetRinging(true);
                 yield return new WaitForSecondsRealtime(0.75f);
-                StartPhoneCall(autoAdvance: false);
-                while (_phone != null && _phone.InCall)
+                StartPhoneCall(autoAdvance: true);
+                float phoneDeadline = Time.realtimeSinceStartup + 120f;
+                while (_phone != null && _phone.InCall && Time.realtimeSinceStartup < phoneDeadline)
                     yield return null;
+                if (_phone != null && _phone.InCall)
+                {
+                    _phone.CancelCall();
+                    AutoPlayTrace("TRAILER_PHONE_TIMEOUT", "전화 장면 제한 시간이 지나 다음 장면으로 이동합니다.", true);
+                }
 
-                // 여기서 자동 연출을 멈춘다. 이후 컴퓨터 열람부터 최종 보고서까지 전부 일반 입력으로 진행한다.
-                // 시스템은 방 이동·조사·단서 획득·시간 경과·회의 선택·카드 제출·보고서 정답 입력을 대신하지 않는다.
-                completionStatus = "F8 수동 플레이 촬영 중";
-                AutoPlayTrace("TRAILER_MANUAL_HANDOFF",
-                    "전화 장면 종료. 이후 플레이는 전부 사용자 입력으로 진행합니다. " + AutoPlaySnapshot(),
-                    true);
-                EndAutoPlayDiagnostics("자동 진행 종료 — 수동 플레이로 인계");
-
-                var manualSession = Session;
-                while (manualSession != null
-                    && Session == manualSession
-                    && !manualSession.IsGameOver
-                    && Current != View.Title)
+                // 실제 접이식 게임보드를 펼쳐 플레이어 체스말 뒤쪽 카메라로 진입한다.
+                Interact(DeskObjectKind.ToScene);
+                float boardDeadline = Time.realtimeSinceStartup + 35f;
+                while ((Current != View.Board || _unfoldTransition) && Time.realtimeSinceStartup < boardDeadline)
                     yield return null;
+                if (Current != View.Board) GoBoard();
+                yield return FadeTransitionCover(false, 0.45f);
+                yield return new WaitForSecondsRealtime(0.4f);
 
-                completionStatus = "F8 수동 플레이 촬영 종료";
+                // 컷 1: 플레이어가 실제 방 이동 규칙을 사용해 NPC가 있는 방까지 걸어간다.
+                yield return TrailerShowNpcDialogueShot();
 
-                AutoPlayTrace("TRAILER_MANUAL_SESSION_ENDED", AutoPlaySnapshot(), true);
+                // 컷 2: 암전 후 다른 조사 장소로 연결하고, 오브젝트에 다가가는 이동 장면을 보여 준다.
+                yield return FadeTransitionCover(true, 0.4f);
+                var clueTarget = FindTrailerUninvestigatedObject();
+                if (clueTarget != null)
+                {
+                    yield return TrailerMovePlayerToRoom(clueTarget.RoomId);
+                    var objectPosition = Board.ObjectPosition(clueTarget.ObjectId);
+                    if (objectPosition.HasValue)
+                    {
+                        yield return FadeTransitionCover(false, 0.4f);
+
+                        var playerPiece = Board.PlayerPiece(Session);
+                        Vector3 away = playerPiece != null
+                            ? playerPiece.position - objectPosition.Value
+                            : Vector3.right;
+                        away.y = 0f;
+                        if (away.sqrMagnitude < 0.001f) away = Vector3.right;
+                        Board.WalkPlayerTo(Session,
+                            objectPosition.Value + away.normalized * 0.82f,
+                            Session.PlayerRoom);
+                        yield return WaitForTrailerPlayerMovement();
+                        yield return new WaitForSecondsRealtime(0.45f);
+
+                        // 컷 3: 실제 오브젝트 상호작용과 새로 획득한 자료의 기존 보고서 화면.
+                        var beforeClues = new HashSet<string>(
+                            Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
+                        ObjectInteraction(clueTarget.ObjectId);
+                        if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
+                            yield return AdvanceTrailerDialogue(0.85f, 0);
+                        else
+                            yield return new WaitForSecondsRealtime(0.55f);
+
+                        var newClues = Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId)
+                            .Where(id => !beforeClues.Contains(id)).ToList();
+                        if (newClues.Count > 0)
+                            yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
+                    }
+                }
+
+                // 남은 증거는 화면을 완전히 가린 상태에서 기존 조사·대화·증거 획득 규칙으로 준비한다.
+                // 보고서 답안은 자동 작성하지 않는다. 화면에 드러나는 플레이 장면은 위 컷들로만 구성한다.
+                yield return FadeTransitionCover(true, 0.45f);
+                _trailerCollectingEvidence = true;
+                yield return TemporaryAutoPlayInvestigation(
+                    nested: true,
+                    cycle: 1,
+                    prepareMeetingOnly: true);
+                _trailerCollectingEvidence = false;
+
+                if (Current != View.Meeting || Session == null
+                    || Session.State.CurrentPhase != GamePhase.Investigation
+                    || !Session.State.IsTimeBlockEnded)
+                {
+                    AutoPlayTrace("TRAILER_MEETING_PREP_FAILED",
+                        "암전 중 증거 수집을 마쳤지만 회의 준비 화면으로 전환하지 못했습니다. " + AutoPlaySnapshot(), true);
+                    completionStatus = "트레일러 회의 준비 실패";
+                    yield break;
+                }
+
+                // 실제 회의 준비 화면에 단서 카드를 하나씩 선택 표시한다.
+                var selectedClues = _meeting.GetAutomatedHandPreviewIds();
+                if (selectedClues.Count == 0)
+                {
+                    AutoPlayTrace("TRAILER_NO_HAND_CARDS",
+                        "증거 수집 후 회의 준비 화면에 선택할 보유 자료가 없습니다. " + AutoPlaySnapshot(), true);
+                    completionStatus = "트레일러 보유 단서 없음";
+                    yield break;
+                }
+
+                yield return FadeTransitionCover(false, 0.45f);
+                foreach (var clueId in selectedClues)
+                {
+                    _meeting.PreviewAutomatedHandCard(clueId);
+                    yield return new WaitForSecondsRealtime(0.42f);
+                }
+                yield return new WaitForSecondsRealtime(1.0f);
+
+                // 선택 화면의 실제 GameSession.StartMeeting 판정으로 카드게임 화면에 진입한다.
+                if (!_meeting.StartAutomatedMeeting(
+                    out int selectedCount,
+                    out int availableCount,
+                    out string failureReason))
+                {
+                    AutoPlayTrace("TRAILER_MEETING_START_FAILED", failureReason ?? "회의 시작 실패", true);
+                    completionStatus = "트레일러 카드게임 시작 실패";
+                    yield break;
+                }
+
+                AutoPlayTrace("TRAILER_CARD_GAME_READY",
+                    $"회의 준비 카드 {selectedCount}장 선택 완료 / 보유 자료 {availableCount}장. {AutoPlaySnapshot()}", true);
+                yield return new WaitForSecondsRealtime(4.5f);
+                completionStatus = "F8 트레일러 카드게임 화면 유지";
             }
             // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
             // 예외는 Unity Console에 기록되며 CaptureAutoPlayUnityLog가 자동 재생 진단 로그에도 남긴다.
@@ -2579,14 +2685,103 @@ namespace CaseFileOmission.Playtest
                 _autoPlayRoutine = null;
                 // 정상 완료 뒤에는 녹화 종료 시점까지 무음을 유지한다.
                 // 실패·예외로 끝난 경우에는 오디오를 원래 상태로 복구한다.
-                if (completionStatus != "F8 수동 플레이 촬영 중")
+                if (completionStatus != "F8 트레일러 카드게임 화면 유지")
                 {
                     _trailerRecordingMode = false;
+                    _trailerCameraPoseCaptured = false;
                     RestoreTrailerAudio();
                 }
                 if (_autoPlayDiagnosticsActive)
                     EndAutoPlayDiagnostics(completionStatus);
             }
+        }
+
+        /// <summary>실제 MovePlayer 규칙과 체스말 이동 애니메이션으로 목표 방까지 이동한다.</summary>
+        private System.Collections.IEnumerator TrailerMovePlayerToRoom(string targetRoom)
+        {
+            var session = Session;
+            if (session == null || string.IsNullOrEmpty(targetRoom) || session.PlayerRoom == targetRoom)
+                yield break;
+
+            var path = session.Rooms.FindPath(session.PlayerRoom, targetRoom);
+            if (path == null) yield break;
+
+            foreach (var roomId in path)
+            {
+                if (Session != session || session.State.CurrentPhase != GamePhase.Investigation
+                    || session.State.IsTimeBlockEnded || roomId == session.PlayerRoom)
+                    break;
+
+                var move = session.MovePlayer(roomId);
+                if (!move.Success)
+                {
+                    AutoPlayTrace("TRAILER_MOVE_FAILED",
+                        $"목표 방={roomId}; {PlaytestTexts.Failure(move.Failure)}", true);
+                    break;
+                }
+
+                AfterStateChange(true);
+                yield return WaitForTrailerPlayerMovement();
+            }
+        }
+
+        /// <summary>실제 NPC 위치까지 걸어가 TalkTo 대화 UI를 보여 준다.</summary>
+        private System.Collections.IEnumerator TrailerShowNpcDialogueShot()
+        {
+            var session = Session;
+            if (session?.CurrentContract == null || Current != View.Board)
+                yield break;
+
+            var npcs = session.Npcs.GetByContract(session.CurrentContract.ContractId)
+                .Where(n => n.IsAlive && session.Occupancy.HasPosition(n.NpcId))
+                .ToList();
+            var targetNpc = npcs.FirstOrDefault(n => session.Occupancy.GetRoom(n.NpcId) != session.PlayerRoom)
+                ?? npcs.FirstOrDefault();
+            if (targetNpc == null) yield break;
+
+            string roomId = session.Occupancy.GetRoom(targetNpc.NpcId);
+            yield return TrailerMovePlayerToRoom(roomId);
+            if (Session != session || session.State.CurrentPhase != GamePhase.Investigation
+                || session.State.IsTimeBlockEnded)
+                yield break;
+
+            var npcPosition = Board.PiecePosition(targetNpc.NpcId);
+            var player = Board.PlayerPiece(session);
+            if (!npcPosition.HasValue) yield break;
+
+            Vector3 away = player != null ? player.position - npcPosition.Value : Vector3.right;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.001f) away = Vector3.right;
+            Board.WalkPlayerTo(session, npcPosition.Value + away.normalized * 1.05f, roomId);
+            yield return WaitForTrailerPlayerMovement();
+            yield return new WaitForSecondsRealtime(0.55f);
+
+            // NPC가 다른 사람과 대화 중일 때는 실제 선택지 중 「말을 건다」를 선택한다.
+            int exchangeCount = session.CurrentOverhearableExchanges().Count;
+            NpcInteraction(targetNpc.NpcId);
+            if (exchangeCount > 0 && _field.DialogueOpen && _field.ActiveChoiceCount > 0)
+            {
+                int talkChoice = session.State.RemainingTimeSlots >= GameSession.OverhearCost ? 1 : 0;
+                yield return AdvanceTrailerDialogue(0.85f, talkChoice);
+            }
+
+            if (_field.DialogueOpen)
+                yield return AdvanceTrailerDialogue(1.15f);
+        }
+
+        /// <summary>아직 조사하지 않은 실제 현장 오브젝트를 찾는다.</summary>
+        private ContractContent.MaterialDefinition FindTrailerUninvestigatedObject()
+        {
+            if (Session?.CurrentContract == null || Board == null) return null;
+            return Session.Materials
+                .Where(m => m.Acquisition == ContractContent.MaterialAcquisition.InvestigateRoom
+                    && !string.IsNullOrEmpty(m.ObjectId)
+                    && !Session.InvestigatedObjectIds.Contains(m.ObjectId)
+                    && Board.ObjectPosition(m.ObjectId).HasValue)
+                .OrderBy(m => m.RoomId == Session.PlayerRoom ? 1 : 0)
+                .ThenBy(m => m.RoomId, StringComparer.Ordinal)
+                .ThenBy(m => m.ObjectId, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         /// <summary>검은 화면에 타자기 글자 연출을 띄운다. 도입부에서는 글자와 배경을 분리해 순차적으로 페이드한다.</summary>
@@ -2946,7 +3141,9 @@ namespace CaseFileOmission.Playtest
         /// <summary>방금 얻은 자료를 기존 의뢰 보고서에서 선택해 사진과 설명을 보여 준다.</summary>
         private System.Collections.IEnumerator ShowTrailerReportForClue(string clueId)
         {
-            if (string.IsNullOrEmpty(clueId) || Session?.CurrentContract == null
+            if (_trailerCollectingEvidence
+                || string.IsNullOrEmpty(clueId)
+                || Session?.CurrentContract == null
                 || !Session.Clues.Exists(clueId))
                 yield break;
 
@@ -2958,7 +3155,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>한 방의 조사 오브젝트로 걸어가 실제 InvestigateObject 상호작용을 하고 새 단서를 보고서에서 확인한다.</summary>
-        private System.Collections.IEnumerator TrailerInvestigateRoom(string roomId)
+        private System.Collections.IEnumerator TrailerInvestigateRoom(string roomId, bool collectAllObjects = false)
         {
             var session = Session;
             if (session == null || session.CurrentContract == null || session.State.IsTimeBlockEnded)
@@ -2981,7 +3178,9 @@ namespace CaseFileOmission.Playtest
             if (objectIds.Count == 0)
             {
                 // 이 방에 개별 오브젝트가 없거나 단서가 떨어져 있는 경우에는 기존 방 조사 행동을 사용한다.
-                if (session.State.RemainingTimeSlots <= GameSession.InvestigateCost)
+                if (collectAllObjects
+                    ? session.State.RemainingTimeSlots < GameSession.InvestigateCost
+                    : session.State.RemainingTimeSlots <= GameSession.InvestigateCost)
                     yield break;
 
                 Vector3 roomCenter = BoardView.RoomCenter(roomId);
@@ -3002,9 +3201,9 @@ namespace CaseFileOmission.Playtest
                     AutoPlayTryWriteContractReport();
                     var newClues = session.Clues.GetAllClueIds(session.CurrentContract.ContractId)
                         .Where(id => !beforeRoomClues.Contains(id)).ToList();
-                    if (newClues.Count > 0)
+                    if (newClues.Count > 0 && !_trailerCollectingEvidence)
                         yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
-                    else
+                    else if (newClues.Count == 0 && !_trailerCollectingEvidence)
                     {
                         _field.ShowDialogue("나", new[] { "이 방에서 더 확인할 흔적은 없다." }, null);
                         yield return AdvanceTrailerDialogue(0.8f);
@@ -3018,13 +3217,16 @@ namespace CaseFileOmission.Playtest
                 yield break;
             }
 
-            // 한 번의 F8 조사에서는 한 방의 실제 오브젝트를 최대 두 곳까지 살펴본다.
-            foreach (string objectId in objectIds.Take(2))
+            // 공개 컷에서는 최대 두 곳만 보여 주고, 암전 중 증거 준비에서는 남은 오브젝트를 모두 조사한다.
+            var objectsToInvestigate = collectAllObjects ? objectIds : objectIds.Take(2);
+            foreach (string objectId in objectsToInvestigate)
             {
                 if (Session != session || session.IsGameOver
                     || session.State.CurrentPhase != GamePhase.Investigation
                     || session.State.IsTimeBlockEnded
-                    || session.State.RemainingTimeSlots <= GameSession.InvestigateCost)
+                    || (collectAllObjects
+                        ? session.State.RemainingTimeSlots < GameSession.InvestigateCost
+                        : session.State.RemainingTimeSlots <= GameSession.InvestigateCost))
                     break;
 
                 var objectPosition = Board.ObjectPosition(objectId);
@@ -3064,16 +3266,20 @@ namespace CaseFileOmission.Playtest
                 {
                     RecordAutoPlayAction("오브젝트 상호작용 " + ContractContent.CaseCatalog.ObjectName(objectId),
                         true, "플레이어가 오브젝트까지 걸어가 E 상호작용으로 실제 InvestigateObject를 실행");
-                    yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
+                    if (!_trailerCollectingEvidence)
+                        yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
                 }
                 else
                 {
                     RecordAutoPlayAction("오브젝트 상호작용 " + ContractContent.CaseCatalog.ObjectName(objectId),
                         true, "오브젝트에 접근해 실제 조사 행동을 실행했으며 새 단서는 없음");
-                    _field.ShowDialogue("나",
-                        new[] { ContractContent.CaseCatalog.ObjectName(objectId) + "을(를) 살펴봤지만 특별한 흔적은 없다." },
-                        null);
-                    yield return AdvanceTrailerDialogue(0.8f);
+                    if (!_trailerCollectingEvidence)
+                    {
+                        _field.ShowDialogue("나",
+                            new[] { ContractContent.CaseCatalog.ObjectName(objectId) + "을(를) 살펴봤지만 특별한 흔적은 없다." },
+                            null);
+                        yield return AdvanceTrailerDialogue(0.8f);
+                    }
                 }
 
                 yield return WaitForTrailerPlayerMovement();
@@ -3147,10 +3353,14 @@ namespace CaseFileOmission.Playtest
                 GoMeeting();
         }
 
-        private System.Collections.IEnumerator TemporaryAutoPlayInvestigation(bool nested = false, int cycle = 1)
+        private System.Collections.IEnumerator TemporaryAutoPlayInvestigation(
+            bool nested = false,
+            int cycle = 1,
+            bool prepareMeetingOnly = false)
         {
             // StartCoroutine가 반환해 코루틴 핸들을 저장할 수 있게 첫 프레임을 양보한다.
             yield return null;
+            int maxBlocks = prepareMeetingOnly ? 6 : AutoPlayMaxBlocks;
             var visitedRooms = new HashSet<string>();
             var talkedNpcIds = new HashSet<string>();
             bool trailerOverheard = false;
@@ -3162,7 +3372,7 @@ namespace CaseFileOmission.Playtest
                 AutoPlayTrace("INVESTIGATION_BEGIN", $"cycle={cycle}/{AutoPlayMaxContractCycles}; {AutoPlaySnapshot()}", true);
                 while (Session != null && !Session.IsGameOver
                        && Session.State.CurrentPhase == GamePhase.Investigation
-                       && completedBlocks < AutoPlayMaxBlocks)
+                       && completedBlocks < maxBlocks)
                 {
                     visitedRooms.Clear();
                     var attemptedRecoveryRoomsThisBlock = new HashSet<string>();
@@ -3259,7 +3469,7 @@ namespace CaseFileOmission.Playtest
                             if (_trailerRecordingMode)
                             {
                                 visitedRooms.Add(targetRoom);
-                                yield return TrailerInvestigateRoom(targetRoom);
+                                yield return TrailerInvestigateRoom(targetRoom, collectAllObjects: prepareMeetingOnly);
                             }
                             else
                             {
@@ -3365,7 +3575,8 @@ namespace CaseFileOmission.Playtest
                     if (!Session.State.IsTimeBlockEnded)
                     {
                         // F8은 오전·오후 조사 구간을 실제 흐름대로 진행하고, 마지막 구간에서만 경찰에게 회의를 요청한다.
-                        if (_trailerRecordingMode && completedBlocks + 1 >= AutoPlayMaxBlocks)
+                        if (_trailerRecordingMode && !_trailerCollectingEvidence
+                            && completedBlocks + 1 >= maxBlocks)
                         {
                             yield return TrailerRequestMeetingFromPolice();
                         }
@@ -3388,7 +3599,7 @@ namespace CaseFileOmission.Playtest
                     AutoPlayTryConcealOrganizationTargets();
                     AutoPlayTrace("ORG_OBJECTIVE_PROGRESS",
                         $"goal={Session.CurrentContract.OrgCondition.Type}; recoveryHeld={AutoPlayRecoveryTargetHeld()}; concealTargetsSatisfied={AutoPlayConcealTargetsSatisfied()}; heldClues={heldCount}", true);
-                    if (completedBlocks >= AutoPlayMaxBlocks)
+                    if (completedBlocks >= maxBlocks)
                         break;
 
                     var advance = Session.AdvanceToNextTimeBlock();
@@ -3409,7 +3620,7 @@ namespace CaseFileOmission.Playtest
                     AutoPlayTryWriteContractReport();
                     AutoPlayTryConcealOrganizationTargets();
 
-                    if (_trailerRecordingMode && !_trailerContractReportShown
+                    if (_trailerRecordingMode && !prepareMeetingOnly && !_trailerContractReportShown
                         && Session.CurrentContract != null && Current == View.Board)
                     {
                         _trailerContractReportShown = true;
@@ -3419,12 +3630,22 @@ namespace CaseFileOmission.Playtest
                         yield return new WaitForSecondsRealtime(0.8f);
                     }
 
-                    if (_trailerRecordingMode && Current != View.Meeting && !Session.State.IsTimeBlockEnded)
+                    if (_trailerRecordingMode && !_trailerCollectingEvidence
+                        && Current != View.Meeting && !Session.State.IsTimeBlockEnded)
                         yield return TrailerRequestMeetingFromPolice();
                     if (Session != null && !Session.IsGameOver
                         && Session.State.CurrentPhase == GamePhase.Investigation
                         && Session.State.IsTimeBlockEnded && Current != View.Meeting)
                         GoMeeting();
+
+                    if (prepareMeetingOnly)
+                    {
+                        completionStatus = "암전 중 증거 수집 완료 — 회의 준비 화면 진입";
+                        AutoPlayTrace("TRAILER_EVIDENCE_READY_FOR_HAND_SELECTION",
+                            $"보유 단서={Session.Clues.GetHeldByPlayerClueIds(Session.CurrentContract.ContractId).Count}; {AutoPlaySnapshot()}",
+                            true);
+                        yield break;
+                    }
 
                     yield return TemporaryAutoPlayMeetingWithAutomaticHand(true, forceConclusion: cycle >= AutoPlayMaxContractCycles);
                     if (_autoPlayMeetingStartFailed)
