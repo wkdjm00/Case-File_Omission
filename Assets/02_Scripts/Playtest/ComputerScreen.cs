@@ -87,7 +87,7 @@ namespace CaseFileOmission.Playtest
             if (_selectedCase < 0)
                 BuildCaseList(screen, cases);
             else if (_openDocIds.Count >= 2)
-                for (int i = 0; i < 2; i++) BuildDocWindow(screen, cases, i, i == 0 ? 0.086f : 0.519f, 0.481f - 0.086f, i == 0 ? "자료 A" : "자료 B");
+                for (int i = 0; i < 2; i++) BuildDocWindow(screen, cases, i, i == 0 ? 0.086f : 0.519f, 0.481f - 0.086f, null);
             else
                 BuildCaseView(screen, cases);
 
@@ -424,7 +424,8 @@ namespace CaseFileOmission.Playtest
         {
             if (string.IsNullOrWhiteSpace(id) || _openDocIds.Contains(id)) return;
 
-            var read = S.ReadDocument(id);
+            // 컴퓨터 문서 열람은 무료다. 세계 시각·NPC·경찰 행동을 진행하지 않는다.
+            var read = S.ReadDocument(id, spendTime: false);
             if (!read.Success)
             {
                 _message = PlaytestTexts.Failure(read.Failure);
@@ -437,11 +438,8 @@ namespace CaseFileOmission.Playtest
 
             if (_openDocIds.Count >= 2) _openDocIds.RemoveAt(0);
             _openDocIds.Add(id);
-            _message = read.TimeSpent > 0 ? "새 자료를 확인해 1시간이 경과했습니다." : "";
-
-            // 첫 열람으로 세계 시각이 진행되었으면 NPC·경찰 상태와 HUD를 갱신하고 자동 저장한다.
-            _g.AfterStateChange(animatePieces: false);
-            if (S.IsGameOver) return;
+            _message = "";
+            _g.SaveCheckpoint();
             Rebuild();
         }
 
@@ -490,12 +488,6 @@ namespace CaseFileOmission.Playtest
                            $"피해자: {victim} ({PlaytestTexts.PersonCode(contract.Truth.VictimId)})\n담당 경찰: {PlaytestTexts.PoliceName(contract.HandlerPoliceId)}\n" +
                            $"사건 발생일: {contract.IncidentDate} · 인계: {PlaytestTexts.WorldClock(S, GameSession.InvestigationStartMinute(contract))}\n접수 분류: {ContractContent.CaseCatalog.Name(ContractContent.CaseCatalog.RepresentativeSubtypes[contract.PoliceCrimeType], contract.Truth.RepresentativeSubtypeId)}\n\n관련 인물 {PlaytestTexts.AllContractNpcIds(S).Count}명. 인물 신원은 인물 정보 창에서 확인."
                 });
-                entry.Docs.Add(new Doc
-                {
-                    Id = "ORG-" + (GameSession.StableSeed("org" + contract.ContractId) % 9000 + 1000),
-                    Title = "조직 전달 — 의뢰 조건",
-                    Body = "[조직 전달]\n" + PlaytestTexts.Condition(S, contract.OrgCondition)
-                });
                 entry.PersonIds.AddRange(PlaytestTexts.AllContractNpcIds(S));
                 cases.Add(entry);
             }
@@ -515,9 +507,28 @@ namespace CaseFileOmission.Playtest
             }
             cases.Add(main);
 
-            // 06 조직 전달 자료 폴더: 보고서마다 따로 등록, 목록에는 제목·수신 시각·새 자료 표시·열람 여부만 보인다.
-            // 진실 단계명·제공 확률·조건·판정 결과는 보이지 않는다. 전달된 자료는 계속 보관하고 다시 열 수 있다.
+            // 조직 전달 폴더에는 실제 전달된 보조 자료와 현재/최근 의뢰의 조건 기록을 함께 둔다.
             var org = new CaseEntry { Name = "조직 전달 자료" };
+            var conditionContract = S.CurrentContract ?? S.PendingOffer?.Contract ?? S.LastContract;
+            if (conditionContract != null)
+            {
+                string orgCondition = conditionContract.OrgCondition != null && conditionContract.OrgCondition.HasCondition
+                    ? PlaytestTexts.Condition(S, conditionContract.OrgCondition)
+                    : "별도 조직 추가 조건 없음";
+
+                org.Docs.Add(new Doc
+                {
+                    Id = "CONDITION-" + conditionContract.ContractId,
+                    Title = "조직 전달 — 의뢰 조건",
+                    Body = "[의뢰 내용]\n" +
+                           $"사건 유형: {PlaytestTexts.Crime(conditionContract.PoliceCrimeType)}\n" +
+                           $"사건 장소: 주택 — {PlaytestTexts.Room(S.Campaign.SceneRoomId)}\n" +
+                           "의뢰 내용: 사건의 정황을 조사하고 관련 자료를 확인한다.\n\n" +
+                           "[조직 추가 조건]\n" + orgCondition
+                });
+            }
+
+            // 전달된 보조 자료는 계속 보관하고 다시 열 수 있다. 목록에는 제목·수신 시각·새 자료 표시·열람 여부만 보인다.
             foreach (var state in S.DeliveredOrgReports)
             {
                 var def = Organization.OrgSupplementarySupportService.GetDefinition(state.Id);
