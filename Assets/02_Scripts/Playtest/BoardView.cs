@@ -250,7 +250,12 @@ namespace CaseFileOmission.Playtest
             float visualWidth = passage.Width + wallThickness;
             float visualDepth = passage.Depth + wallThickness;
             floor.transform.localScale = new Vector3(visualWidth, 0.1f, visualDepth);
-            Destroy(floor.GetComponent<Collider>());
+            var passageCollider = floor.GetComponent<Collider>();
+            if (passageCollider != null)
+            {
+                passageCollider.enabled = false;
+                Destroy(passageCollider);
+            }
             var renderer = floor.GetComponent<Renderer>();
             renderer.material = MakeMaterial(FloorColor(HouseLayoutFactory.CorridorStairs));
             var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
@@ -275,22 +280,17 @@ namespace CaseFileOmission.Playtest
             root.SetParent(parent, false);
             root.position = new Vector3(room.CenterX, 0, room.CenterZ);
 
-            var floorMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floorMarker.name = "Floor";
+            // 방 바닥 표식은 방 ID용 빈 오브젝트다. 보이지 않는 바닥 큐브/콜라이더를 만들지 않는다.
+            var floorMarker = new GameObject("Floor");
             floorMarker.transform.SetParent(root, false);
-            floorMarker.transform.localScale = new Vector3(room.Width + TempLayoutV1.WallThickness, 0.1f, room.Depth + TempLayoutV1.WallThickness);
-            floorMarker.transform.localPosition = new Vector3(0, -0.05f, 0);
-            // 이 표시는 방 ID·클릭 판정용일 뿐이며, 렌더링이나 충돌체를 추가하지 않는다.
-            Destroy(floorMarker.GetComponent<Collider>());
+            floorMarker.transform.localPosition = Vector3.zero;
             floorMarker.AddComponent<RoomFloorMarker>().RoomId = room.RoomId;
-            var markerRenderer = floorMarker.GetComponent<Renderer>();
-            markerRenderer.enabled = false;
 
-            // 방 프리팹에 바닥이 있으면 그 메쉬·재질·UV·크기를 그대로 보여 준다.
+            // 방 프리팹에 바닥이 있으면 해당 메쉬·재질·UV·크기를 그대로 표시한다.
             var prefabFloor = PlaceRoomPrefab(root, room);
             Renderer floorRenderer = prefabFloor != null ? prefabFloor.GetComponent<Renderer>() : null;
 
-            // 프리팹이 없는 복도는 현관 홀 프리팹의 바닥 재질을 사용하되, 가구나 방 바닥은 재가공하지 않는다.
+            // 프리팹이 없는 복도만 현관 홀 프리팹의 재질을 사용한 시각 바닥으로 만든다.
             if (floorRenderer == null && room.RoomId == HouseLayoutFactory.CorridorStairs)
             {
                 var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
@@ -298,8 +298,6 @@ namespace CaseFileOmission.Playtest
                 var source = hallFloor != null ? hallFloor.GetComponent<Renderer>() : null;
                 if (source != null && source.sharedMaterial != null)
                 {
-                    markerRenderer.enabled = true;
-                    floorRenderer = markerRenderer;
                     var material = new Material(source.sharedMaterial);
                     var size = MeshSize(hallFloor);
                     var shell = hallFloor.parent;
@@ -312,17 +310,13 @@ namespace CaseFileOmission.Playtest
                     material.mainTextureScale = new Vector2(
                         tiling.x * width / Mathf.Max(0.1f, sourceWidth),
                         tiling.y * depth / Mathf.Max(0.1f, sourceDepth));
-                    floorRenderer.sharedMaterial = material;
+                    floorRenderer = CreateFallbackFloor(root, room, material);
                 }
             }
 
+            // 다른 프리팹이 없는 방에만 단색 시각 바닥을 쓴다. 이 바닥도 충돌 판정은 갖지 않는다.
             if (floorRenderer == null)
-            {
-                // 프리팹이 없는 통로 노드에만 임시 단색 바닥을 사용한다.
-                markerRenderer.enabled = true;
-                floorRenderer = markerRenderer;
-                floorRenderer.sharedMaterial = MakeMaterial(FloorColor(room.RoomId));
-            }
+                floorRenderer = CreateFallbackFloor(root, room, MakeMaterial(FloorColor(room.RoomId)));
 
             _floors[room.RoomId] = floorRenderer;
             _floorColors[room.RoomId] = floorRenderer.sharedMaterial != null
@@ -335,6 +329,30 @@ namespace CaseFileOmission.Playtest
             point.localPosition = new Vector3(-room.Width * 0.25f, 0, -room.Depth * 0.2f);
             // 사용자 지정 2026-12-01: 모델링하지 않은 표시(노란 원판)와 바닥의 방 이름 글씨는 두지 않는다.
             _interactionPoints[room.RoomId] = point;
+        }
+
+        private static Renderer CreateFallbackFloor(Transform root, RoomRect room, Material material)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "FallbackFloor";
+            floor.transform.SetParent(root, false);
+            floor.transform.localScale = new Vector3(
+                room.Width + TempLayoutV1.WallThickness,
+                0.1f,
+                room.Depth + TempLayoutV1.WallThickness);
+            floor.transform.localPosition = new Vector3(0f, -0.05f, 0f);
+
+            // CreatePrimitive이 자동으로 붙이는 BoxCollider는 즉시 비활성화한 뒤 제거한다.
+            var collider = floor.GetComponent<Collider>();
+            if (collider != null)
+            {
+                collider.enabled = false;
+                Destroy(collider);
+            }
+
+            var renderer = floor.GetComponent<Renderer>();
+            renderer.sharedMaterial = material;
+            return renderer;
         }
 
         private bool HasRoomPrefab(string roomId) => RoomPrefabs.Exists(r => r != null && r.RoomId == roomId && r.Prefab != null);
@@ -1772,7 +1790,7 @@ namespace CaseFileOmission.Playtest
 
         /// <summary>플레이어 방·이동 가능한 방·사건 현장을 바닥 색으로 표시한다.</summary>
         /// <summary>
-        /// 코드로 그린 벽은 보행 콜라이더를 갖지 않으므로, 카메라만 벽의 시각 경계에서 멈춘다.
+        /// 코드로 생성한 벽은 BoxCollider로 보행을 막고, 카메라는 벽 렌더 경계에서 별도로 제한한다.
         /// 프리팹 콜라이더를 추가하거나 변경하지 않는다.
         /// </summary>
         public Vector3 ResolveCameraPosition(Vector3 focus, Vector3 desiredPosition, float padding = 0.12f)
