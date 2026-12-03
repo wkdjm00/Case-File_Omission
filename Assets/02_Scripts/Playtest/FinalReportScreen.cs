@@ -16,6 +16,9 @@ namespace CaseFileOmission.Playtest
     public sealed class FinalReportScreen
     {
         private const int MaxTrapWords = 5;
+        private const float PaperStartY = 2f;
+        private const float PaperMaxY = 2.9f;
+        private const float PaperPixelWidth = 920f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -25,6 +28,7 @@ namespace CaseFileOmission.Playtest
         private object _reportIdentity;
 
         private GameObject _paperCanvasObject;
+        private Vector3 _paperStartPosition;
         private RectTransform _paper;
         private RectTransform _documentLayer;
         private ScrollRect _scroll;
@@ -95,6 +99,42 @@ namespace CaseFileOmission.Playtest
             BuildDocument(s);
         }
 
+        private Transform FindPaperAnchor()
+        {
+            var root = _g.Desk != null ? _g.Desk.RoomRoot : null;
+            var typewriter = _g.Desk != null ? _g.Desk.Typewriter : null;
+            if (root == null || typewriter == null) return null;
+
+            bool NearTypewriter(Transform t)
+            {
+                return t != null
+                    && (t == typewriter
+                        || t.IsChildOf(typewriter)
+                        || Vector3.Distance(t.position, typewriter.position) <= 2.75f);
+            }
+
+            int NamePriority(Transform t)
+            {
+                string name = t.name.Replace("_", "").Replace("-", "").Replace(" ", "").ToLowerInvariant();
+                if (name.Contains("finalreportpaper") || name.Contains("finalreportplane")) return 0;
+                if (name.Contains("reportpaper") || name.Contains("reportplane")) return 1;
+                if (name.Contains("typewriterpaper") || name.Contains("typewriterplane")) return 2;
+                if (name == "plane") return 3;
+                if (name.Contains("paper")) return 4;
+                return 5;
+            }
+
+            // 우선 사용자가 배치한 종이 기준 Plane을 찾는다. 못 찾으면 타자기 모델에서 기본 크기·위치를 계산한다.
+            return root.GetComponentsInChildren<Transform>(true)
+                .Where(t => t != root
+                    && t != typewriter
+                    && NearTypewriter(t)
+                    && (t.name.IndexOf("paper", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || t.name.IndexOf("plane", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                .OrderBy(NamePriority)
+                .FirstOrDefault();
+        }
+
         private void CreateWorldPaper()
         {
             var typewriter = _g.Desk.Typewriter;
@@ -102,8 +142,6 @@ namespace CaseFileOmission.Playtest
                 .Where(r => r != null && r.enabled && r.gameObject.activeInHierarchy)
                 .ToArray();
 
-            // 타자기 모델 렌더러의 실제 bounds를 기준으로 급지 위치를 계산한다.
-            // 임의의 월드 Y 오프셋을 사용하지 않아 모델 크기·회전이 달라도 종이가 타자기 위에 놓인다.
             Bounds bounds;
             if (renderers.Length > 0)
             {
@@ -116,57 +154,108 @@ namespace CaseFileOmission.Playtest
                 bounds = new Bounds(typewriter.position, new Vector3(0.8f, 0.35f, 0.5f));
             }
 
-            // 타자기 FBX는 Blender 축 변환으로 로컬 up이 기울어져 있다.
-            // 종이는 화면의 실제 수직 방향으로 세워야 거꾸로 돌지 않는다.
             Vector3 up = Vector3.up;
+            Transform paperAnchor = FindPaperAnchor();
+            Vector3 facingPoint = paperAnchor != null ? paperAnchor.position : bounds.center;
             Vector3 towardCamera = Vector3.ProjectOnPlane(
-                _g.MainCamera.transform.position - bounds.center, up);
+                _g.MainCamera.transform.position - facingPoint, up);
             if (towardCamera.sqrMagnitude < 0.001f)
                 towardCamera = Vector3.ProjectOnPlane(-_g.MainCamera.transform.forward, up);
+            if (towardCamera.sqrMagnitude < 0.001f)
+                towardCamera = Vector3.forward;
             Vector3 normal = towardCamera.normalized;
             Vector3 right = Vector3.Cross(up, normal).normalized;
             if (right.sqrMagnitude < 0.001f)
                 right = typewriter.right.normalized;
 
-            float minRight = float.PositiveInfinity;
-            float maxRight = float.NegativeInfinity;
-            float minUp = float.PositiveInfinity;
-            float maxUp = float.NegativeInfinity;
-            float minDepth = float.PositiveInfinity;
-            float maxDepth = float.NegativeInfinity;
+            float paperWidthWorld;
+            float paperHeightWorld;
+            Vector3 paperCenter;
 
-            if (renderers.Length > 0)
+            if (paperAnchor != null)
             {
-                foreach (var renderer in renderers)
+                var meshFilter = paperAnchor.GetComponent<MeshFilter>()
+                    ?? paperAnchor.GetComponentInChildren<MeshFilter>(true);
+
+                if (meshFilter != null && meshFilter.sharedMesh != null)
                 {
-                    IncludeProjection(renderer.bounds, right, ref minRight, ref maxRight);
-                    IncludeProjection(renderer.bounds, up, ref minUp, ref maxUp);
-                    IncludeProjection(renderer.bounds, normal, ref minDepth, ref maxDepth);
+                    Bounds meshBounds = meshFilter.sharedMesh.bounds;
+                    Vector3 widthVector = meshFilter.transform.TransformVector(
+                        Vector3.right * Mathf.Abs(meshBounds.size.x));
+                    Vector3 heightVector = meshFilter.transform.TransformVector(
+                        Vector3.forward * Mathf.Abs(meshBounds.size.z));
+
+                    paperWidthWorld = Mathf.Abs(Vector3.Dot(widthVector, right));
+                    if (paperWidthWorld < 0.05f) paperWidthWorld = widthVector.magnitude;
+                    paperHeightWorld = Mathf.Abs(Vector3.Dot(heightVector, up));
+                    if (paperHeightWorld < 0.05f) paperHeightWorld = heightVector.magnitude;
                 }
+                else
+                {
+                    var anchorRenderer = paperAnchor.GetComponent<Renderer>()
+                        ?? paperAnchor.GetComponentInChildren<Renderer>(true);
+                    if (anchorRenderer != null)
+                    {
+                        paperWidthWorld = Mathf.Max(0.2f, Vector3.Dot(anchorRenderer.bounds.size, new Vector3(
+                            Mathf.Abs(right.x), Mathf.Abs(right.y), Mathf.Abs(right.z))));
+                        paperHeightWorld = Mathf.Max(0.2f, anchorRenderer.bounds.size.y);
+                    }
+                    else
+                    {
+                        paperWidthWorld = 0.9f;
+                        paperHeightWorld = paperWidthWorld * (1240f / PaperPixelWidth);
+                    }
+                }
+
+                paperCenter = paperAnchor.position;
+                Debug.Log($"[FinalReport] 종이 기준 오브젝트 '{paperAnchor.name}'의 위치와 크기를 사용합니다.");
             }
             else
             {
-                IncludeProjection(bounds, right, ref minRight, ref maxRight);
-                IncludeProjection(bounds, up, ref minUp, ref maxUp);
-                IncludeProjection(bounds, normal, ref minDepth, ref maxDepth);
+                float minRight = float.PositiveInfinity;
+                float maxRight = float.NegativeInfinity;
+                float minUp = float.PositiveInfinity;
+                float maxUp = float.NegativeInfinity;
+                float minDepth = float.PositiveInfinity;
+                float maxDepth = float.NegativeInfinity;
+
+                if (renderers.Length > 0)
+                {
+                    foreach (var renderer in renderers)
+                    {
+                        IncludeProjection(renderer.bounds, right, ref minRight, ref maxRight);
+                        IncludeProjection(renderer.bounds, up, ref minUp, ref maxUp);
+                        IncludeProjection(renderer.bounds, normal, ref minDepth, ref maxDepth);
+                    }
+                }
+                else
+                {
+                    IncludeProjection(bounds, right, ref minRight, ref maxRight);
+                    IncludeProjection(bounds, up, ref minUp, ref maxUp);
+                    IncludeProjection(bounds, normal, ref minDepth, ref maxDepth);
+                }
+
+                paperWidthWorld = Mathf.Clamp((maxRight - minRight) * 1.45f, 0.78f, 1.05f);
+                paperHeightWorld = paperWidthWorld * (1240f / PaperPixelWidth);
+                float centerRight = (minRight + maxRight) * 0.5f;
+                float platenDepth = maxDepth + 0.012f;
+                Vector3 paperBottom = right * centerRight
+                    + up * (maxUp - (maxUp - minUp) * 0.22f)
+                    + normal * platenDepth;
+                paperCenter = paperBottom + up * (paperHeightWorld * 0.5f);
             }
 
-            float paperWidth = Mathf.Clamp((maxRight - minRight) * 1.45f, 0.78f, 1.05f);
-            const float paperPixelWidth = 920f;
-            const float paperPixelHeight = 1240f;
-            float unitsPerPixel = paperWidth / paperPixelWidth;
-            float paperHeight = paperPixelHeight * unitsPerPixel;
+            paperWidthWorld = Mathf.Max(0.2f, paperWidthWorld);
+            paperHeightWorld = Mathf.Max(0.2f, paperHeightWorld);
 
-            // 종이의 아래쪽 가장자리를 옛날 타자기의 위쪽 롤러에 걸친다.
-            // 롤러는 타자기 뒤쪽에 있으므로 카메라에서 먼 쪽 가장자리를 사용한다.
-            float centerRight = (minRight + maxRight) * 0.5f;
-            // 종이가 타자기 본체 뒤로 파묻히지 않도록 가장 카메라 쪽 면보다 약간 앞으로 둔다.
-            float platenDepth = maxDepth + 0.012f;
-            // 종이 아래쪽이 롤러에 걸치되, 타자기 본체가 종이 뒤에 완전히 가려지지 않게 조금 겹친다.
-            Vector3 paperBottom = right * centerRight
-                + up * (maxUp - (maxUp - minUp) * 0.22f)
-                + normal * platenDepth;
-            Vector3 paperCenter = paperBottom + up * (paperHeight * 0.5f);
+            // 종이 기준 Plane의 X/Z 크기를 월드 크기로 사용한다. Y는 요청한 2에서 시작한다.
+            paperCenter.y = PaperStartY;
+            paperCenter += normal * 0.018f;
+            _paperStartPosition = paperCenter;
+            _paperStartPosition.y = PaperStartY;
+
+            float unitsPerPixel = paperWidthWorld / PaperPixelWidth;
+            float paperPixelHeight = paperHeightWorld / unitsPerPixel;
 
             var canvasObject = new GameObject(
                 "FinalReportPaperOnTypewriter",
@@ -188,14 +277,10 @@ namespace CaseFileOmission.Playtest
             scaler.referencePixelsPerUnit = 100f;
 
             var canvasRect = canvasObject.GetComponent<RectTransform>();
-            canvasRect.sizeDelta = new Vector2(paperPixelWidth, paperPixelHeight);
-            // 월드 공간 종이는 타자기 본체의 축/음수 스케일을 상속하지 않게 독립시킨다.
-            // 자식으로 둘 경우 FBX 축 변환에 따라 종이 글씨가 뒤집히거나 반전될 수 있다.
-            canvasRect.SetParent(null, true);
-            canvasRect.position = paperCenter;
-            // Canvas의 +Z를 카메라 쪽으로 두면 뒷면에서 읽게 되어 글씨·종이 그림의 좌우 방향이 반전된다.
-            // Canvas의 +Z는 카메라 시선과 같은 방향(종이에서 카메라 바깥쪽)으로 둬 앞면 기준 글자를 읽게 한다.
-            canvasRect.rotation = Quaternion.LookRotation(-normal, up);
+            canvasRect.sizeDelta = new Vector2(PaperPixelWidth, paperPixelHeight);
+            // 카메라 쪽을 앞면으로 삼아 글씨가 좌우 반전되지 않게 한다.
+            canvasRect.position = _paperStartPosition;
+            canvasRect.rotation = Quaternion.LookRotation(normal, up);
             canvasRect.localScale = Vector3.one * unitsPerPixel;
 
             _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
@@ -204,6 +289,17 @@ namespace CaseFileOmission.Playtest
                 _g.Art != null ? _g.Art.ReportWriting : null,
                 ReportScreen.WritingUv,
                 new Color(0.97f, 0.945f, 0.875f, 1f));
+        }
+
+        private void UpdatePaperRise(int shownLength, int fullLength)
+        {
+            if (_paperCanvasObject == null) return;
+            float progress = fullLength <= 0
+                ? 0f
+                : Mathf.Clamp01(shownLength / (float)fullLength);
+            Vector3 position = _paperStartPosition;
+            position.y = Mathf.Lerp(PaperStartY, PaperMaxY, progress);
+            _paperCanvasObject.transform.position = position;
         }
 
         private static void IncludeProjection(Bounds bounds, Vector3 axis, ref float min, ref float max)
@@ -264,6 +360,7 @@ namespace CaseFileOmission.Playtest
 
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
+            UpdatePaperRise(_shownLength, full.Length);
 
             // 고정 높이의 텍스트 영역을 사용한다. 글자 하나 입력될 때마다 레이아웃 크기가 달라지지 않도록
             // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
@@ -315,6 +412,7 @@ namespace CaseFileOmission.Playtest
             _typewriter.OnProgress = n =>
             {
                 _shownLength = n;
+                UpdatePaperRise(n, full.Length);
                 if (_scroll != null && _followTail)
                     _scroll.verticalNormalizedPosition = 0f;
             };
@@ -336,6 +434,7 @@ namespace CaseFileOmission.Playtest
                 wordsArea.gameObject.SetActive(false);
                 _typewriter.OnFinished = () =>
                 {
+                    UpdatePaperRise(full.Length, full.Length);
                     if (_words != null && wordsArea != null)
                         wordsArea.gameObject.SetActive(true);
                 };
