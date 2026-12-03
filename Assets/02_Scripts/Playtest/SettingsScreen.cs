@@ -84,7 +84,17 @@ namespace CaseFileOmission.Playtest
 
             _captureHint = Ui.Label(keyPaper, "오른쪽 키를 누르고 새 키를 입력하세요. Esc는 취소.", 14,
                 ReportScreen.InkDim, TextAnchor.MiddleCenter);
-            Ui.Anchor(_captureHint.rectTransform, 0.04f, 0.775f, 0.96f, 0.825f);
+            Ui.Anchor(_captureHint.rectTransform, 0.04f, 0.775f, 0.68f, 0.825f);
+
+            var resetKeys = Ui.Button(keyPaper, "기본값 복원", () =>
+            {
+                _waitingForKey = null;
+                GameKeyBindings.ResetToDefaults();
+                foreach (var action in GameKeyBindings.AllActions)
+                    RefreshKeyLabel(action);
+                if (_captureHint != null) _captureHint.text = "모든 조작 키를 기본값으로 복원했습니다.";
+            }, true, 30, Accent, 13);
+            Ui.Anchor((RectTransform)resetKeys.transform, 0.72f, 0.775f, 0.96f, 0.825f);
 
             var keyContent = Ui.Scroll(
                 Ui.Anchor(Ui.Rect(keyPaper, "KeyContent"), 0.08f, 0.09f, 0.92f, 0.76f),
@@ -120,7 +130,9 @@ namespace CaseFileOmission.Playtest
                 ("최근 저장 불러오기", GameKeyAction.LoadGame)
             });
 
-            var fixedTitle = Ui.Line(keyContent, "마우스: 클릭·시점 회전 / 휠: 카메라 거리 / Alt 누르기: 커서 표시", 14, ReportScreen.InkDim);
+            var fixedTitle = Ui.Line(keyContent,
+                "마우스: 클릭·시점 / 휠: 카메라 거리 / 현장 Alt: 커서 표시 / 사건보드 Shift+압정: 연결, Alt+실: 해제",
+                14, ReportScreen.InkDim);
             fixedTitle.enableAutoSizing = true;
             fixedTitle.fontSizeMax = 14;
 
