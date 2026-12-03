@@ -131,7 +131,7 @@ namespace CaseFileOmission.Playtest
             });
 
             var fixedTitle = Ui.Line(keyContent,
-                "마우스: 클릭·시점 / 휠: 카메라 거리 / 현장 Alt: 커서 표시 / 사건보드 Shift+압정: 연결, Alt+실: 해제",
+                "마우스: 클릭·시점 / 휠: 카메라 거리 / 현장 Alt: 커서 표시 / 사건보드 Shift+압정: 연결, Alt+실: 해제 / 결과지: Space·Num Enter도 닫기",
                 14, ReportScreen.InkDim);
             fixedTitle.enableAutoSizing = true;
             fixedTitle.fontSizeMax = 14;
