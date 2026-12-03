@@ -10,8 +10,8 @@ using UnityEngine.UI;
 namespace CaseFileOmission.Playtest
 {
     /// <summary>
-    /// 최종 보고서는 타자기를 확대한 3D 장면의 종이 위에 직접 표시한다.
-    /// 화면 전체를 덮는 창이나 실행 버튼은 두지 않는다. 종이 아래 필기선에 단서 이름을 입력하고 Enter로 적용한다.
+    /// 최종 보고서 본문과 떠다니는 단서는 타자기를 확대한 3D 종이 위에 표시한다.
+    /// 단서 이름 입력은 카메라 화면 아래쪽의 종이색 패널에서 받고 Enter로 적용한다.
     /// </summary>
     public sealed class FinalReportScreen
     {
@@ -553,7 +553,7 @@ namespace CaseFileOmission.Playtest
             Ui.Anchor(hint.rectTransform, 0.08f, 0.20f, 0.92f, 0.35f);
         }
 
-        /// <summary>종이 위 본문·떠다니는 단어·밑줄 입력칸을 한 번에 만든다. 화면/종이 자체는 다시 생성하지 않는다.</summary>
+        /// <summary>종이 위 본문·떠다니는 단서를 만들고, 입력 패널은 화면 아래쪽에 별도로 만든다.</summary>
         private void BuildDocument(GameSession s)
         {
             if (_documentLayer == null)
