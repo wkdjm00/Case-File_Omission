@@ -18,6 +18,8 @@ namespace CaseFileOmission.Playtest
         private const int MaxTrapWords = 5;
         private const float MaxPaperRise = 0.9f;
         private const float PaperPixelWidth = 920f;
+        private const float EstimatedGlyphWidthPixels = 30f;
+        private const float TextLineHeightPixels = 45f;
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -29,6 +31,7 @@ namespace CaseFileOmission.Playtest
         private GameObject _paperCanvasObject;
         private Vector3 _paperStartPosition;
         private Vector3 _paperRiseAxis = Vector3.up;
+        private float _paperLineHeightWorld;
         private Transform _paperSurface;
         private Vector3 _paperSurfaceStartPosition;
         private Vector3 _paperSurfaceOriginalPosition;
@@ -395,6 +398,7 @@ namespace CaseFileOmission.Playtest
             float unitsPerPixel = paperWidthWorld / PaperPixelWidth;
             float paperPixelHeight = Mathf.Max(1f, PaperPixelWidth * paperHeightWorld / paperWidthWorld);
             _paperPixelHeight = paperPixelHeight;
+            _paperLineHeightWorld = TextLineHeightPixels * unitsPerPixel;
 
             var canvasObject = new GameObject(
                 "FinalReportTextOnPaper",
@@ -453,18 +457,19 @@ namespace CaseFileOmission.Playtest
 
             int safeLength = Mathf.Clamp(shownLength, 0, fullText != null ? fullText.Length : 0);
             string visibleText = string.IsNullOrEmpty(fullText) ? string.Empty : fullText.Substring(0, safeLength);
-            int visibleLineCapacity = Mathf.Max(1, Mathf.FloorToInt(_paperPixelHeight * (0.895f - 0.235f) / 45f));
-            int overflowLines = Mathf.Max(0, EstimateLineCount(visibleText) - visibleLineCapacity);
 
-            // 한 줄도 종이의 표시 영역을 넘지 않으면 움직이지 않는다. 넘친 줄에 해당하는 양만큼 Plane과 글씨를 함께 올린다.
-            const float risePerOverflowLine = 0.045f;
-            float rise = Mathf.Min(MaxPaperRise, overflowLines * risePerOverflowLine);
+            // 첫 줄은 종이의 왼쪽 위 시작점에서 작성한다. 다음 줄부터 실제 인쇄 진행량에 맞춰 종이를 연속 급지한다.
+            // 표시 영역을 모두 채울 때까지 기다리지 않으므로, 글이 작성되는 동안 종이가 매 줄 조금씩 올라온다.
+            float printedLineProgress = EstimateLineProgress(visibleText);
+            float feedLines = Mathf.Max(0f, printedLineProgress - 1f);
+            float rise = Mathf.Min(MaxPaperRise, feedLines * _paperLineHeightWorld);
             Vector3 offset = _paperRiseAxis * rise;
 
             if (_paperSurface != null)
                 _paperSurface.position = _paperSurfaceStartPosition + offset;
             if (_generatedPaperPlane != null)
                 _generatedPaperPlane.transform.position = _paperSurfaceStartPosition + offset;
+            // 글씨 Canvas도 실제 종이 Plane과 같은 이동량을 사용한다.
             _paperCanvasObject.transform.position = _paperStartPosition + offset;
         }
 
@@ -530,9 +535,11 @@ namespace CaseFileOmission.Playtest
 
             // 고정 높이의 텍스트 영역을 사용한다. 글자 하나 입력될 때마다 레이아웃 크기가 달라지지 않도록
             // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
+            // 글씨 영역의 왼쪽 위를 종이 Plane의 왼쪽 위와 같은 좌표에 둔다.
+            // 아래쪽 23.5%는 입력선·진행 문구가 놓일 영역으로 남긴다.
             var textViewport = Ui.Anchor(
                 Ui.Rect(_documentLayer, "WrittenTextViewport"),
-                0.085f, 0.235f, 0.915f, 0.895f);
+                0f, 0.235f, 1f, 1f);
             var viewportImage = textViewport.gameObject.AddComponent<Image>();
             viewportImage.color = new Color(1f, 1f, 1f, 0f);
             viewportImage.raycastTarget = true;
@@ -551,7 +558,7 @@ namespace CaseFileOmission.Playtest
             content.anchorMax = new Vector2(1f, 1f);
             content.pivot = new Vector2(0.5f, 1f);
             content.anchoredPosition = Vector2.zero;
-            float viewportHeightPixels = _paperPixelHeight * (0.895f - 0.235f);
+            float viewportHeightPixels = _paperPixelHeight * (1f - 0.235f);
             content.sizeDelta = new Vector2(0f, Mathf.Max(viewportHeightPixels, EstimateTextHeight(full)));
 
             _scroll.viewport = viewport;
@@ -566,7 +573,8 @@ namespace CaseFileOmission.Playtest
             });
 
             var paperText = Ui.Label(content, "", 30, new Color(0.045f, 0.025f, 0.012f, 1f), TextAnchor.UpperLeft);
-            Ui.Stretch(paperText.rectTransform, 18f, 12f, 18f, 12f);
+            // TMP 글씨의 바깥 여백을 0으로 두어 첫 글자 원점을 종이 시작점과 맞춘다.
+            Ui.Stretch(paperText.rectTransform, 0f, 0f, 0f, 0f);
             paperText.richText = false;
             paperText.color = new Color(0.045f, 0.025f, 0.012f, 1f);
             paperText.enableAutoSizing = false;
@@ -591,7 +599,7 @@ namespace CaseFileOmission.Playtest
             {
                 var wordsArea = Ui.Anchor(
                     Ui.Rect(_documentLayer, "FloatingWords"),
-                    0.085f, 0.235f, 0.915f, 0.895f);
+                    0f, 0.235f, 1f, 1f);
                 _words = wordsArea.gameObject.AddComponent<FloatingWords>();
                 _words.Area = wordsArea;
                 _words.Paper = textViewport;
@@ -655,13 +663,34 @@ namespace CaseFileOmission.Playtest
             if (string.IsNullOrEmpty(text)) return 1;
 
             int lines = 0;
+            float charactersPerLine = PaperPixelWidth / EstimatedGlyphWidthPixels;
             foreach (string line in text.Split('\n'))
-                lines += Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(1, line.Length) / 26f));
+                lines += Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(1, line.Length) / charactersPerLine));
             return Mathf.Max(1, lines);
         }
 
+        /// <summary>현재 출력된 글자가 종이 위에서 몇 줄만큼 진행됐는지 소수 단위로 계산한다.</summary>
+        private static float EstimateLineProgress(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+
+            float charactersPerLine = PaperPixelWidth / EstimatedGlyphWidthPixels;
+            string[] lines = text.Split('\n');
+            float progress = 0f;
+
+            // 이미 줄바꿈된 줄은 적어도 한 줄의 급지가 끝난 것으로 계산한다.
+            for (int i = 0; i < lines.Length - 1; i++)
+                progress += Mathf.Max(1f, Mathf.Ceil(lines[i].Length / charactersPerLine));
+
+            // 현재 작성 중인 줄은 글자 수에 비례해 급지한다.
+            if (lines.Length > 0 && lines[lines.Length - 1].Length > 0)
+                progress += lines[lines.Length - 1].Length / charactersPerLine;
+
+            return progress;
+        }
+
         private static float EstimateTextHeight(string text) =>
-            EstimateLineCount(text) * 45f + 50f;
+            EstimateLineCount(text) * TextLineHeightPixels + 50f;
 
         private static float GetScrollPosition(string fullText, int shownLength, float contentHeight, float viewportHeight)
         {
