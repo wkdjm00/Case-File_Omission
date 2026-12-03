@@ -2428,6 +2428,9 @@ namespace CaseFileOmission.Playtest
                 _autoPlayRoutine = null;
                 _phone?.CancelCall();
                 _trailerRecordingMode = false;
+                _trailerCollectingEvidence = false;
+                _trailerCameraPoseCaptured = false;
+                _autoPlaySession = false;
                 RestoreTrailerAudio();
                 Ui.Clear(_modalLayer);
                 _transitionFade?.gameObject.SetActive(false);
@@ -2474,6 +2477,7 @@ namespace CaseFileOmission.Playtest
 
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
+            _trailerCollectingEvidence = false;
             _trailerCameraPoseCaptured = false;
             _trailerContractReportShown = false;
             _trailerLieShown = false;
@@ -2649,6 +2653,9 @@ namespace CaseFileOmission.Playtest
                     yield break;
                 }
 
+                // 조사·엿듣기 대화가 회의 준비 화면 위에 남지 않도록 화면 아래 대화창만 정리한다.
+                if (_field.DialogueOpen) _field.CloseDialogue();
+
                 // 실제 회의 준비 화면에 단서 카드를 하나씩 선택 표시한다.
                 var selectedClues = _meeting.GetAutomatedHandPreviewIds();
                 if (selectedClues.Count == 0)
@@ -2688,6 +2695,7 @@ namespace CaseFileOmission.Playtest
             finally
             {
                 _autoPlayRoutine = null;
+                _trailerCollectingEvidence = false;
                 // 정상 완료 뒤에는 녹화 종료 시점까지 무음을 유지한다.
                 // 실패·예외로 끝난 경우에는 오디오를 원래 상태로 복구한다.
                 if (completionStatus != "F8 트레일러 카드게임 화면 유지")
