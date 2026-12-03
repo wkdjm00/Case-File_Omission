@@ -13,6 +13,8 @@ namespace CaseFileOmission.Playtest
     public sealed class TypewriterText : MonoBehaviour
     {
         public TMPro.TMP_Text Target;
+        /// <summary>대상 TMP 텍스트에 지정된 색상을 유지한다. 보고서 본문 기본값은 기존 인쇄 잉크색이다.</summary>
+        public bool PreserveTargetColor;
         public RectTransform Carriage;
         public string FullText = "";
         public int StartLength;
@@ -50,7 +52,8 @@ namespace CaseFileOmission.Playtest
             // 문자열과 글꼴 색상은 한 번만 지정한다. 이후에는 표시 문자 수만 늘린다.
             FullText = FullText ?? "";
             Target.richText = false;
-            Target.color = new Color(0.055f, 0.032f, 0.018f, 1f);
+            if (!PreserveTargetColor)
+                Target.color = new Color(0.055f, 0.032f, 0.018f, 1f);
             Target.text = FullText;
             Target.maxVisibleCharacters = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
             CreateCaret();
