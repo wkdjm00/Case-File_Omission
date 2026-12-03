@@ -292,9 +292,7 @@ namespace CaseFileOmission.Playtest
                 slot.localRotation = Quaternion.Euler(0, 0, selected ? 0f : -t * 7f);
                 slot.localScale = Vector3.one * (selected ? 1.08f : 1f);
                 bool flipped = _flipped.Contains(cid);
-                // 뒤집은(왜곡) 카드는 어두운 붉은 기운을 두른다. 내 차례면 낼 수 있는 카드에 빛 테두리.
-                if (flipped) Glow(slot, new Color(0.45f, 0.02f, 0.08f, 1f));
-                else if (myTurn) Glow(slot, selected ? new Color(1f, 0.35f, 0.2f, 0.85f) : new Color(1f, 0.82f, 0.45f, 0.45f));
+                // 카드 바깥에 별도 테두리·광택을 덧그리지 않는다. 선택은 카드의 크기와 위치로만 표시한다.
                 var front = CardFace(slot, cid, selected, () => HandleHandCardClick(cid), cardW / 150f);
                 front.gameObject.SetActive(!flipped);
 
@@ -485,7 +483,6 @@ namespace CaseFileOmission.Playtest
             Ui.Stretch(card);
             var image = CardImage(card, CardDetailFrontUv);
             image.raycastTarget = false;
-            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -7);
 
             var material = PlaytestTexts.FindMaterial(S, clueId);
             string titleText = !string.IsNullOrWhiteSpace(material?.Title)
@@ -526,25 +523,16 @@ namespace CaseFileOmission.Playtest
             return ri;
         }
 
-        /// <summary>카드 앞면: 그림 칸에 단서 그림, 글 칸에 내용 요약, 아래 띠에 자료 이름. 고른 카드는 붉은 테두리.</summary>
-        /// <summary>카드 뒤에 까는 은은한 빛 테두리(낼 수 있는 카드·고른 카드 표시).</summary>
-        private static void Glow(RectTransform slot, Color color)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                var g = Ui.Panel(slot, "Glow" + i, new Color(color.r, color.g, color.b, color.a * (0.45f - i * 0.12f)));
-                Ui.Stretch(g, -(4 + i * 5), -(4 + i * 5), -(4 + i * 5), -(4 + i * 5));
-                g.GetComponent<Image>().raycastTarget = false;
-            }
-        }
-
+        /// <summary>카드 앞면: 그림 칸에 단서 그림, 글 칸에 내용 요약, 아래 띠에 자료 이름. 바깥 테두리는 별도로 그리지 않는다.</summary>
         private RectTransform CardFace(RectTransform parent, string clueId, bool selected, UnityEngine.Events.UnityAction onClick, float textScale = 1f)
         {
             var s = S;
             var card = Ui.Rect(parent, "Card_" + clueId);
-            if (parent.GetComponent<GridLayoutGroup>() == null) Ui.Stretch(card);
+            if (parent.GetComponent<GridLayoutGroup>() == null)
+                Ui.Stretch(card);
+            else if (selected)
+                card.localScale = Vector3.one * 1.04f;
             var img = CardImage(card, CardFrontUv);
-            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(4, -6);
             var button = card.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
             button.onClick.AddListener(onClick);
@@ -578,18 +566,6 @@ namespace CaseFileOmission.Playtest
             title.fontSizeMax = 18 * Mathf.Min(textScale, 1.45f);
             title.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             title.overflowMode = TMPro.TextOverflowModes.Ellipsis;
-
-            if (selected)
-            {
-                foreach (var (min, max) in new[] { (new Vector2(0, 1), Vector2.one), (Vector2.zero, new Vector2(1, 0)), (Vector2.zero, new Vector2(0, 1)), (new Vector2(1, 0), Vector2.one) })
-                {
-                    var e = Ui.Panel(card, "Selected", new Color(0.85f, 0.12f, 0.08f));
-                    e.anchorMin = min; e.anchorMax = max;
-                    e.offsetMin = new Vector2(min.x == 1 ? -4 : 0, min.y == 1 ? -4 : 0);
-                    e.offsetMax = new Vector2(max.x == 0 ? 4 : 0, max.y == 0 ? 4 : 0);
-                    e.GetComponent<Image>().raycastTarget = false;
-                }
-            }
 
             return card;
         }
