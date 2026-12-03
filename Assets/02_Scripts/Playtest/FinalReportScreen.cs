@@ -693,13 +693,14 @@ namespace CaseFileOmission.Playtest
             var hazeImage = haze.gameObject.AddComponent<RawImage>();
             _entryHazeTexture = CreateDialogueHazeTexture();
             hazeImage.texture = _entryHazeTexture;
-            hazeImage.color = new Color(0f, 0f, 0f, 0.58f);
+            hazeImage.color = new Color(0f, 0f, 0f, 0.66f);
             hazeImage.raycastTarget = false;
 
             // 입력문과 밑줄은 기존 최종 보고서 디자인을 유지한다.
             var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
             var transparentBackground = inputRect.gameObject.AddComponent<Image>();
-            transparentBackground.color = new Color(0.86f, 0.80f, 0.66f, 0.10f);
+            // 클릭 판정만 담당하고 화면에는 색을 칠하지 않는다. 뒤의 검정 번짐이 가려지지 않게 한다.
+            transparentBackground.color = Color.clear;
             transparentBackground.raycastTarget = true;
 
             _input = Ui.InputOn(
