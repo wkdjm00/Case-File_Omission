@@ -2520,7 +2520,7 @@ namespace CaseFileOmission.Playtest
 
                 FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
                 float typewriterDeadline = Time.realtimeSinceStartup + 90f;
-                while (_cameraMoving || (_finalReport != null && !_finalReport.IsOpen)
+                while ((_cameraMoving || (_finalReport != null && !_finalReport.IsOpen))
                     && Time.realtimeSinceStartup < typewriterDeadline)
                     yield return null;
                 yield return null; // TypewriterText.Start()가 실행된 다음 타이핑 상태를 읽는다.
