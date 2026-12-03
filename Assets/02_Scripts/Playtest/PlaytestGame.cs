@@ -2562,8 +2562,13 @@ namespace CaseFileOmission.Playtest
             finally
             {
                 _autoPlayRoutine = null;
-                _trailerRecordingMode = false;
-                RestoreTrailerAudio();
+                // 정상 완료 뒤에는 녹화 종료 시점까지 무음을 유지한다.
+                // 실패·예외로 끝난 경우에는 오디오를 원래 상태로 복구한다.
+                if (completionStatus != "F8 게임플레이 트레일러 시퀀스 완료")
+                {
+                    _trailerRecordingMode = false;
+                    RestoreTrailerAudio();
+                }
                 if (_autoPlayDiagnosticsActive)
                     EndAutoPlayDiagnostics(completionStatus);
             }
