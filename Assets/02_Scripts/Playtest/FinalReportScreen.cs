@@ -55,8 +55,6 @@ namespace CaseFileOmission.Playtest
         private ScrollRect _scroll;
         private TMPro.TMP_InputField _input;
         private TMPro.TMP_Text _statusLabel;
-        private bool _followTail = true;
-        private bool _settingScrollPosition;
         private float _paperPixelHeight = 1240f;
 
         public FinalReportScreen(PlaytestGame g) => _g = g;
@@ -464,11 +462,10 @@ namespace CaseFileOmission.Playtest
             int safeLength = Mathf.Clamp(shownLength, 0, fullText != null ? fullText.Length : 0);
             string visibleText = string.IsNullOrEmpty(fullText) ? string.Empty : fullText.Substring(0, safeLength);
 
-            // 첫 줄은 종이의 왼쪽 위 시작점에서 작성한다. 다음 줄부터 실제 인쇄 진행량에 맞춰 종이를 연속 급지한다.
-            // 표시 영역을 모두 채울 때까지 기다리지 않으므로, 글이 작성되는 동안 종이가 매 줄 조금씩 올라온다.
-            float printedLineProgress = EstimateLineProgress(visibleText);
-            float feedLines = Mathf.Max(0f, printedLineProgress - 1f);
-            float rise = Mathf.Min(MaxPaperRise, feedLines * _paperLineHeightWorld);
+            // 첫 줄은 고정한다. 글씨가 다음 줄로 넘어가는 순간에만 그 줄 높이만큼 종이를 한 번 급지한다.
+            // 글자 수에 따른 연속 이동이나 ScrollRect 자동 스크롤은 함께 사용하지 않는다.
+            int completedLineFeeds = Mathf.Max(0, EstimateLineCount(visibleText) - 1);
+            float rise = Mathf.Min(MaxPaperRise, completedLineFeeds * _paperLineHeightWorld);
             Vector3 offset = _paperRiseAxis * rise;
 
             if (_paperSurface != null)
@@ -533,8 +530,6 @@ namespace CaseFileOmission.Playtest
             _scroll = null;
             _typewriter = null;
             _words = null;
-            _followTail = true;
-
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
             UpdatePaperRise(_shownLength, full);
@@ -569,14 +564,9 @@ namespace CaseFileOmission.Playtest
 
             _scroll.viewport = viewport;
             _scroll.content = content;
-            SetScrollToTypedEnd(full, _shownLength);
-            _scroll.onValueChanged.AddListener(position =>
-            {
-                if (_settingScrollPosition) return;
-                // 사용자가 직접 스크롤한 경우에만 현재 입력 위치를 따라갈지 판단한다.
-                float expected = GetScrollPosition(full, _shownLength, content.rect.height, viewport.rect.height);
-                _followTail = Mathf.Abs(position.y - expected) < 0.025f;
-            });
+            // 타이핑 중에는 ScrollRect가 글씨만 따로 움직이지 않는다.
+            // 종이 급지는 UpdatePaperRise 하나로만 처리하고, 스크롤은 사용자가 직접 읽을 때 사용한다.
+            _scroll.verticalNormalizedPosition = 1f;
 
             var paperText = Ui.Label(content, "", 30, new Color(0.045f, 0.025f, 0.012f, 1f), TextAnchor.UpperLeft);
             // TMP 글씨의 바깥 여백을 0으로 두어 첫 글자 원점을 종이 시작점과 맞춘다.
@@ -597,8 +587,6 @@ namespace CaseFileOmission.Playtest
             {
                 _shownLength = n;
                 UpdatePaperRise(n, full);
-                if (_scroll != null && _followTail)
-                    SetScrollToTypedEnd(full, n);
             };
 
             if (!report.IsComplete)
@@ -619,8 +607,6 @@ namespace CaseFileOmission.Playtest
                 _typewriter.OnFinished = () =>
                 {
                     UpdatePaperRise(_shownLength, full);
-                    if (_scroll != null && _followTail)
-                        SetScrollToTypedEnd(full, _shownLength);
                     if (_words != null && wordsArea != null)
                         wordsArea.gameObject.SetActive(true);
                 };
@@ -659,7 +645,7 @@ namespace CaseFileOmission.Playtest
             var underline = Ui.Anchor(Ui.Rect(_documentLayer, "ClueInputUnderline"), 0.115f, 0.071f, 0.885f, 0.073f);
             underline.gameObject.AddComponent<Image>().color = ReportScreen.InkDim;
 
-            SetScrollToTypedEnd(full, _shownLength);
+            _scroll.verticalNormalizedPosition = 1f;
             _input.Select();
             _input.ActivateInputField();
         }
@@ -675,56 +661,8 @@ namespace CaseFileOmission.Playtest
             return Mathf.Max(1, lines);
         }
 
-        /// <summary>현재 출력된 글자가 종이 위에서 몇 줄만큼 진행됐는지 소수 단위로 계산한다.</summary>
-        private static float EstimateLineProgress(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return 0f;
-
-            float charactersPerLine = PrintableTextWidthPixels / EstimatedGlyphWidthPixels;
-            string[] lines = text.Split('\n');
-            float progress = 0f;
-
-            // 이미 줄바꿈된 줄은 적어도 한 줄의 급지가 끝난 것으로 계산한다.
-            for (int i = 0; i < lines.Length - 1; i++)
-                progress += Mathf.Max(1f, Mathf.Ceil(lines[i].Length / charactersPerLine));
-
-            // 현재 작성 중인 줄은 글자 수에 비례해 급지한다.
-            if (lines.Length > 0 && lines[lines.Length - 1].Length > 0)
-                progress += lines[lines.Length - 1].Length / charactersPerLine;
-
-            return progress;
-        }
-
         private static float EstimateTextHeight(string text) =>
             EstimateLineCount(text) * TextLineHeightPixels + 50f;
-
-        private static float GetScrollPosition(string fullText, int shownLength, float contentHeight, float viewportHeight)
-        {
-            if (contentHeight <= viewportHeight + 1f) return 1f;
-
-            int safeLength = Mathf.Clamp(shownLength, 0, fullText != null ? fullText.Length : 0);
-            string typedText = string.IsNullOrEmpty(fullText) ? string.Empty : fullText.Substring(0, safeLength);
-            float typedHeight = EstimateTextHeight(typedText);
-            if (typedHeight <= viewportHeight) return 1f;
-
-            float maxScroll = Mathf.Max(1f, contentHeight - viewportHeight);
-            float desiredOffset = typedHeight - viewportHeight;
-            return Mathf.Clamp01(1f - desiredOffset / maxScroll);
-        }
-
-        private void SetScrollToTypedEnd(string fullText, int shownLength)
-        {
-            if (_scroll == null || _scroll.content == null || _scroll.viewport == null) return;
-
-            float position = GetScrollPosition(
-                fullText,
-                shownLength,
-                _scroll.content.rect.height,
-                _scroll.viewport.rect.height);
-            _settingScrollPosition = true;
-            _scroll.verticalNormalizedPosition = position;
-            _settingScrollPosition = false;
-        }
 
         private void SubmitInput()
         {
