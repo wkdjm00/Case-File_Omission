@@ -2125,11 +2125,10 @@ namespace CaseFileOmission.Playtest
             if (length < 0.001f) return desiredPosition;
 
             float nearest = 1f;
-            foreach (Transform wall in walls)
+            // 벽 FBX의 루트가 아닌 자식 메시 렌더러까지 검사해 카메라가 벽을 통과하지 않게 한다.
+            foreach (var renderer in walls.GetComponentsInChildren<Renderer>(true))
             {
-                if (wall == null || !wall.gameObject.activeInHierarchy) continue;
-                var renderer = wall.GetComponent<Renderer>();
-                if (renderer == null || !renderer.enabled) continue;
+                if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
                 Bounds bounds = renderer.bounds;
                 bounds.Expand(padding * 2f);
                 // 초점이 이미 벽 경계 안에 있는 경우 카메라를 플레이어 중심까지 당기지 않는다.
