@@ -30,16 +30,35 @@ namespace CaseFileOmission.Reports
     }
 
     /// <summary>
-    /// UI-003 사건보드 상태(09 2026-11-13 「사건보드 자료 불러오기·배치·연결선·중앙 메모 구현 계약」).
-    /// - 보고서에 보유한 자료마다 보드 항목 하나(같은 자료 중복 금지). 최초 배치는 사건 seed + layout_version으로 결정적.
-    /// - 폐기는 보드 배치에서만 숨긴다. 원본 자료·단서 보유·회의 카드 자격은 건드리지 않으며 다시 가져올 수 있다.
-    /// - 폐기하면 그 항목의 연결선을 모두 지운다. 연결선은 쌍마다 하나, 플레이어 입력으로만 생긴다.
-    /// - 중앙 메모는 연결선이 하나 이상일 때만 보이고, 남은 연결만 정리한다(새 사실을 만들지 않는다).
+    /// UI-003 메인사건 공용 보드 상태.
+    /// - 메인사건에서 획득한 단서명 항목과 보고서에서 가져온 일반 조사 자료를 한 보드에 보관한다.
+    /// - 최초 배치는 보드 seed + layout_version으로 결정적이며, 이미 있는 항목의 위치는 재진입 때 바꾸지 않는다.
+    /// - 폐기는 보드 배치에서만 숨긴다. 원본 자료·단서 보유 상태는 건드리지 않으며 다시 가져올 수 있다.
+    /// - 연결선은 플레이어 입력으로만 생기며, 연결 관계는 사건 판정이나 진실을 변경하지 않는다.
     /// </summary>
     [Serializable]
     public sealed class CaseBoardState
     {
         public const int LayoutVersion = 1;
+        public const string MainCaseNameItemPrefix = "main-case-name:";
+
+        /// <summary>메인사건 진행 상태에 기록된 단서명을 실제 단서 ID와 구분해 보드에 보관한다.</summary>
+        public static string CreateMainCaseNameItemId(string clueName)
+        {
+            if (string.IsNullOrWhiteSpace(clueName))
+                throw new ArgumentException("메인사건 단서명은 비어 있을 수 없습니다.", nameof(clueName));
+            return MainCaseNameItemPrefix + clueName;
+        }
+
+        public static bool TryGetMainCaseClueName(string itemId, out string clueName)
+        {
+            clueName = null;
+            if (string.IsNullOrEmpty(itemId) || !itemId.StartsWith(MainCaseNameItemPrefix, StringComparison.Ordinal))
+                return false;
+
+            clueName = itemId.Substring(MainCaseNameItemPrefix.Length);
+            return !string.IsNullOrWhiteSpace(clueName);
+        }
 
         /// <summary>보드 정규화 좌표에서 중앙 메모가 차지하는 사각형(겹치지 않게 배치).</summary>
         public const float MemoMinX = 0.36f, MemoMaxX = 0.64f, MemoMinY = 0.38f, MemoMaxY = 0.62f;
