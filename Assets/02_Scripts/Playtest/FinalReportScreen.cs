@@ -16,8 +16,7 @@ namespace CaseFileOmission.Playtest
     public sealed class FinalReportScreen
     {
         private const int MaxTrapWords = 5;
-        private const float PaperStartY = 2f;
-        private const float PaperMaxY = 2.9f;
+        private const float MaxPaperRise = 0.9f;
         private const float PaperPixelWidth = 920f;
 
         private readonly PlaytestGame _g;
@@ -29,6 +28,19 @@ namespace CaseFileOmission.Playtest
 
         private GameObject _paperCanvasObject;
         private Vector3 _paperStartPosition;
+        private Vector3 _paperRiseAxis = Vector3.up;
+        private Transform _paperSurface;
+        private Vector3 _paperSurfaceStartPosition;
+        private Vector3 _paperSurfaceOriginalPosition;
+        private bool _hasOriginalPaperSurfacePosition;
+        private Renderer _paperSurfaceRenderer;
+        private Material[] _originalPaperMaterials;
+        private bool _originalPaperRendererEnabled;
+        private MeshFilter _paperSurfaceMeshFilter;
+        private Mesh _originalPaperMesh;
+        private Mesh _runtimePaperMesh;
+        private Material _runtimePaperMaterial;
+        private GameObject _generatedPaperPlane;
         private RectTransform _paper;
         private RectTransform _documentLayer;
         private ScrollRect _scroll;
@@ -65,6 +77,36 @@ namespace CaseFileOmission.Playtest
             if (_paperCanvasObject != null)
                 UnityEngine.Object.Destroy(_paperCanvasObject);
             _paperCanvasObject = null;
+
+            // 종이는 사용자가 배치한 Plane을 사용한다. 보고서 창을 닫을 때 원본 위치·메쉬·재질을 되돌린다.
+            if (_paperSurface != null && _hasOriginalPaperSurfacePosition)
+                _paperSurface.position = _paperSurfaceOriginalPosition;
+            if (_paperSurfaceMeshFilter != null && _originalPaperMesh != null)
+                _paperSurfaceMeshFilter.sharedMesh = _originalPaperMesh;
+            if (_paperSurfaceRenderer != null)
+            {
+                if (_originalPaperMaterials != null)
+                    _paperSurfaceRenderer.sharedMaterials = _originalPaperMaterials;
+                _paperSurfaceRenderer.enabled = _originalPaperRendererEnabled;
+            }
+
+            if (_runtimePaperMesh != null)
+                UnityEngine.Object.Destroy(_runtimePaperMesh);
+            if (_runtimePaperMaterial != null)
+                UnityEngine.Object.Destroy(_runtimePaperMaterial);
+            if (_generatedPaperPlane != null)
+                UnityEngine.Object.Destroy(_generatedPaperPlane);
+
+            _paperSurface = null;
+            _paperSurfaceRenderer = null;
+            _originalPaperMaterials = null;
+            _paperSurfaceMeshFilter = null;
+            _originalPaperMesh = null;
+            _runtimePaperMesh = null;
+            _runtimePaperMaterial = null;
+            _generatedPaperPlane = null;
+            _hasOriginalPaperSurfacePosition = false;
+
             _paper = null;
             _documentLayer = null;
             _scroll = null;
@@ -148,105 +190,144 @@ namespace CaseFileOmission.Playtest
                 .Where(r => r != null && r.enabled && r.gameObject.activeInHierarchy)
                 .ToArray();
 
-            Bounds bounds;
+            Bounds typewriterBounds;
             if (renderers.Length > 0)
             {
-                bounds = renderers[0].bounds;
+                typewriterBounds = renderers[0].bounds;
                 for (int i = 1; i < renderers.Length; i++)
-                    bounds.Encapsulate(renderers[i].bounds);
+                    typewriterBounds.Encapsulate(renderers[i].bounds);
             }
             else
             {
-                bounds = new Bounds(typewriter.position, new Vector3(0.8f, 0.35f, 0.5f));
+                typewriterBounds = new Bounds(typewriter.position, new Vector3(0.8f, 0.35f, 0.5f));
             }
 
-            Vector3 up = Vector3.up;
+            var paperTexture = _g.Art != null ? _g.Art.ReportWriting : null;
             Transform paperAnchor = FindPaperAnchor();
-            Vector3 facingPoint = paperAnchor != null ? paperAnchor.position : bounds.center;
-            Vector3 cameraOffset = _g.MainCamera.transform.position - facingPoint;
-            Vector3 towardCamera = Vector3.ProjectOnPlane(cameraOffset, up);
-            if (towardCamera.sqrMagnitude < 0.001f)
-                towardCamera = Vector3.ProjectOnPlane(-_g.MainCamera.transform.forward, up);
-            if (towardCamera.sqrMagnitude < 0.001f)
-                towardCamera = Vector3.forward;
-            Vector3 normal = towardCamera.normalized;
+            MeshFilter anchorMeshFilter = paperAnchor != null
+                ? (paperAnchor.GetComponent<MeshFilter>() ?? paperAnchor.GetComponentInChildren<MeshFilter>(true))
+                : null;
+            Renderer anchorRenderer = anchorMeshFilter != null
+                ? (anchorMeshFilter.GetComponent<Renderer>() ?? anchorMeshFilter.GetComponentInChildren<Renderer>(true))
+                : paperAnchor != null
+                    ? (paperAnchor.GetComponent<Renderer>() ?? paperAnchor.GetComponentInChildren<Renderer>(true))
+                    : null;
 
-            // 사용자가 세워 둔 Plane이 종이 앵커라면 그 표면 방향을 우선한다.
-            // 앵커가 수평인 경우(수직 방향과 노멀이 거의 평행)는 기본 카메라 정렬을 유지한다.
-            if (paperAnchor != null)
-            {
-                Vector3 anchorNormal = paperAnchor.up.normalized;
-                if (Mathf.Abs(Vector3.Dot(anchorNormal, Vector3.up)) < 0.65f)
-                {
-                    if (Vector3.Dot(anchorNormal, cameraOffset) < 0f)
-                        anchorNormal = -anchorNormal;
-                    normal = anchorNormal;
-
-                    Vector3 anchorUp = Vector3.ProjectOnPlane(paperAnchor.forward, normal).normalized;
-                    if (anchorUp.sqrMagnitude > 0.001f)
-                    {
-                        if (Vector3.Dot(anchorUp, Vector3.up) < 0f)
-                            anchorUp = -anchorUp;
-                        if (Mathf.Abs(Vector3.Dot(anchorUp, Vector3.up)) > 0.5f)
-                            up = anchorUp;
-                    }
-                }
-            }
-
-            Vector3 right = Vector3.Cross(up, normal).normalized;
-            if (right.sqrMagnitude < 0.001f)
-                right = typewriter.right.normalized;
-
+            Vector3 pageRight;
+            Vector3 pageUp;
+            Vector3 towardCamera;
+            Vector3 paperCenter;
             float paperWidthWorld;
             float paperHeightWorld;
-            Vector3 paperCenter;
+            bool pageUpUsesLocalX = false;
+            bool flipTextureU = false;
+            bool flipTextureV = false;
 
-            if (paperAnchor != null)
+            // 사용자가 배치한 Plane의 실제 메쉬 크기를 보고 가로축·세로축을 판정한다.
+            // Unity Plane(XZ)와 Quad(XY)를 모두 지원하며, 오브젝트 회전·비균등 스케일까지 계산한다.
+            if (paperAnchor != null && anchorMeshFilter != null && anchorMeshFilter.sharedMesh != null && anchorRenderer != null)
             {
-                // 이 Plane은 위치·크기·방향 기준점으로만 사용한다. 보이는 종이는 아래 World Space Canvas가 그린다.
-                var anchorRendererToHide = paperAnchor.GetComponent<Renderer>()
-                    ?? paperAnchor.GetComponentInChildren<Renderer>(true);
-                if (anchorRendererToHide != null)
-                    anchorRendererToHide.enabled = false;
+                paperAnchor = anchorMeshFilter.transform;
+                var mesh = anchorMeshFilter.sharedMesh;
+                var meshSize = mesh.bounds.size;
 
-                var meshFilter = paperAnchor.GetComponent<MeshFilter>()
-                    ?? paperAnchor.GetComponentInChildren<MeshFilter>(true);
+                Vector3 localXAxis = anchorMeshFilter.transform.TransformVector(Vector3.right * meshSize.x);
+                Vector3 localOtherAxis;
+                if (meshSize.z >= meshSize.y)
+                    localOtherAxis = anchorMeshFilter.transform.TransformVector(Vector3.forward * meshSize.z);
+                else
+                    localOtherAxis = anchorMeshFilter.transform.TransformVector(Vector3.up * meshSize.y);
 
-                if (meshFilter != null && meshFilter.sharedMesh != null)
+                if (localXAxis.sqrMagnitude < 0.000001f || localOtherAxis.sqrMagnitude < 0.000001f)
                 {
-                    Bounds meshBounds = meshFilter.sharedMesh.bounds;
-                    Vector3 widthVector = meshFilter.transform.TransformVector(
-                        Vector3.right * Mathf.Abs(meshBounds.size.x));
-                    Vector3 heightVector = meshFilter.transform.TransformVector(
-                        Vector3.forward * Mathf.Abs(meshBounds.size.z));
-
-                    paperWidthWorld = Mathf.Abs(Vector3.Dot(widthVector, right));
-                    if (paperWidthWorld < 0.05f) paperWidthWorld = widthVector.magnitude;
-                    paperHeightWorld = Mathf.Abs(Vector3.Dot(heightVector, up));
-                    if (paperHeightWorld < 0.05f) paperHeightWorld = heightVector.magnitude;
+                    paperAnchor = null;
                 }
                 else
                 {
-                    var anchorRenderer = paperAnchor.GetComponent<Renderer>()
-                        ?? paperAnchor.GetComponentInChildren<Renderer>(true);
-                    if (anchorRenderer != null)
-                    {
-                        paperWidthWorld = Mathf.Max(0.2f, Vector3.Dot(anchorRenderer.bounds.size, new Vector3(
-                            Mathf.Abs(right.x), Mathf.Abs(right.y), Mathf.Abs(right.z))));
-                        paperHeightWorld = Mathf.Max(0.2f, anchorRenderer.bounds.size.y);
-                    }
-                    else
-                    {
-                        paperWidthWorld = 0.9f;
-                        paperHeightWorld = paperWidthWorld * (1240f / PaperPixelWidth);
-                    }
-                }
+                    var camera = _g.MainCamera.transform;
+                    pageUpUsesLocalX = Mathf.Abs(Vector3.Dot(localXAxis.normalized, camera.up))
+                        >= Mathf.Abs(Vector3.Dot(localOtherAxis.normalized, camera.up));
 
-                paperCenter = paperAnchor.position;
-                Debug.Log($"[FinalReport] 종이 기준 오브젝트 '{paperAnchor.name}'의 위치와 크기를 사용합니다.");
+                    Vector3 rawPageUp = pageUpUsesLocalX ? localXAxis.normalized : localOtherAxis.normalized;
+                    Vector3 rawPageRight = pageUpUsesLocalX ? localOtherAxis.normalized : localXAxis.normalized;
+                    paperWidthWorld = pageUpUsesLocalX ? localOtherAxis.magnitude : localXAxis.magnitude;
+                    paperHeightWorld = pageUpUsesLocalX ? localXAxis.magnitude : localOtherAxis.magnitude;
+
+                    flipTextureU = Vector3.Dot(rawPageRight, camera.right) < 0f;
+                    flipTextureV = Vector3.Dot(rawPageUp, camera.up) < 0f;
+                    pageRight = flipTextureU ? -rawPageRight : rawPageRight;
+                    pageUp = flipTextureV ? -rawPageUp : rawPageUp;
+
+                    var surfaceNormal = Vector3.Cross(pageRight, pageUp).normalized;
+                    towardCamera = _g.MainCamera.transform.position - paperAnchor.position;
+                    if (Vector3.Dot(surfaceNormal, towardCamera) < 0f)
+                        surfaceNormal = -surfaceNormal;
+                    if (surfaceNormal.sqrMagnitude < 0.001f)
+                        surfaceNormal = -camera.forward;
+
+                    paperCenter = paperAnchor.position;
+                    _paperSurface = paperAnchor;
+                    _paperSurfaceStartPosition = paperCenter;
+                    _paperSurfaceOriginalPosition = paperCenter;
+                    _hasOriginalPaperSurfacePosition = true;
+                    _paperSurfaceRenderer = anchorRenderer;
+                    _originalPaperMaterials = anchorRenderer.sharedMaterials;
+                    _originalPaperRendererEnabled = anchorRenderer.enabled;
+                    _paperSurfaceMeshFilter = anchorMeshFilter;
+                    _originalPaperMesh = anchorMeshFilter.sharedMesh;
+
+                    if (paperTexture != null && mesh.uv != null && mesh.uv.Length == mesh.vertexCount)
+                    {
+                        // 원본 Mesh와 사용자가 넣은 MeshCollider는 건드리지 않는다.
+                        // MeshFilter에만 UV를 재배치한 복제 메쉬를 넣어 투명 종이 이미지를 올린다.
+                        _runtimePaperMesh = UnityEngine.Object.Instantiate(mesh);
+                        var originalUv = mesh.uv;
+                        var writingUv = ReportScreen.WritingUv;
+                        var mappedUv = new Vector2[originalUv.Length];
+                        for (int i = 0; i < originalUv.Length; i++)
+                        {
+                            float sourceU = pageUpUsesLocalX ? originalUv[i].y : originalUv[i].x;
+                            float sourceV = pageUpUsesLocalX ? originalUv[i].x : originalUv[i].y;
+                            if (flipTextureU) sourceU = 1f - sourceU;
+                            if (flipTextureV) sourceV = 1f - sourceV;
+                            mappedUv[i] = new Vector2(
+                                writingUv.x + sourceU * writingUv.width,
+                                writingUv.y + sourceV * writingUv.height);
+                        }
+                        _runtimePaperMesh.uv = mappedUv;
+                        _runtimePaperMesh.name = "FinalReportPaperPlaneUV";
+                        anchorMeshFilter.sharedMesh = _runtimePaperMesh;
+
+                        _runtimePaperMaterial = CreatePaperTextureMaterial(paperTexture);
+                        var materials = anchorRenderer.sharedMaterials;
+                        if (materials == null || materials.Length == 0)
+                            materials = new[] { _runtimePaperMaterial };
+                        else
+                            materials[0] = _runtimePaperMaterial;
+                        anchorRenderer.sharedMaterials = materials;
+                        anchorRenderer.enabled = true;
+                    }
+
+                    _paperRiseAxis = pageUp.normalized;
+                    _paperStartPosition = paperCenter + surfaceNormal * 0.002f;
+                    Debug.Log($"[FinalReport] 실제 Plane '{paperAnchor.name}' 크기 사용: {paperWidthWorld:0.###} × {paperHeightWorld:0.###} m");
+                }
             }
             else
             {
+                paperAnchor = null;
+                paperWidthWorld = 0f;
+                paperHeightWorld = 0f;
+            }
+
+            // Plane이 없는 경우에만 타자기 크기에서 작은 대체 종이를 계산한다.
+            if (paperAnchor == null)
+            {
+                var camera = _g.MainCamera.transform;
+                pageRight = camera.right.normalized;
+                pageUp = camera.up.normalized;
+                towardCamera = -camera.forward.normalized;
+
                 float minRight = float.PositiveInfinity;
                 float maxRight = float.NegativeInfinity;
                 float minUp = float.PositiveInfinity;
@@ -258,45 +339,64 @@ namespace CaseFileOmission.Playtest
                 {
                     foreach (var renderer in renderers)
                     {
-                        IncludeProjection(renderer.bounds, right, ref minRight, ref maxRight);
-                        IncludeProjection(renderer.bounds, up, ref minUp, ref maxUp);
-                        IncludeProjection(renderer.bounds, normal, ref minDepth, ref maxDepth);
+                        IncludeProjection(renderer.bounds, pageRight, ref minRight, ref maxRight);
+                        IncludeProjection(renderer.bounds, pageUp, ref minUp, ref maxUp);
+                        IncludeProjection(renderer.bounds, towardCamera, ref minDepth, ref maxDepth);
                     }
                 }
                 else
                 {
-                    IncludeProjection(bounds, right, ref minRight, ref maxRight);
-                    IncludeProjection(bounds, up, ref minUp, ref maxUp);
-                    IncludeProjection(bounds, normal, ref minDepth, ref maxDepth);
+                    IncludeProjection(typewriterBounds, pageRight, ref minRight, ref maxRight);
+                    IncludeProjection(typewriterBounds, pageUp, ref minUp, ref maxUp);
+                    IncludeProjection(typewriterBounds, towardCamera, ref minDepth, ref maxDepth);
                 }
 
-                paperWidthWorld = Mathf.Clamp((maxRight - minRight) * 1.45f, 0.78f, 1.05f);
-                paperHeightWorld = paperWidthWorld * (1240f / PaperPixelWidth);
+                paperWidthWorld = Mathf.Clamp((maxRight - minRight) * 0.72f, 0.42f, 0.72f);
+                paperHeightWorld = paperWidthWorld * 1.35f;
                 float centerRight = (minRight + maxRight) * 0.5f;
                 float platenDepth = maxDepth + 0.012f;
-                Vector3 paperBottom = right * centerRight
-                    + up * (maxUp - (maxUp - minUp) * 0.22f)
-                    + normal * platenDepth;
-                paperCenter = paperBottom + up * (paperHeightWorld * 0.5f);
+                paperCenter = pageRight * centerRight
+                    + pageUp * (maxUp - (maxUp - minUp) * 0.22f)
+                    + towardCamera * platenDepth;
+
+                _paperRiseAxis = pageUp;
+                _paperStartPosition = paperCenter;
+                _generatedPaperPlane = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
+                _generatedPaperPlane.name = "FinalReportPaperPlane_Fallback";
+                _generatedPaperPlane.transform.position = paperCenter;
+                _generatedPaperPlane.transform.rotation = Quaternion.LookRotation(
+                    Vector3.Cross(pageRight, pageUp).normalized,
+                    pageUp);
+                _generatedPaperPlane.transform.localScale = new Vector3(paperWidthWorld, paperHeightWorld, 1f);
+
+                if (paperTexture != null)
+                {
+                    var meshFilter = _generatedPaperPlane.GetComponent<MeshFilter>();
+                    _originalPaperMesh = meshFilter.sharedMesh;
+                    _runtimePaperMesh = UnityEngine.Object.Instantiate(_originalPaperMesh);
+                    var uv = _runtimePaperMesh.uv;
+                    var writingUv = ReportScreen.WritingUv;
+                    for (int i = 0; i < uv.Length; i++)
+                        uv[i] = new Vector2(
+                            writingUv.x + uv[i].x * writingUv.width,
+                            writingUv.y + uv[i].y * writingUv.height);
+                    _runtimePaperMesh.uv = uv;
+                    _runtimePaperMesh.name = "FinalReportFallbackPaperUV";
+                    meshFilter.sharedMesh = _runtimePaperMesh;
+
+                    _runtimePaperMaterial = CreatePaperTextureMaterial(paperTexture);
+                    _generatedPaperPlane.GetComponent<Renderer>().sharedMaterial = _runtimePaperMaterial;
+                }
             }
 
-            // 종이 크기는 타자기 프리팹 안의 작은 Plane 크기에 끌려가지 않도록 고정한다.
-            // 세로형 보고서 비율(920 × 1240)을 유지해 종이가 화면에서 작아지지 않게 한다.
-            paperWidthWorld = 1.45f;
-            paperHeightWorld = paperWidthWorld * (1240f / PaperPixelWidth);
-
-            // 종이 아래쪽은 타자기 영역에 걸치고, 본문이 실제로 넘칠 때만 종이가 위로 공급된다.
-            paperCenter.y = PaperStartY;
-            paperCenter += normal * 0.018f;
-            _paperStartPosition = paperCenter;
-            _paperStartPosition.y = PaperStartY;
-
+            paperWidthWorld = Mathf.Max(0.05f, paperWidthWorld);
+            paperHeightWorld = Mathf.Max(0.05f, paperHeightWorld);
             float unitsPerPixel = paperWidthWorld / PaperPixelWidth;
-            float paperPixelHeight = 1240f;
+            float paperPixelHeight = Mathf.Max(1f, PaperPixelWidth * paperHeightWorld / paperWidthWorld);
             _paperPixelHeight = paperPixelHeight;
 
             var canvasObject = new GameObject(
-                "FinalReportPaperOnTypewriter",
+                "FinalReportTextOnPaper",
                 typeof(RectTransform),
                 typeof(Canvas),
                 typeof(CanvasScaler),
@@ -307,7 +407,7 @@ namespace CaseFileOmission.Playtest
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = _g.MainCamera;
             canvas.overrideSorting = true;
-            canvas.sortingOrder = 50;
+            canvas.sortingOrder = 51;
 
             var scaler = canvasObject.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
@@ -316,18 +416,34 @@ namespace CaseFileOmission.Playtest
 
             var canvasRect = canvasObject.GetComponent<RectTransform>();
             canvasRect.sizeDelta = new Vector2(PaperPixelWidth, paperPixelHeight);
-            // Canvas의 가로축이 화면의 오른쪽과 일치하도록 방향을 잡아 글씨가 좌우 반전되지 않게 한다.
             canvasRect.position = _paperStartPosition;
-            // normal은 종이에서 카메라를 향한다. +normal을 화면 앞면으로 두어 글자가 뒤집히거나 뒷면에 그려지지 않게 한다.
-            canvasRect.rotation = Quaternion.LookRotation(normal, up);
+            // 가로·세로축을 실제 Plane의 UV 방향과 맞춘다. 카메라 반대쪽에 캔버스 앞축을 두어 글씨가 좌우 반전되지 않게 한다.
+            canvasRect.rotation = Quaternion.LookRotation(Vector3.Cross(pageRight, pageUp).normalized, pageUp);
             canvasRect.localScale = Vector3.one * unitsPerPixel;
 
-            _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaper"));
-            ReportScreen.Sheet(
-                _paper,
-                _g.Art != null ? _g.Art.ReportWriting : null,
-                ReportScreen.WritingUv,
-                new Color(0.97f, 0.945f, 0.875f, 1f));
+            // 실제 종이 텍스처는 Plane 렌더러가 그리고, 이 캔버스에는 글씨·빈칸·입력선만 올린다.
+            _paper = Ui.Stretch(Ui.Rect(canvasRect, "PhysicalPaperTextLayer"));
+        }
+
+        private static Material CreatePaperTextureMaterial(Texture2D texture)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Transparent");
+            var material = new Material(shader);
+            material.mainTexture = texture;
+            material.color = Color.white;
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+            if (material.HasProperty("_Surface")) material.SetFloat("_Surface", 1f);
+            if (material.HasProperty("_Blend")) material.SetFloat("_Blend", 0f);
+            if (material.HasProperty("_SrcBlend"))
+                material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (material.HasProperty("_DstBlend"))
+                material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite", 0f);
+            if (material.HasProperty("_Cull")) material.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            return material;
         }
 
         private void UpdatePaperRise(int shownLength, string fullText)
@@ -339,12 +455,16 @@ namespace CaseFileOmission.Playtest
             int visibleLineCapacity = Mathf.Max(1, Mathf.FloorToInt(_paperPixelHeight * (0.895f - 0.235f) / 45f));
             int overflowLines = Mathf.Max(0, EstimateLineCount(visibleText) - visibleLineCapacity);
 
-            // 본문이 종이의 표시 영역을 넘은 줄 수만큼만 종이를 올린다. 한 줄도 넘지 않으면 전혀 움직이지 않는다.
+            // 한 줄도 종이의 표시 영역을 넘지 않으면 움직이지 않는다. 넘친 줄에 해당하는 양만큼 Plane과 글씨를 함께 올린다.
             const float risePerOverflowLine = 0.045f;
-            float rise = Mathf.Min(PaperMaxY - PaperStartY, overflowLines * risePerOverflowLine);
-            Vector3 position = _paperStartPosition;
-            position.y = PaperStartY + rise;
-            _paperCanvasObject.transform.position = position;
+            float rise = Mathf.Min(MaxPaperRise, overflowLines * risePerOverflowLine);
+            Vector3 offset = _paperRiseAxis * rise;
+
+            if (_paperSurface != null)
+                _paperSurface.position = _paperSurfaceStartPosition + offset;
+            if (_generatedPaperPlane != null)
+                _generatedPaperPlane.transform.position = _paperSurfaceStartPosition + offset;
+            _paperCanvasObject.transform.position = _paperStartPosition + offset;
         }
 
         private static void IncludeProjection(Bounds bounds, Vector3 axis, ref float min, ref float max)
