@@ -4026,6 +4026,7 @@ namespace CaseFileOmission.Playtest
         }
 
         private bool _mouseLook;
+        private bool _boardCameraInputAllowed;
 
         private void SetMouseLook(bool on)
         {
