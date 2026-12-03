@@ -169,6 +169,8 @@ namespace CaseFileOmission.Playtest
             _roomRoot = room.transform;
 
             Transform Find(string n) => room.transform.Find(n);
+            Transform FindInChildren(string n) => room.GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(t => t != null && string.Equals(t.name, n, StringComparison.OrdinalIgnoreCase));
             var cam = Find("MainMenuCamera");
             if (cam == null) { Destroy(room); return false; }
 
@@ -214,8 +216,10 @@ namespace CaseFileOmission.Playtest
             Mark("DocumentStack", DeskObjectKind.Report, "의뢰 보고서");
             Mark("CaseBoard", DeskObjectKind.CaseBoard, "사건보드");
             // 보드 확대 시 시야를 가리는 저울과 체인을 잠시 숨겼다가 돌아올 때 복구한다.
-            _scaleOccluder = Find("Scale") != null ? Find("Scale").gameObject : null;
-            _scaleChainsOccluder = Find("ScaleChains") != null ? Find("ScaleChains").gameObject : null;
+            // Scale와 ScaleChains는 프리팹 안의 중간 GameObject 아래에 있으므로 전체 하위 계층에서 각각 찾는다.
+            // 부모 묶음을 비활성화하지 않아 주변 장식과 다른 모델에는 영향을 주지 않는다.
+            _scaleOccluder = FindInChildren("Scale") != null ? FindInChildren("Scale").gameObject : null;
+            _scaleChainsOccluder = FindInChildren("ScaleChains") != null ? FindInChildren("ScaleChains").gameObject : null;
             // 임시 버튼 목록을 없애며(사용자 지정 2026-12-01) 현장 이동은 게임보드를 눌러서 한다.
             Mark("GameBoard", DeskObjectKind.ToScene, "현장으로");
             RefreshBoardTop();
