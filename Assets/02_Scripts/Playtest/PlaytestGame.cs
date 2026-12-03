@@ -2155,6 +2155,12 @@ namespace CaseFileOmission.Playtest
                 || session.State.IsTimeBlockEnded)
                 return;
 
+            // F8 트레일러는 마지막 시간 칸까지 조작 행동에 쓰지 않는다.
+            // 담당 경찰에게 걸어가 회의를 요청할 수 있도록 최소 1칸을 남긴다.
+            if (_trailerRecordingMode
+                && session.State.RemainingTimeSlots <= GameSession.DefaultActionCost)
+                return;
+
             foreach (var clueId in condition.TargetIds)
             {
                 if (!session.Clues.Exists(clueId)
@@ -3119,7 +3125,8 @@ namespace CaseFileOmission.Playtest
                         var targetRoom = Session.Rooms.AllRoomIds
                             .Where(roomId =>
                                 (Session.State.RemainingTimeSlots >= GameSession.InvestigateCost && !visitedRooms.Contains(roomId))
-                                || HasUntalkedNpcInRoom(roomId, talkedNpcIds)
+                                || (HasUntalkedNpcInRoom(roomId, talkedNpcIds)
+                                    && (!_trailerRecordingMode || Session.State.RemainingTimeSlots > GameSession.TalkCost))
                                 || (AutoPlayIsPendingRecoveryRoom(roomId) && !attemptedRecoveryRoomsThisBlock.Contains(roomId)))
                             .OrderBy(roomId => AutoPlayIsPendingRecoveryRoom(roomId) && !attemptedRecoveryRoomsThisBlock.Contains(roomId)
                                 ? -1 : visitedRooms.Contains(roomId) ? 1 : 0)
@@ -3167,6 +3174,7 @@ namespace CaseFileOmission.Playtest
 
                         if (_trailerRecordingMode && !trailerOverheard
                             && Session.State.RemainingTimeSlots >= GameSession.OverhearCost
+                            && (!_trailerRecordingMode || Session.State.RemainingTimeSlots > GameSession.OverhearCost)
                             && Session.CurrentOverhearableExchanges().Count > 0)
                         {
                             var overhear = Session.Overhear();
@@ -3241,7 +3249,9 @@ namespace CaseFileOmission.Playtest
 
                         foreach (var npc in presentNpcs)
                         {
-                            if (Session.State.RemainingTimeSlots < GameSession.TalkCost) break;
+                            if (Session.State.RemainingTimeSlots < GameSession.TalkCost
+                                || (_trailerRecordingMode && Session.State.RemainingTimeSlots <= GameSession.TalkCost))
+                                break;
 
                             if (_trailerRecordingMode)
                             {
