@@ -608,6 +608,17 @@ namespace CaseFileOmission.Playtest
             else if (selected)
                 card.localScale = Vector3.one * 1.04f;
             var img = CardImage(card, CardFrontUv);
+
+            // 회의 전 손패 선택 화면에서 고른 카드에만 붉은 외곽선을 표시한다.
+            // 회의가 시작된 뒤의 손패는 GridLayoutGroup 바깥에 있으므로 이 효과가 적용되지 않는다.
+            if (selected && parent.GetComponent<GridLayoutGroup>() != null)
+            {
+                var outline = img.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(0.88f, 0.035f, 0.025f, 1f);
+                outline.effectDistance = new Vector2(5f, -5f);
+                outline.useGraphicAlpha = false;
+            }
+
             var button = card.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
             button.onClick.AddListener(onClick);
