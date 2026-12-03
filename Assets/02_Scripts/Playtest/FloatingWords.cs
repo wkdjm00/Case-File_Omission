@@ -31,16 +31,21 @@ namespace CaseFileOmission.Playtest
 
         public void Build(IEnumerable<string> words, int seed)
         {
+            if (Area == null) return;
+            Canvas.ForceUpdateCanvases();
+
             var random = new System.Random(seed);
             var size = Area.rect.size;
+            float availableHalfX = Mathf.Max(0f, size.x * 0.5f - 12f);
+            float availableHalfY = Mathf.Max(0f, size.y * 0.5f - 12f);
+
             foreach (var value in words)
             {
                 var go = new GameObject("Word:" + value, typeof(RectTransform));
                 go.transform.SetParent(Area, false);
                 var rt = (RectTransform)go.transform;
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(320, 34);
-                rt.anchoredPosition = new Vector2((float)(random.NextDouble() - 0.5) * size.x * 0.9f, (float)(random.NextDouble() - 0.5) * size.y * 0.9f);
+
                 var text = go.AddComponent<TMPro.TextMeshProUGUI>();
                 var tmpFont = Ui.TmpFont(Font);
                 if (tmpFont != null) text.font = tmpFont;
@@ -50,6 +55,18 @@ namespace CaseFileOmission.Playtest
                 text.color = new Color(0.62f, 0.035f, 0.025f, 1f);
                 text.raycastTarget = false;
                 text.text = value;
+
+                // 단어 길이에 맞춰 실제 영역 안에 들어갈 폭을 확보한다.
+                float preferredWidth = text.GetPreferredValues(value).x + 24f;
+                float wordWidth = Mathf.Clamp(preferredWidth, 120f, Mathf.Max(120f, size.x - 24f));
+                rt.sizeDelta = new Vector2(wordWidth, 42f);
+
+                float safeHalfX = Mathf.Max(0f, availableHalfX - wordWidth * 0.5f);
+                float safeHalfY = Mathf.Max(0f, availableHalfY - rt.sizeDelta.y * 0.5f);
+                rt.anchoredPosition = new Vector2(
+                    ((float)random.NextDouble() * 2f - 1f) * safeHalfX * 0.8f,
+                    ((float)random.NextDouble() * 2f - 1f) * safeHalfY * 0.8f);
+
                 float angle = (float)(random.NextDouble() * Mathf.PI * 2);
                 float speed = 12f + (float)random.NextDouble() * 26f;
                 _words.Add(new Word { Rect = rt, Text = text, Value = value, Velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed });
@@ -62,16 +79,24 @@ namespace CaseFileOmission.Playtest
             var half = Area.rect.size * 0.5f;
             foreach (var w in _words)
             {
+                if (w.Rect == null) continue;
+
+                // 글자 상자의 절반 폭·높이를 여유값으로 빼서 단어 전체가 인쇄 영역 안에 남게 한다.
+                float maxX = Mathf.Max(0f, half.x - w.Rect.rect.width * 0.5f - 8f);
+                float maxY = Mathf.Max(0f, half.y - w.Rect.rect.height * 0.5f - 8f);
                 var p = w.Rect.anchoredPosition + w.Velocity * Time.deltaTime;
-                if (Mathf.Abs(p.x) > half.x - 100) w.Velocity.x = -w.Velocity.x;
-                if (Mathf.Abs(p.y) > half.y - 24) w.Velocity.y = -w.Velocity.y;
+
+                if (p.x > maxX && w.Velocity.x > 0f) w.Velocity.x = -Mathf.Abs(w.Velocity.x);
+                else if (p.x < -maxX && w.Velocity.x < 0f) w.Velocity.x = Mathf.Abs(w.Velocity.x);
+                if (p.y > maxY && w.Velocity.y > 0f) w.Velocity.y = -Mathf.Abs(w.Velocity.y);
+                else if (p.y < -maxY && w.Velocity.y < 0f) w.Velocity.y = Mathf.Abs(w.Velocity.y);
+
                 w.Rect.anchoredPosition = new Vector2(
-                    Mathf.Clamp(p.x, -half.x + 100, half.x - 100),
-                    Mathf.Clamp(p.y, -half.y + 24, half.y - 24));
+                    Mathf.Clamp(p.x, -maxX, maxX),
+                    Mathf.Clamp(p.y, -maxY, maxY));
             }
 
             // 중요: 떠다니는 단어가 본문에 가까워져도 보고서 글씨의 색상·좌표는 변경하지 않는다.
-            // 매 프레임 투명도와 위치를 흔들던 처리가 타자기 글자를 깜박이고 흐리게 보이게 했다.
         }
 
         /// <summary>맞힌 핵심 단어를 떠다니는 영역에서 없앤다.</summary>
