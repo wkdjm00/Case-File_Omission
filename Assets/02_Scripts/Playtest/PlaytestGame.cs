@@ -2985,16 +2985,6 @@ namespace CaseFileOmission.Playtest
                     && (currentWallDepth <= wallTolerance || candidateWallDepth > currentWallDepth + wallTolerance);
             }
 
-            static float BoundsPenetrationDepth(Bounds obstacle, Bounds player)
-            {
-                if (!obstacle.Intersects(player)) return 0f;
-                float x = Mathf.Min(obstacle.max.x, player.max.x) - Mathf.Max(obstacle.min.x, player.min.x);
-                float y = Mathf.Min(obstacle.max.y, player.max.y) - Mathf.Max(obstacle.min.y, player.min.y);
-                float z = Mathf.Min(obstacle.max.z, player.max.z) - Mathf.Max(obstacle.min.z, player.min.z);
-                if (x <= 0f || y <= 0f || z <= 0f) return 0f;
-                return Mathf.Min(x, Mathf.Min(y, z));
-            }
-
             if (Blocked(to))
             {
                 // 대각선으로 막히면 벽을 따라 미끄러질 수 있도록 축별 이동을 시도한다.
@@ -3018,6 +3008,16 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             AfterStateChange();
+        }
+
+        private static float BoundsPenetrationDepth(Bounds obstacle, Bounds player)
+        {
+            if (!obstacle.Intersects(player)) return 0f;
+            float x = Mathf.Min(obstacle.max.x, player.max.x) - Mathf.Max(obstacle.min.x, player.min.x);
+            float y = Mathf.Min(obstacle.max.y, player.max.y) - Mathf.Max(obstacle.min.y, player.min.y);
+            float z = Mathf.Min(obstacle.max.z, player.max.z) - Mathf.Max(obstacle.min.z, player.min.z);
+            if (x <= 0f || y <= 0f || z <= 0f) return 0f;
+            return Mathf.Min(x, Mathf.Min(y, z));
         }
 
         /// <summary>
