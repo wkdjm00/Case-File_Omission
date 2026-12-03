@@ -2604,8 +2604,10 @@ namespace CaseFileOmission.Playtest
             var titleGroup = title.gameObject.AddComponent<CanvasGroup>();
             titleGroup.alpha = 1f;
 
+            // 검은 화면 자막은 Ui.Label에서 지정한 순백색을 타자기 효과가 덮어쓰지 않는다.
             var typewriter = title.gameObject.AddComponent<TypewriterText>();
             typewriter.Target = title;
+            typewriter.PreserveTargetColor = true;
             typewriter.FullText = text;
             typewriter.StartLength = 0;
 
