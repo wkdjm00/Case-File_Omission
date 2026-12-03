@@ -3019,11 +3019,17 @@ namespace CaseFileOmission.Playtest
                     session.Clues.GetAllClueIds(session.CurrentContract.ContractId), StringComparer.Ordinal);
                 ObjectInteraction(objectId);
 
-                // 절도 대상 또는 컴퓨터가 함께 놓인 물건은 실제 대화창의 첫 번째 조사 선택지를 누른다.
+                // 실제 조사 선택지 창을 화면에 먼저 보여 준 다음, 플레이어가 클릭한 것처럼 첫 선택지를 누른다.
                 if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
+                {
+                    yield return new WaitForSecondsRealtime(0.62f);
                     _field.SelectChoiceAt(0);
-
-                yield return new WaitForSecondsRealtime(0.35f);
+                    yield return new WaitForSecondsRealtime(0.28f);
+                }
+                else
+                {
+                    yield return new WaitForSecondsRealtime(0.35f);
+                }
                 var newClues = session.Clues.GetAllClueIds(session.CurrentContract.ContractId)
                     .Where(id => !before.Contains(id)).ToList();
 
