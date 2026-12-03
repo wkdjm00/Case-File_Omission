@@ -31,6 +31,8 @@ namespace CaseFileOmission.Playtest
         private RectTransform _boardTabRoot;
         private RectTransform _boardTabDragGhost;
         private Vector2 _clueImageDragStart;
+        private bool _clueImageDragActive;
+        private int _clueImageDragPointerId = int.MinValue;
         private bool _boardMode;
         private RectTransform _windowRoot;
 
@@ -235,12 +237,10 @@ namespace CaseFileOmission.Playtest
         /// <summary>PlaytestGame의 공통 창 닫기 경로에서 보드용 보고서 화면 참조도 정리한다.</summary>
         public void DestroyBoardTabVisual()
         {
+            CancelClueImageDrag();
             if (_boardTabRoot != null)
                 UnityEngine.Object.Destroy(_boardTabRoot.gameObject);
             _boardTabRoot = null;
-            if (_boardTabDragGhost != null)
-                UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
-            _boardTabDragGhost = null;
         }
 
         public void BeginClueImageDrag(PointerEventData e)
@@ -249,9 +249,10 @@ namespace CaseFileOmission.Playtest
                 || S == null || !S.Clues.Exists(_selectedClue))
                 return;
 
+            CancelClueImageDrag();
             _clueImageDragStart = e.position;
-            if (_boardTabDragGhost != null)
-                UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
+            _clueImageDragPointerId = e.pointerId;
+            _clueImageDragActive = true;
 
             string titleText = PlaytestTexts.MaterialTitle(S, _selectedClue);
             var definition = S.Clues.GetDefinition(_selectedClue);
@@ -285,35 +286,70 @@ namespace CaseFileOmission.Playtest
             MoveClueImageDrag(e);
         }
 
+        private Camera BoardTabEventCamera(PointerEventData e)
+        {
+            var canvas = _boardTabRoot != null ? _boardTabRoot.GetComponentInParent<Canvas>() : null;
+            if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+                return null;
+            return canvas.worldCamera != null ? canvas.worldCamera : e.pressEventCamera;
+        }
+
         public void MoveClueImageDrag(PointerEventData e)
         {
-            if (_boardTabRoot == null || _boardTabDragGhost == null) return;
+            if (!_clueImageDragActive || e.pointerId != _clueImageDragPointerId
+                || _boardTabRoot == null || _boardTabDragGhost == null)
+                return;
+
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    _boardTabRoot, e.position, e.pressEventCamera, out var local))
+                    _boardTabRoot, e.position, BoardTabEventCamera(e), out var local))
                 _boardTabDragGhost.anchoredPosition = local;
         }
 
         public void EndClueImageDrag(PointerEventData e)
         {
-            if (_boardTabDragGhost != null)
-                UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
-            _boardTabDragGhost = null;
-
-            if (!_boardMode || string.IsNullOrEmpty(_selectedClue)
-                || _g.CaseBoard == null || !_g.CaseBoard.IsOpen)
+            if (!_clueImageDragActive || e.pointerId != _clueImageDragPointerId)
+            {
+                CancelClueImageDrag();
                 return;
+            }
 
-            // 아래·옆으로 옮기는 동작은 보고서 안에서 읽는 동작이다.
-            // 충분히 위쪽으로 끌어 올려 보드 영역에 놓았을 때만 사건보드에 추가한다.
-            float upwardDistance = e.position.y - _clueImageDragStart.y;
-            if (upwardDistance < Mathf.Max(36f, Screen.height * 0.045f)
-                || e.position.y < Screen.height * 0.52f)
-                return;
+            string draggedClue = _selectedClue;
+            bool shouldPlace = false;
+            try
+            {
+                MoveClueImageDrag(e);
 
-            if (_g.CaseBoard.TryAddFromReport(_selectedClue, e.position))
+                if (_boardMode && !string.IsNullOrEmpty(draggedClue)
+                    && _g.CaseBoard != null && _g.CaseBoard.IsOpen)
+                {
+                    // 아래·옆으로 옮기는 동작은 보고서 안에서 읽는 동작이다.
+                    // 충분히 위쪽으로 끌어 올려 보드 영역에 놓았을 때만 사건보드에 추가한다.
+                    float upwardDistance = e.position.y - _clueImageDragStart.y;
+                    shouldPlace = upwardDistance >= Mathf.Max(36f, Screen.height * 0.045f)
+                        && e.position.y >= Screen.height * 0.52f;
+                }
+            }
+            finally
+            {
+                // 성공·실패·잘못된 드롭 위치와 관계없이 놓는 순간 드래그 이미지를 해제한다.
+                CancelClueImageDrag();
+            }
+
+            if (!shouldPlace) return;
+
+            if (_g.CaseBoard.TryAddFromReport(draggedClue, e.position))
                 _g.Toast("선택한 보고서 단서를 사건보드에 붙였다.");
             else
                 _g.Toast("단서 이미지를 사건보드 표면 안쪽에 놓아야 한다.");
+        }
+
+        public void CancelClueImageDrag()
+        {
+            if (_boardTabDragGhost != null)
+                UnityEngine.Object.Destroy(_boardTabDragGhost.gameObject);
+            _boardTabDragGhost = null;
+            _clueImageDragActive = false;
+            _clueImageDragPointerId = int.MinValue;
         }
 
         // ───────── 2·3. 보고서 내용 ─────────
@@ -923,7 +959,8 @@ namespace CaseFileOmission.Playtest
     }
 
     /// <summary>목록 행은 클릭만 처리하고, 선택된 큰 단서 사진에서 드래그를 시작할 때만 사건보드로 옮긴다.</summary>
-    public sealed class ReportClueImageDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    public sealed class ReportClueImageDrag : MonoBehaviour,
+        IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerUpHandler, ICancelHandler
     {
         public ReportScreen Owner;
 
@@ -940,6 +977,22 @@ namespace CaseFileOmission.Playtest
         public void OnEndDrag(PointerEventData e)
         {
             if (Owner != null) Owner.EndClueImageDrag(e);
+        }
+
+        // 드래그 임계값에 도달하지 않은 클릭이나 취소 입력도 상태를 남기지 않는다.
+        public void OnPointerUp(PointerEventData e)
+        {
+            if (Owner != null) Owner.CancelClueImageDrag();
+        }
+
+        public void OnCancel(BaseEventData e)
+        {
+            if (Owner != null) Owner.CancelClueImageDrag();
+        }
+
+        private void OnDisable()
+        {
+            if (Owner != null) Owner.CancelClueImageDrag();
         }
     }
 }
