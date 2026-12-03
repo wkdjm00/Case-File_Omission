@@ -260,6 +260,15 @@ namespace CaseFileOmission.Playtest
         private Quaternion _foldingBoardLocalRotation;
         private Vector3 _foldingBoardLocalScale;
         private bool _foldingBoardRootPoseCaptured;
+
+        // 새 FBX 펼침 클립은 기존 프리팹의 GameBoard_Rig 기준값과 다른 TRS를 기록하고 있다.
+        // 루트 GameObject만 고정하면 리그 전체가 클립의 잘못된 기준 위치로 이동하므로 리그도 따로 고정한다.
+        private Transform _foldingBoardRigRoot;
+        private Vector3 _foldingBoardRigLocalPosition;
+        private Quaternion _foldingBoardRigLocalRotation;
+        private Vector3 _foldingBoardRigLocalScale;
+        private bool _foldingBoardRigPoseCaptured;
+
         private Animator _foldingBoardAnimator;
         private PlayableGraph _foldingBoardGraph;
         private AnimationClipPlayable _foldingBoardPlayable;
@@ -375,11 +384,28 @@ namespace CaseFileOmission.Playtest
             _foldingBoardLocalRotation = root.localRotation;
             _foldingBoardLocalScale = root.localScale;
             _foldingBoardRootPoseCaptured = true;
+
+            // Animator는 GameBoard_Rig 아래의 접이판 본들을 움직여야 한다.
+            // 단, 이 리그의 위치·회전·크기는 현재 책상에 배치된 기존 보드의 값으로 유지한다.
+            _foldingBoardRigRoot = root.GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(t => t != root
+                    && string.Equals(t.name, "GameBoard_Rig", StringComparison.Ordinal));
+            _foldingBoardRigPoseCaptured = _foldingBoardRigRoot != null;
+            if (_foldingBoardRigPoseCaptured)
+            {
+                _foldingBoardRigLocalPosition = _foldingBoardRigRoot.localPosition;
+                _foldingBoardRigLocalRotation = _foldingBoardRigRoot.localRotation;
+                _foldingBoardRigLocalScale = _foldingBoardRigRoot.localScale;
+            }
+            else
+            {
+                Debug.LogError("[GameBoard] GameBoard_Rig를 찾지 못해 리그 위치 고정을 적용할 수 없습니다.", _foldingBoardRoot);
+            }
         }
 
         /// <summary>
-        /// 애니메이션 클립에 루트 이동 키가 있더라도 보드 전체는 책상 위 제자리에서 유지한다.
-        /// 내부 판과 힌지의 자식 Transform 애니메이션은 그대로 둔다.
+        /// 애니메이션 클립에 루트 이동 키가 있더라도 보드 전체와 리그 기준점은 책상 위 제자리에 유지한다.
+        /// Fold_Top / Fold_Left_Top / Fold_Left_Bottom 본의 회전 애니메이션은 계속 재생된다.
         /// </summary>
         private void RestoreFoldingBoardRootPose()
         {
@@ -392,6 +418,18 @@ namespace CaseFileOmission.Playtest
                 root.localRotation = _foldingBoardLocalRotation;
             if ((root.localScale - _foldingBoardLocalScale).sqrMagnitude > 0.0000001f)
                 root.localScale = _foldingBoardLocalScale;
+
+            // 펼침 클립에 들어 있는 GameBoard_Rig의 다른 오프셋·스케일을 프레임마다 되돌린다.
+            // 리그 자식의 접이판 본은 건드리지 않으므로 실제 펼침 동작은 유지된다.
+            if (_foldingBoardRigPoseCaptured && _foldingBoardRigRoot != null)
+            {
+                if ((_foldingBoardRigRoot.localPosition - _foldingBoardRigLocalPosition).sqrMagnitude > 0.0000001f)
+                    _foldingBoardRigRoot.localPosition = _foldingBoardRigLocalPosition;
+                if (Quaternion.Angle(_foldingBoardRigRoot.localRotation, _foldingBoardRigLocalRotation) > 0.001f)
+                    _foldingBoardRigRoot.localRotation = _foldingBoardRigLocalRotation;
+                if ((_foldingBoardRigRoot.localScale - _foldingBoardRigLocalScale).sqrMagnitude > 0.0000001f)
+                    _foldingBoardRigRoot.localScale = _foldingBoardRigLocalScale;
+            }
         }
 
         private bool EnsureGameBoardAnimationGraph()
@@ -503,20 +541,9 @@ namespace CaseFileOmission.Playtest
             RestoreGameBoardHierarchyVisibility();
             var renderers = board.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return;
-
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-
-            // 위치 기준은 접힌 보드에서 한 번만 잡고, 펼쳐진 뒤에는 움직이는 플랩의 경계로 덮어쓰지 않는다.
-            // 플랩이 펼쳐질수록 전체 Renderer.bounds의 중심이 변하지만, 고정판의 기준점은 변하지 않아야 한다.
-            if (!_boardTopAnchorCaptured || !_foldingBoardIsUnfolded)
-            {
-                _boardTopLocal = transform.InverseTransformPoint(
-                    new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
-                _boardTopAnchorCaptured = true;
-            }
-
-            // 크기만 현재 보드 형태에서 다시 계산한다. 열린 플랩의 확장 폭은 유지하되 중심 위치는 고정한다.
+            _boardTopLocal = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
             // bounds는 월드 크기이므로, 보드가 맵 생성 중 확대되어 있어도 원래 책상 크기를 유지한다.
             float scaleX = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.x));
             float scaleZ = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.z));
@@ -994,10 +1021,6 @@ namespace CaseFileOmission.Playtest
 
         private Vector3 _boardTopLocal;
         private float _boardSize;
-        // 접힌 상태에서 잡은 보드 기준 중심은 펼침 후에도 고정한다.
-        // 플랩이 열리면 전체 Renderer.bounds 중심이 달라지므로 그 중심으로 SetGiant 위치를 다시 계산하면
-        // 책상과 보드가 함께 순간 이동한 것처럼 보인다.
-        private bool _boardTopAnchorCaptured;
         private readonly Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode> _shadowModes = new Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode>();
 
         /// <summary>게임보드 윗면 가운데(지금 크기 기준 월드 좌표). 보드가 없으면 false.</summary>
