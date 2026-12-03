@@ -18,24 +18,65 @@ namespace CaseFileOmission.Playtest
         public Action<BoardCardDrag, PointerEventData> Dragged;
         public Action<BoardCardDrag, PointerEventData> Dropped;
 
+        private Vector2 _pointerOffset;
+        private bool _dragActive;
+
+        private Camera ResolveEventCamera(PointerEventData e)
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+                return null;
+            return canvas.worldCamera != null ? canvas.worldCamera : e.pressEventCamera;
+        }
+
         public void OnBeginDrag(PointerEventData e)
         {
+            var rt = transform as RectTransform;
+            var parent = rt != null ? rt.parent as RectTransform : null;
+            if (rt == null || parent == null
+                || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    parent, e.position, ResolveEventCamera(e), out var pointerLocal))
+                return;
+
+            // 마우스가 종이의 어느 지점을 잡았는지 보존해 클릭한 지점이 커서에 붙어 움직이게 한다.
+            _pointerOffset = rt.anchoredPosition - pointerLocal;
+            _dragActive = true;
             transform.SetAsLastSibling();
         }
 
         public void OnDrag(PointerEventData e)
         {
-            var rt = (RectTransform)transform;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)rt.parent, e.position, e.pressEventCamera, out var local))
+            if (!_dragActive) return;
+            var rt = transform as RectTransform;
+            var parent = rt != null ? rt.parent as RectTransform : null;
+            if (rt == null || parent == null) return;
+
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    parent, e.position, ResolveEventCamera(e), out var pointerLocal))
             {
-                rt.anchoredPosition = local;
+                rt.anchoredPosition = pointerLocal + _pointerOffset;
                 Dragged?.Invoke(this, e);
             }
         }
 
         public void OnEndDrag(PointerEventData e)
         {
-            Dropped?.Invoke(this, e);
+            if (!_dragActive) return;
+            try
+            {
+                Dropped?.Invoke(this, e);
+            }
+            finally
+            {
+                _dragActive = false;
+                _pointerOffset = Vector2.zero;
+            }
+        }
+
+        private void OnDisable()
+        {
+            _dragActive = false;
+            _pointerOffset = Vector2.zero;
         }
 
     }
