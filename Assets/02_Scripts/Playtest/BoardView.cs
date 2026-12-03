@@ -527,6 +527,21 @@ namespace CaseFileOmission.Playtest
                     .ToArray();
                 var toHide = new HashSet<GameObject>();
 
+                // 방 프리팹과 별도로 _house 바로 아래에 생성한 PROP_* 소품도 입구를 막을 수 있다.
+                // 해당 방의 문 여유 공간과 렌더 경계가 겹치면 소품 전체를 비활성화한다.
+                string codePropPrefix = "PROP_" + roomId + "_";
+                foreach (Transform codeProp in _house)
+                {
+                    if (codeProp == null || !codeProp.gameObject.activeSelf
+                        || !codeProp.name.StartsWith(codePropPrefix, StringComparison.Ordinal))
+                        continue;
+
+                    bool blocksOpening = codeProp.GetComponentsInChildren<Renderer>(true)
+                        .Any(r => r != null && clearZones.Any(zone => zone.Intersects(r.bounds)));
+                    if (blocksOpening)
+                        toHide.Add(codeProp.gameObject);
+                }
+
                 foreach (var renderer in renderers)
                 {
                     if (!clearZones.Any(zone => zone.Intersects(renderer.bounds))) continue;
