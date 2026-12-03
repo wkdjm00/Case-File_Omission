@@ -53,6 +53,8 @@ namespace CaseFileOmission.Playtest
         private const float PaperPlaneOffset = 0.006f;
         private const float PinPlaneOffset = 0.055f;
         private const float PinScale = 0.10f;
+        // 보고서 화면에서 쓰는 단서 사진 프레임(UI/Report/보고서_단서이미지.png)의 그림 영역.
+        private static readonly Rect CluePhotoUv = new Rect(0.279f, 0.048f, 0.432f, 0.900f);
 
         private readonly PlaytestGame _g;
         private CaseBoardState _state;
@@ -65,6 +67,8 @@ namespace CaseFileOmission.Playtest
         private Material _threadMaterial;
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
+        // 저장 좌표(0~1)를 실제 보드 표면 중 현재 카메라 화면 안쪽 영역으로 변환한다.
+        private float _cameraMinX, _cameraMaxX, _cameraMinY, _cameraMaxY;
         private string _threadFromItemId;
         private bool _pinPrefabWarningLogged;
 
@@ -93,6 +97,7 @@ namespace CaseFileOmission.Playtest
             }
 
             bool itemsAdded = SyncMainCaseClues();
+            CalculateCameraSafeBounds();
             BuildWorldCanvas();
             RebuildItems();
             if (itemsAdded) _g.SaveCheckpoint();
@@ -125,10 +130,14 @@ namespace CaseFileOmission.Playtest
 
             var hit = ray.GetPoint(distance);
             var delta = hit - _surfaceCenter;
-            float x = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
-            float y = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
-            if (x < 0.035f || x > 0.965f || y < 0.035f || y > 0.965f)
+            float boardX = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
+            float boardY = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
+            if (boardX < _cameraMinX || boardX > _cameraMaxX
+                || boardY < _cameraMinY || boardY > _cameraMaxY)
                 return false;
+
+            // 화면에서 보이는 안쪽 영역 좌표를 보드의 저장 좌표로 변환한다.
+            Vector2 layoutPosition = BoardToLayout(boardX, boardY);
 
             _state = S.GetCaseBoard();
             var item = _state.Get(itemId);
@@ -143,12 +152,134 @@ namespace CaseFileOmission.Playtest
                 _state.Restore(itemId);
             }
 
-            if (item == null || !_state.Move(itemId, x, y))
+            if (item == null || !_state.Move(itemId, layoutPosition.x, layoutPosition.y))
                 return false;
 
             RebuildItems();
             _g.SaveCheckpoint();
             return true;
+        }
+
+        /// <summary>
+        /// 현재 사건보드 카메라 화면의 안쪽을 보드 좌표로 환산한다.
+        /// 카드 전체가 화면과 판의 외곽에 닿지 않도록 카드 크기와 최대 회전 여백도 제외한다.
+        /// </summary>
+        private void CalculateCameraSafeBounds()
+        {
+            float minX = CaseBoardState.EdgeMargin;
+            float maxX = 1f - CaseBoardState.EdgeMargin;
+            float minY = CaseBoardState.EdgeMargin;
+            float maxY = 1f - CaseBoardState.EdgeMargin;
+
+            var camera = _g.ActiveViewCamera;
+            bool projected = camera != null && _surfaceWidth > 0.001f && _surfaceHeight > 0.001f;
+            if (projected)
+            {
+                const float viewportInset = 0.08f;
+                Vector2[] viewportCorners =
+                {
+                    new Vector2(viewportInset, viewportInset),
+                    new Vector2(1f - viewportInset, viewportInset),
+                    new Vector2(1f - viewportInset, 1f - viewportInset),
+                    new Vector2(viewportInset, 1f - viewportInset)
+                };
+
+                var plane = new Plane(_normal, _surfaceCenter);
+                float viewMinX = float.PositiveInfinity;
+                float viewMaxX = float.NegativeInfinity;
+                float viewMinY = float.PositiveInfinity;
+                float viewMaxY = float.NegativeInfinity;
+
+                foreach (var viewportPoint in viewportCorners)
+                {
+                    Ray viewRay = camera.ViewportPointToRay(new Vector3(viewportPoint.x, viewportPoint.y, 0f));
+                    if (!plane.Raycast(viewRay, out float distance) || distance <= 0f)
+                    {
+                        projected = false;
+                        break;
+                    }
+
+                    Vector3 hit = viewRay.GetPoint(distance);
+                    Vector3 delta = hit - _surfaceCenter;
+                    float x = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
+                    float y = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
+                    viewMinX = Mathf.Min(viewMinX, x);
+                    viewMaxX = Mathf.Max(viewMaxX, x);
+                    viewMinY = Mathf.Min(viewMinY, y);
+                    viewMaxY = Mathf.Max(viewMaxY, y);
+                }
+
+                if (projected)
+                {
+                    minX = Mathf.Max(minX, viewMinX);
+                    maxX = Mathf.Min(maxX, viewMaxX);
+                    minY = Mathf.Max(minY, viewMinY);
+                    maxY = Mathf.Min(maxY, viewMaxY);
+                }
+            }
+
+            // 투영 계산이 안 되는 카메라에서도 판 테두리에 붙지 않는 중앙 배치를 유지한다.
+            if (!projected || maxX <= minX || maxY <= minY)
+            {
+                minX = 0.16f;
+                maxX = 0.84f;
+                minY = 0.18f;
+                maxY = 0.82f;
+            }
+
+            float worldScale = _surfaceWidth / CanvasPixelWidth;
+            float halfCardWidth = NoteWidth * worldScale * 0.5f;
+            float halfCardHeight = NoteHeight * worldScale * 0.5f;
+            float maxRotation = 8f * Mathf.Deg2Rad;
+            float cos = Mathf.Abs(Mathf.Cos(maxRotation));
+            float sin = Mathf.Abs(Mathf.Sin(maxRotation));
+            float cardHalfExtentX = (cos * halfCardWidth + sin * halfCardHeight) / _surfaceWidth;
+            float cardHalfExtentY = (sin * halfCardWidth + cos * halfCardHeight) / _surfaceHeight;
+            const float boardFrameMargin = 0.02f;
+
+            minX += cardHalfExtentX + boardFrameMargin;
+            maxX -= cardHalfExtentX + boardFrameMargin;
+            minY += cardHalfExtentY + boardFrameMargin;
+            maxY -= cardHalfExtentY + boardFrameMargin;
+
+            // 보드가 화면에 매우 좁게 잡힌 경우에는 카드가 잘리지 않는 안전한 중앙 영역으로 제한한다.
+            if (maxX - minX < 0.12f || maxY - minY < 0.12f)
+            {
+                minX = 0.20f;
+                maxX = 0.80f;
+                minY = 0.22f;
+                maxY = 0.78f;
+            }
+
+            _cameraMinX = minX;
+            _cameraMaxX = maxX;
+            _cameraMinY = minY;
+            _cameraMaxY = maxY;
+        }
+
+        private Vector2 LayoutToBoard(float x, float y)
+        {
+            float logicalMin = CaseBoardState.EdgeMargin;
+            float logicalMax = 1f - CaseBoardState.EdgeMargin;
+            return new Vector2(
+                Mathf.Lerp(_cameraMinX, _cameraMaxX, Mathf.InverseLerp(logicalMin, logicalMax, x)),
+                Mathf.Lerp(_cameraMinY, _cameraMaxY, Mathf.InverseLerp(logicalMin, logicalMax, y)));
+        }
+
+        private Vector2 BoardToLayout(float x, float y)
+        {
+            float logicalMin = CaseBoardState.EdgeMargin;
+            float logicalMax = 1f - CaseBoardState.EdgeMargin;
+            return new Vector2(
+                Mathf.Lerp(logicalMin, logicalMax, Mathf.InverseLerp(_cameraMinX, _cameraMaxX, x)),
+                Mathf.Lerp(logicalMin, logicalMax, Mathf.InverseLerp(_cameraMinY, _cameraMaxY, y)));
+        }
+
+        private Vector2 CanvasToLayout(Vector2 anchoredPosition)
+        {
+            float boardX = anchoredPosition.x / Mathf.Max(1f, _canvasRect.rect.width) + 0.5f;
+            float boardY = anchoredPosition.y / Mathf.Max(1f, _canvasRect.rect.height) + 0.5f;
+            return BoardToLayout(boardX, boardY);
         }
 
         private void BuildWorldCanvas()
@@ -226,12 +357,14 @@ namespace CaseFileOmission.Playtest
             card.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
 
+            // 사건보드 자료는 회의용 카드 시트가 아니라 보고서의 단서 사진 UI 텍스처를 사용한다.
+            // 중앙은 단서 이미지, 아래는 단서 이름을 배치할 수 있는 동일한 사진 프레임이다.
             Graphic background;
-            if (art.CardSheet != null)
+            if (!item.BoardDecorationOnly && art.ReportPhoto != null)
             {
                 var raw = card.gameObject.AddComponent<RawImage>();
-                raw.texture = art.CardSheet;
-                raw.uvRect = MeetingScreen.CardFrontUv;
+                raw.texture = art.ReportPhoto;
+                raw.uvRect = CluePhotoUv;
                 background = raw;
             }
             else
@@ -266,7 +399,7 @@ namespace CaseFileOmission.Playtest
 
             if (clueTexture != null)
             {
-                var picture = Ui.Anchor(Ui.Rect(card, "ClueImage"), 0.13f, 0.32f, 0.87f, 0.88f);
+                var picture = Ui.Anchor(Ui.Rect(card, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
                 var raw = picture.gameObject.AddComponent<RawImage>();
                 raw.texture = clueTexture;
                 raw.raycastTarget = false;
@@ -276,7 +409,7 @@ namespace CaseFileOmission.Playtest
             }
 
             var label = Ui.Label(card, title, 15, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(label.rectTransform, 0.08f, 0.07f, 0.92f, 0.28f);
+            Ui.Anchor(label.rectTransform, 0.08f, 0.04f, 0.92f, 0.18f);
             label.enableAutoSizing = true;
             label.fontSizeMin = 9;
             label.fontSizeMax = 15;
@@ -290,14 +423,22 @@ namespace CaseFileOmission.Playtest
             return card;
         }
 
-        private Vector2 NormalizedToCanvas(float x, float y) =>
-            new Vector2((x - 0.5f) * _canvasRect.rect.width, (y - 0.5f) * _canvasRect.rect.height);
+        private Vector2 NormalizedToCanvas(float x, float y)
+        {
+            Vector2 boardPosition = LayoutToBoard(x, y);
+            return new Vector2(
+                (boardPosition.x - 0.5f) * _canvasRect.rect.width,
+                (boardPosition.y - 0.5f) * _canvasRect.rect.height);
+        }
 
-        private Vector3 WorldAt(float x, float y, float normalOffset) =>
-            _surfaceCenter
-            + _right * ((x - 0.5f) * _surfaceWidth)
-            + _up * ((y - 0.5f) * _surfaceHeight)
-            + _normal * normalOffset;
+        private Vector3 WorldAt(float x, float y, float normalOffset)
+        {
+            Vector2 boardPosition = LayoutToBoard(x, y);
+            return _surfaceCenter
+                + _right * ((boardPosition.x - 0.5f) * _surfaceWidth)
+                + _up * ((boardPosition.y - 0.5f) * _surfaceHeight)
+                + _normal * normalOffset;
+        }
 
         private Vector3 PinWorldPosition(CaseBoardItem item)
         {
@@ -364,10 +505,8 @@ namespace CaseFileOmission.Playtest
         {
             if (_state == null || _canvasRect == null) return;
             var rt = (RectTransform)card.transform;
-            var rect = _canvasRect.rect;
-            float x = rt.anchoredPosition.x / Mathf.Max(1f, rect.width) + 0.5f;
-            float y = rt.anchoredPosition.y / Mathf.Max(1f, rect.height) + 0.5f;
-            _state.Move(card.ItemId, x, y);
+            Vector2 layoutPosition = CanvasToLayout(rt.anchoredPosition);
+            _state.Move(card.ItemId, layoutPosition.x, layoutPosition.y);
 
             // 가장자리 밖으로 종이가 빠지지 않게 보드 상태 좌표로 바로 맞추고,
             // 이 프레임에 연결선과 실제 3D 압정도 함께 움직인다.
