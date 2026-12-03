@@ -531,17 +531,8 @@ namespace CaseFileOmission.Playtest
 
         private void SetThreadSelectionOutline()
         {
-            if (string.IsNullOrEmpty(_threadFromItemId)
-                || !_cards.TryGetValue(_threadFromItemId, out var card)
-                || card == null)
-                return;
-
-            var outline = card.GetComponent<Outline>();
-            if (outline == null)
-                outline = card.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.72f, 0.05f, 0.04f, 1f);
-            outline.effectDistance = new Vector2(4f, 4f);
-            outline.useGraphicAlpha = false;
+            // 단서 카드를 선택해 실을 연결할 때도 카드 바깥에 별도 테두리를 추가하지 않는다.
+            // 선택 상태는 기존 안내 문구와 연결 동작으로 구분한다.
         }
 
         private void ClearThreadSelection()
