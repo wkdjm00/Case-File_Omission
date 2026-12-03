@@ -727,9 +727,6 @@ namespace CaseFileOmission.Playtest
             }
             if (Current != View.Desk || Desk == null) { open(); return; }
 
-            if (kind == DeskObjectKind.CaseBoard)
-                Desk.SetCaseBoardFocusOcclusion(true);
-
             // 씬에서 구도를 잡은 'Camera'는 기준값으로만 읽는다.
             // 메인 카메라가 그 위치·회전으로 이동한 뒤 Camera 컴포넌트 설정을 복사하며,
             // 기준 카메라 자체는 끝까지 렌더링하지 않는다.
@@ -753,6 +750,13 @@ namespace CaseFileOmission.Playtest
                             return;
                         }
                         open();
+                    },
+                    progress =>
+                    {
+                        // 카메라 이동 시간의 88% 지점이면 SmoothStep 이동량은 약 97%라서,
+                        // 사건보드 화면에 거의 도착한 뒤 전경의 저울과 체인을 숨긴다.
+                        if (progress >= 0.88f)
+                            Desk.SetCaseBoardFocusOcclusion(true);
                     }));
                 return;
             }
@@ -765,7 +769,16 @@ namespace CaseFileOmission.Playtest
             }
 
             _deskFocused = true;
-            StartCoroutine(MoveCameraTo(pos, rot, fov, open));
+            Action<float> onCameraProgress = null;
+            if (kind == DeskObjectKind.CaseBoard)
+            {
+                onCameraProgress = progress =>
+                {
+                    if (progress >= 0.88f)
+                        Desk.SetCaseBoardFocusOcclusion(true);
+                };
+            }
+            StartCoroutine(MoveCameraTo(pos, rot, fov, open, onCameraProgress));
         }
 
         // ───────── 게임보드 위 현장(사용자 지정 2026-12-01) ─────────
@@ -915,7 +928,8 @@ namespace CaseFileOmission.Playtest
             _unfoldTransition = false;
         }
 
-        private System.Collections.IEnumerator MoveCameraTo(Vector3 pos, Quaternion rot, float fov, Action then)
+        private System.Collections.IEnumerator MoveCameraTo(
+            Vector3 pos, Quaternion rot, float fov, Action then, Action<float> onProgress = null)
         {
             _cameraMoving = true;
             var t0 = MainCamera.transform;
@@ -925,9 +939,11 @@ namespace CaseFileOmission.Playtest
             const float duration = 0.6f;
             for (float t = 0; t < duration; t += Time.deltaTime)
             {
-                float k = Mathf.SmoothStep(0, 1, t / duration);
+                float progress = Mathf.Clamp01(t / duration);
+                float k = Mathf.SmoothStep(0, 1, progress);
                 t0.SetPositionAndRotation(Vector3.Lerp(fromPos, pos, k), Quaternion.Slerp(fromRot, rot, k));
                 MainCamera.fieldOfView = Mathf.Lerp(fromFov, fov, k);
+                onProgress?.Invoke(progress);
                 yield return null;
             }
             t0.SetPositionAndRotation(pos, rot);
