@@ -257,6 +257,9 @@ namespace CaseFileOmission.Playtest
         public void GoBoard()
         {
             if (Session.State.CurrentPhase != GamePhase.Investigation) { Toast("진행 중인 조사가 없습니다. 전화로 의뢰를 받으세요."); return; }
+            // 책상에서 사건보드 탭이 열린 채 현장으로 전환되면 입력 차단 상태가 남는다.
+            _caseBoard?.CloseVisuals();
+            Desk?.SetCaseBoardFocusOcclusion(false);
             CloseWindow();
             Current = View.Board;
             Board.SyncPieces(Session, animate: false);
@@ -297,7 +300,7 @@ namespace CaseFileOmission.Playtest
         public void CloseWindow()
         {
             _finalReport?.DestroyVisual();
-            _report?.DestroyBoardTabVisual();
+            _report?.DestroyVisual();
             Ui.Clear(WindowLayer);
             if (Stage != null) Stage.Hide();
         }
@@ -350,7 +353,7 @@ namespace CaseFileOmission.Playtest
             Desk?.SetCaseBoardFocusOcclusion(false);
             _deskFocused = false;
             _finalReport?.DestroyVisual();
-            _report?.DestroyBoardTabVisual();
+            _report?.DestroyVisual();
             Ui.Clear(_hudLayer);
             Ui.Clear(WindowLayer);
             Ui.Clear(_modalLayer);
@@ -1574,11 +1577,41 @@ namespace CaseFileOmission.Playtest
                 if (kb.f5Key.wasPressedThisFrame) SaveGame();
                 if (kb.f9Key.wasPressedThisFrame && !_autoPlaySession && AnySave) LoadGame();
 
-                if (_caseBoard != null && _caseBoard.IsOpen && kb.tabKey.wasPressedThisFrame)
+                if (kb.tabKey.wasPressedThisFrame)
                 {
-                    if (_report.IsBoardTabOpen) _report.CloseBoardTab();
-                    else _report.OpenBoardTab();
-                    return;
+                    // 확대된 책상 사건보드에서는 보고서 탭만 열고 닫는다.
+                    if (_caseBoard != null && _caseBoard.IsOpen)
+                    {
+                        if (_report.IsBoardTabOpen) _report.CloseBoardTab();
+                        else _report.OpenBoardTab();
+                        return;
+                    }
+
+                    // 일반 의뢰 보고서는 조사 현장과 책상 모두 Tab으로 토글한다.
+                    if (_report != null && _report.IsOpen)
+                    {
+                        _report.CloseByTab();
+                        return;
+                    }
+
+                    bool canOpenReport = !_phone.InCall
+                        && !_cameraMoving
+                        && !_unfoldTransition
+                        && !_field.DialogueOpen
+                        && WindowLayer.childCount == 0
+                        && _modalLayer.childCount == 0;
+
+                    if (canOpenReport && Current == View.Board && Session.CurrentContract != null)
+                    {
+                        OpenWindow(_report.Open);
+                        return;
+                    }
+
+                    if (canOpenReport && Current == View.Desk)
+                    {
+                        _report.OpenList();
+                        return;
+                    }
                 }
 
                 if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving && !_unfoldTransition)
@@ -1635,7 +1668,6 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
-                if (kb != null && kb.tabKey.wasPressedThisFrame && Session.CurrentContract != null) OpenWindow(_report.Open); // Tab: 보고서(단서·내용 확인, 조작·버리기)
                 UpdatePlayerMovement(kb);
                 if (kb != null && kb.eKey.wasPressedThisFrame) InteractNearest();
                 if (kb != null && kb.fKey.wasPressedThisFrame) ConfirmShot();

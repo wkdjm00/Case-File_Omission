@@ -790,7 +790,7 @@ namespace CaseFileOmission.Playtest
             foreach (var pair in wanted)
             {
                 var (room, body, label, speed, lying, face) = pair.Value;
-                var target = SlotPosition(room, byRoom[room].IndexOf(pair.Key), pair.Key);
+                bool createdAtOrigin = false;
                 if (!_pieces.TryGetValue(pair.Key, out var piece) || piece.BodyKey != body)
                 {
                     Vector3? old = piece != null ? piece.transform.position : (Vector3?)null;
@@ -799,8 +799,19 @@ namespace CaseFileOmission.Playtest
                     AttachFace(piece, face);
                     _pieces[pair.Key] = piece;
                     if (old.HasValue) piece.transform.position = old.Value;
-                    else piece.Snap(target);
+                    else createdAtOrigin = true;
                 }
+
+                var movingCollider = piece.GetComponentInChildren<Collider>(true);
+                Vector3 movingFromPosition = piece.transform.position;
+                var target = SlotPosition(
+                    room,
+                    byRoom[room].IndexOf(pair.Key),
+                    pair.Key,
+                    movingCollider,
+                    movingFromPosition);
+                if (createdAtOrigin)
+                    piece.Snap(target);
 
                 piece.Label.text = label;
                 piece.Speed = speed;
@@ -814,7 +825,7 @@ namespace CaseFileOmission.Playtest
                 string fromRoom = RoomAt(piece.transform.position);
 
                 // 이미 가구·벽 안에 들어가 버린 NPC/경찰은 안전한 빈 자리로 즉시 빼낸다.
-                if (pair.Key != s.PlayerId && !IsSafePiecePosition(piece.transform.position))
+                if (pair.Key != s.PlayerId && !IsSafePiecePosition(piece.transform.position, piece))
                 {
                     piece.Snap(target);
                     piece.gameObject.SetActive(visible);
@@ -852,6 +863,41 @@ namespace CaseFileOmission.Playtest
 
         /// <summary>플레이어 이동·경로탐색은 현재 사건보드의 주택 충돌체만 사용한다.</summary>
         /// <summary>충돌체를 만들지 않고, 시각용 벽의 렌더 경계와 플레이어 영역이 겹치는 깊이를 계산한다.</summary>
+        private bool IsGeneratedWallBlocking(Bounds currentPlayerBounds, Bounds candidatePlayerBounds)
+        {
+            var walls = _house != null ? _house.Find("Walls") : null;
+            if (walls == null) return false;
+
+            foreach (Transform wall in walls)
+            {
+                if (wall == null || !wall.gameObject.activeInHierarchy) continue;
+                var renderer = wall.GetComponent<Renderer>();
+                if (renderer == null || !renderer.enabled) continue;
+
+                Bounds wallBounds = renderer.bounds;
+                float candidateDepth = BoundsPenetrationDepth(wallBounds, candidatePlayerBounds);
+                if (candidateDepth <= 0.0001f) continue;
+
+                float currentDepth = BoundsPenetrationDepth(wallBounds, currentPlayerBounds);
+                if (currentDepth <= 0.0001f || candidateDepth >= currentDepth - 0.0005f)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static float BoundsPenetrationDepth(Bounds a, Bounds b)
+        {
+            if (!a.Intersects(b)) return 0f;
+
+            float overlapX = Mathf.Min(a.max.x, b.max.x) - Mathf.Max(a.min.x, b.min.x);
+            float overlapY = Mathf.Min(a.max.y, b.max.y) - Mathf.Max(a.min.y, b.min.y);
+            float overlapZ = Mathf.Min(a.max.z, b.max.z) - Mathf.Max(a.min.z, b.min.z);
+            if (overlapX <= 0f || overlapY <= 0f || overlapZ <= 0f) return 0f;
+
+            return Mathf.Min(overlapX, Mathf.Min(overlapY, overlapZ));
+        }
+
         public float GeneratedWallPenetrationDepth(Vector3 feetPosition, float radius, float height)
         {
             var walls = _house != null ? _house.Find("Walls") : null;
@@ -871,11 +917,8 @@ namespace CaseFileOmission.Playtest
                 Bounds bounds = renderer.bounds;
                 if (!bounds.Intersects(playerBounds)) continue;
 
-                float overlapX = Mathf.Min(bounds.max.x, playerBounds.max.x) - Mathf.Max(bounds.min.x, playerBounds.min.x);
-                float overlapY = Mathf.Min(bounds.max.y, playerBounds.max.y) - Mathf.Max(bounds.min.y, playerBounds.min.y);
-                float overlapZ = Mathf.Min(bounds.max.z, playerBounds.max.z) - Mathf.Max(bounds.min.z, playerBounds.min.z);
-                if (overlapX > 0f && overlapY > 0f && overlapZ > 0f)
-                    deepest = Mathf.Max(deepest, Mathf.Min(overlapX, Mathf.Min(overlapY, overlapZ)));
+                float depth = BoundsPenetrationDepth(bounds, playerBounds);
+                deepest = Mathf.Max(deepest, depth);
             }
 
             return deepest;
@@ -884,6 +927,69 @@ namespace CaseFileOmission.Playtest
         public bool IsHouseCollision(Collider collider) =>
             collider != null && _house != null
             && (collider.transform == _house || collider.transform.IsChildOf(_house));
+
+        /// <summary>
+        /// 이동 가능 여부는 플레이어 프리팹에 실제로 설정된 Collider로 판단한다.
+        /// OverlapBox는 후보를 모으는 용도이며, 최종 충돌 판정은 ComputePenetration 결과로 결정한다.
+        /// </summary>
+        public bool IsPositionBlockedByHouse(Collider movingCollider, Vector3 fromPosition, Vector3 candidatePosition)
+        {
+            if (_house == null || movingCollider == null || !movingCollider.enabled)
+                return true;
+
+            Vector3 delta = candidatePosition - fromPosition;
+            Bounds currentBounds = movingCollider.bounds;
+            Bounds candidateBounds = new Bounds(currentBounds.center + delta, currentBounds.size);
+            Vector3 candidateColliderPosition = movingCollider.transform.position + delta;
+
+            var candidates = Physics.OverlapBox(
+                candidateBounds.center,
+                candidateBounds.extents + Vector3.one * 0.001f,
+                Quaternion.identity,
+                ~0,
+                QueryTriggerInteraction.Ignore);
+
+            foreach (var obstacle in candidates)
+            {
+                if (obstacle == null || !IsHouseCollision(obstacle))
+                    continue;
+
+                string obstacleName = obstacle.gameObject.name;
+                if (obstacleName == "Floor" || obstacleName == "Ceiling"
+                    || obstacle.GetComponent<RoomFloorMarker>() != null
+                    || obstacle.GetComponentInParent<PieceView>() != null
+                    || obstacle.GetComponentInParent<DeskObjectMarker>() != null)
+                    continue;
+
+                bool candidateOverlaps = Physics.ComputePenetration(
+                    movingCollider,
+                    candidateColliderPosition,
+                    movingCollider.transform.rotation,
+                    obstacle,
+                    obstacle.transform.position,
+                    obstacle.transform.rotation,
+                    out _,
+                    out float candidateDepth);
+
+                if (!candidateOverlaps)
+                    continue;
+
+                bool currentlyOverlaps = Physics.ComputePenetration(
+                    movingCollider,
+                    movingCollider.transform.position,
+                    movingCollider.transform.rotation,
+                    obstacle,
+                    obstacle.transform.position,
+                    obstacle.transform.rotation,
+                    out _,
+                    out float currentDepth);
+
+                if (!currentlyOverlaps || candidateDepth >= currentDepth - 0.0005f)
+                    return true;
+            }
+
+            return IsGeneratedWallBlocking(currentBounds, candidateBounds);
+        }
 
         /// <summary>바닥 클릭 지점으로 플레이어를 걷게 한다. 다른 방이면 문을 거쳐 간다(방 이동 판정은 호출자가 먼저 한다).</summary>
         public void WalkPlayerTo(GameSession s, Vector3 point, string fromRoom)
@@ -1353,12 +1459,15 @@ namespace CaseFileOmission.Playtest
         public void WalkPlayerToInteractionPoint(string playerId, string roomId)
         {
             if (!_pieces.TryGetValue(playerId, out var piece) || !_interactionPoints.TryGetValue(roomId, out var point)) return;
+            var movingCollider = piece.GetComponentInChildren<Collider>(true);
+            var fromPosition = piece.transform.position;
             var target = point.position + new Vector3(TempLayoutV1.InteractionRange * 0.5f, 0, 0);
-            if (!IsSafePiecePosition(target)) target = SlotPosition(roomId, 0, playerId);
+            if (!IsSafePiecePosition(target, piece))
+                target = SlotPosition(roomId, 0, playerId, movingCollider, fromPosition);
             if (!MovePieceAlongSafePath(piece, target))
             {
-                var fallback = SlotPosition(roomId, 0, playerId);
-                if (IsSafePiecePosition(fallback))
+                var fallback = SlotPosition(roomId, 0, playerId, movingCollider, piece.transform.position);
+                if (IsSafePiecePosition(fallback, piece))
                     MovePieceAlongSafePath(piece, fallback);
             }
         }
@@ -1368,7 +1477,12 @@ namespace CaseFileOmission.Playtest
         private static string RoomAt(Vector3 p) =>
             TempLayoutV1.Rooms.FirstOrDefault(r => r.Contains(p.x, p.z, -0.15f))?.RoomId;
 
-        private Vector3 SlotPosition(string roomId, int index, string ignoreOccupantId = null)
+        private Vector3 SlotPosition(
+            string roomId,
+            int index,
+            string ignoreOccupantId = null,
+            Collider movingCollider = null,
+            Vector3? movingFromPosition = null)
         {
             var r = TempLayoutV1.GetRoom(roomId);
             if (r == null) return Vector3.zero;
@@ -1402,7 +1516,10 @@ namespace CaseFileOmission.Playtest
             bool foundClear = false;
             foreach (var candidate in candidates)
             {
-                if (!IsPhysicsPositionClear(candidate.position)) continue;
+                bool isClear = movingCollider != null && movingFromPosition.HasValue
+                    ? IsSafeColliderPosition(candidate.position, movingCollider, movingFromPosition.Value)
+                    : IsPhysicsPositionClear(candidate.position);
+                if (!isClear) continue;
                 if (!foundClear) { firstClear = candidate.position; foundClear = true; }
 
                 bool spaceForOthers = true;
@@ -1451,13 +1568,23 @@ namespace CaseFileOmission.Playtest
             return GeneratedWallPenetrationDepth(p, pieceRadius, pieceHeight) <= 0.0001f;
         }
 
-        private bool IsSafePiecePosition(Vector3 p) =>
-            IsInsideWalkableArea(p) && IsPhysicsPositionClear(p);
+        private bool IsSafeColliderPosition(Vector3 position, Collider movingCollider, Vector3 fromPosition) =>
+            IsInsideWalkableArea(position)
+            && !IsPositionBlockedByHouse(movingCollider, fromPosition, position);
+
+        private bool IsSafePiecePosition(Vector3 p, PieceView piece = null)
+        {
+            var movingCollider = piece != null ? piece.GetComponentInChildren<Collider>(true) : null;
+            if (movingCollider != null)
+                return IsSafeColliderPosition(p, movingCollider, piece.transform.position);
+            return IsInsideWalkableArea(p) && IsPhysicsPositionClear(p);
+        }
 
         private bool MovePieceAlongSafePath(PieceView piece, Vector3 target)
         {
             if (piece == null) return false;
-            var route = FindAvoidancePath(piece.transform.position, target);
+            var movingCollider = piece.GetComponentInChildren<Collider>(true);
+            var route = FindAvoidancePath(piece.transform.position, target, movingCollider);
             // 경로가 없을 때 막힌 목표점으로 순간이동시키지 않는다.
             if (route == null) return false;
             piece.MoveAlong(route);
@@ -1465,7 +1592,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>벽·가구를 통과하지 않도록 바닥을 격자로 탐색해 우회 경로를 만든다.</summary>
-        private List<Vector3> FindAvoidancePath(Vector3 start, Vector3 target)
+        private List<Vector3> FindAvoidancePath(Vector3 start, Vector3 target, Collider movingCollider)
         {
             const float cellSize = 0.25f;
             var areas = TempLayoutV1.Rooms.Concat(TempLayoutV1.Passages).ToList();
@@ -1487,7 +1614,9 @@ namespace CaseFileOmission.Playtest
                 int id = Id(x, z);
                 if (walkableCache.TryGetValue(id, out var cached)) return cached;
                 Vector3 point = World(x, z);
-                bool clear = IsInsideWalkableArea(point) && IsPhysicsPositionClear(point);
+                bool clear = movingCollider != null
+                    ? IsSafeColliderPosition(point, movingCollider, start)
+                    : IsInsideWalkableArea(point) && IsPhysicsPositionClear(point);
                 walkableCache[id] = clear;
                 return clear;
             }

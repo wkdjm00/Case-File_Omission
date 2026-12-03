@@ -32,12 +32,34 @@ namespace CaseFileOmission.Playtest
         private RectTransform _boardTabDragGhost;
         private Vector2 _clueImageDragStart;
         private bool _boardMode;
+        private RectTransform _windowRoot;
 
         public ReportScreen(PlaytestGame g) => _g = g;
 
         private GameSession S => _g.Session;
         private FieldArt Art => _g.Art ?? new FieldArt();
+        public bool IsOpen => _windowRoot != null;
         public bool IsBoardTabOpen => _boardMode && _boardTabRoot != null;
+
+        /// <summary>의뢰 보고서의 열기·닫기는 키보드 Tab으로만 처리한다.</summary>
+        public void CloseByTab()
+        {
+            if (_boardMode)
+            {
+                CloseBoardTab();
+                return;
+            }
+
+            _g.CloseWindow();
+            _g.RefreshHud();
+        }
+
+        /// <summary>공통 창 전환·닫기에서 현재 보고서 화면의 참조를 정리한다.</summary>
+        public void DestroyVisual()
+        {
+            _windowRoot = null;
+            DestroyBoardTabVisual();
+        }
 
         public void Open()
         {
@@ -112,12 +134,14 @@ namespace CaseFileOmission.Playtest
                 OpenBoardTab();
                 return;
             }
+            _boardMode = false;
             _g.CloseWindow();
             var folders = Folders();
             if (folders.Count == 0) { _g.Toast("보고서가 없습니다."); return; }
             _frontFolder = Mathf.Clamp(_frontFolder, 0, folders.Count - 1);
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:보고서 목록"));
+            _windowRoot = root;
             root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.75f);
 
             // 그림 비율(850:695) 유지. 뒤 장은 좌우로 비켜 살짝 기울인다(시안 1의 부채꼴).
@@ -135,8 +159,6 @@ namespace CaseFileOmission.Playtest
                 Folder(root, folders[i], i, new Vector2(offset * 230, -Mathf.Abs(offset) * 14), -offset * 5f, w, h, i == _frontFolder);
             }
 
-            var close = Ui.Button(root, "닫기", () => { _g.CloseWindow(); _g.RefreshHud(); }, true, 44, new Color(0.12f, 0.10f, 0.08f, 0.95f));
-            Ui.Anchor((RectTransform)close.transform, 0.90f, 0.92f, 0.98f, 0.97f);
         }
 
         private void Folder(RectTransform root, FolderEntry entry, int index, Vector2 offset, float angle, float w, float h, bool front)
@@ -309,6 +331,7 @@ namespace CaseFileOmission.Playtest
             if (_tab == ClueFormat.Recording) _tab = ClueFormat.Document;
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:의뢰 보고서"));
+            _windowRoot = root;
             _boardTabRoot = _boardMode ? root : null;
 
             // 책상에서 여는 것과 똑같은 실제 의뢰 보고서가 사건보드 위에 겹친다.
@@ -316,13 +339,6 @@ namespace CaseFileOmission.Playtest
             root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, _boardMode ? 0.88f : 0.75f);
             Sheet(Mock(root, "Cover", 60, 14, 1340, 768), art.ReportCover, CoverUv, Ui.PanelColor);
 
-            var close = Ui.Button(root, "✕", () =>
-            {
-                if (_boardMode) CloseBoardTab();
-                else { _g.CloseWindow(); _g.RefreshHud(); }
-            }, true, 40, new Color(0.12f, 0.10f, 0.08f, 0.95f), 24);
-            var crt = (RectTransform)close.transform;
-            Ui.Anchor(crt, 1290 / MockW, 1 - 70 / MockH, 1330 / MockW, 1 - 30 / MockH);
 
             if (report == null || s.CurrentContract == null)
             {
