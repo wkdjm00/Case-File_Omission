@@ -197,6 +197,12 @@ namespace CaseFileOmission.Playtest
 
             if (paperAnchor != null)
             {
+                // 이 Plane은 위치·크기·방향 기준점으로만 사용한다. 보이는 종이는 아래 World Space Canvas가 그린다.
+                var anchorRendererToHide = paperAnchor.GetComponent<Renderer>()
+                    ?? paperAnchor.GetComponentInChildren<Renderer>(true);
+                if (anchorRendererToHide != null)
+                    anchorRendererToHide.enabled = false;
+
                 var meshFilter = paperAnchor.GetComponent<MeshFilter>()
                     ?? paperAnchor.GetComponentInChildren<MeshFilter>(true);
 
