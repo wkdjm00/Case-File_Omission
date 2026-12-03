@@ -117,22 +117,21 @@ namespace CaseFileOmission.Game
         public CampaignProgress Campaign { get; } = new CampaignProgress();
         public List<ContractReportState> Reports { get; } = new List<ContractReportState>();
 
-        /// <summary>의뢰별 UI-003 사건보드 배치·연결선. 보고서·단서 상태와 별개이며 판정에 쓰지 않는다.</summary>
+        /// <summary>메인사건 전체 진행에서 공유하는 사건보드 배치·연결선. 개별 의뢰와 분리해 저장한다.</summary>
         public List<CaseBoardState> CaseBoards { get; } = new List<CaseBoardState>();
 
-        /// <summary>지금 의뢰의 사건보드. 핵심 사건의 획득 자료는 보드 열람 시 자동 배치하고, 그 밖의 자료는 필요하면 보고서에서 가져온다.</summary>
+        /// <summary>
+        /// 메인사건 공용 사건보드. 의뢰 수락 여부와 관계없이 같은 보드 상태를 반환하며,
+        /// 메인사건 단서명 항목과 보고서에서 가져온 조사 자료의 위치·연결선을 함께 보관한다.
+        /// </summary>
         public CaseBoardState GetCaseBoard()
         {
-            if (CurrentContract == null) return null;
-            string id = CurrentContract.ContractId;
-            var board = CaseBoards.FirstOrDefault(b => b.ContractId == id);
+            var board = CaseBoards.FirstOrDefault(b => b.ContractId == MainCaseContractId);
             if (board == null)
             {
-                board = new CaseBoardState(id, StableSeed(id));
+                board = new CaseBoardState(MainCaseContractId, StableSeed(MainCaseContractId));
                 CaseBoards.Add(board);
             }
-            // 핵심 사건 자료의 자동 선별·배치는 사건보드 화면에서 처리한다.
-            // 이 상태 객체는 의뢰별 배치 위치와 플레이어가 만든 연결선을 보관한다.
             return board;
         }
 
