@@ -98,23 +98,6 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
-        /// <summary>
-        /// 플레이어 차례 종료 후 GameSession이 실제 진행한 NPC·경찰 발언과 카드 제시를 회의 테이블·대화창에 표시한다.
-        /// </summary>
-        public void ShowAutomatedParticipantTurn()
-        {
-            if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null)
-                return;
-
-            foreach (var play in S.LastParticipantPlays.Where(p => !string.IsNullOrEmpty(p.MaterialId)))
-                _tableCards.Add((play.MaterialId, false));
-
-            Rebuild();
-            var pages = TurnStatements();
-            if (pages.Count > 0)
-                _g.ShowDialogue(pages, null);
-        }
-
         /// <summary>다른 참가자 차례에서 실제 제시된 카드와 발언 문장을 트레일러에 표시한다.</summary>
         public void ShowAutomatedParticipantTurn()
         {
