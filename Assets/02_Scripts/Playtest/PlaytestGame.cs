@@ -2666,7 +2666,13 @@ namespace CaseFileOmission.Playtest
                 {
                     AutoPlayTrace("TRAILER_FINAL_REPORT_TYPED",
                         $"실제 입력란에 {typedAnswerCount}개 정답을 한 글자씩 입력하고 Enter 제출로 보고서를 완성했습니다.", true);
-                    yield return new WaitForSecondsRealtime(2.0f);
+
+                    // 마지막 Enter 뒤에도 종이 본문이 다시 구성되고 타자기 출력이 끝날 때까지 화면을 유지한다.
+                    yield return new WaitForSecondsRealtime(1.0f);
+                    float finalPrintDeadline = Time.realtimeSinceStartup + 90f;
+                    while (_finalReport.IsTyping && Time.realtimeSinceStartup < finalPrintDeadline)
+                        yield return null;
+                    yield return new WaitForSecondsRealtime(5.0f);
                 }
 
                 // 9. 암전 후 조직의 마지막 대사. 이 검은 화면을 유지한 채 영상 녹화를 마친다.
