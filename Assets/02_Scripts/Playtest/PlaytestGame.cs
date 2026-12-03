@@ -1838,6 +1838,8 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
+                // 조사 화면에서 실제 이동 입력을 처리한다. UI·대화·전환 차단을 통과한 프레임에만 실행된다.
+                UpdatePlayerMovement(kb);
                 if (kb != null && kb.eKey.wasPressedThisFrame) InteractNearest();
                 if (kb != null && kb.fKey.wasPressedThisFrame) ConfirmShot();
                 if (kb != null && kb.rKey.wasPressedThisFrame) Act(Session.Reload(), "재장전했다.");
