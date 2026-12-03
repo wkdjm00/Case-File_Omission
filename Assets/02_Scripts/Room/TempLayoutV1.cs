@@ -44,8 +44,8 @@ namespace CaseFileOmission.Rooms
     /// <summary>
     /// 09 2026-11-13 TEMP_LAYOUT_V1의 좌표·크기·거리 값. 공간 ID·연결 그래프(<see cref="HouseLayoutFactory"/>)와 분리한 교체 가능한 임시 기술값이다.
     ///
-    /// 2026-12-02: 방 프리팹의 축소 배율을 기준으로 방 바닥 면적을 원래 방 크기로 확장한다.
-    /// 가구 프리팹은 현재 배율·배치를 유지하고, 1.2 m 플레이어에 맞춰 문과 복도 폭을 넓힌다.
+    /// 2026-12-03: 각 RoomRect의 내부 치수를 프리팹 원본 바닥 크기(벽 두께 제외)에 맞춘다.
+    /// 바닥·가구·조명은 원본 크기와 프리팹 배치를 유지하고, 1.0 m 플레이어 기준으로 통로 폭을 조정한다.
     /// </summary>
     public static class TempLayoutV1
     {
@@ -56,10 +56,10 @@ namespace CaseFileOmission.Rooms
         public const float DoorWidth = 1.5f;
         public const float DoorHeight = 2.1f;
 
-        // 게임보드 플레이어 말: 외형 1.2 m, 이동·배치 판정 캡슐은 외형보다 약간 여유 있게 둔다.
-        public const float PlayerHeight = 1.2f;
-        public const float PlayerCollisionRadius = 0.42f;
-        public const float PlayerCollisionHeight = 1.32f;
+        // 게임보드 플레이어 말: 외형 1.0 m, 이동 판정 캡슐은 외형보다 약간 여유 있게 둔다.
+        public const float PlayerHeight = 1.0f;
+        public const float PlayerCollisionRadius = 0.35f;
+        public const float PlayerCollisionHeight = 1.1f;
 
         // 거리·속도(임시). 세계 시간이나 조사 예산을 진행시키지 않는다.
         public const float PlayerMoveAnimationSpeed = 3.0f;
@@ -96,30 +96,32 @@ namespace CaseFileOmission.Rooms
 
         private static readonly RoomRect[] V1Rooms =
         {
-            // 방 프리팹의 현재 축소 배율을 되돌린 원래 바닥 치수에 맞춘 좌표·크기.
-            // 방 사이 간격은 벽 두께 0.25 m로 유지한다.
-            Room(HouseLayoutFactory.EntranceHall, 0f, 0f, 12.5f, 12.5f),
-            Room(HouseLayoutFactory.Reception, -12.125f, 0f, 11.25f, 7.5f),
-            Room(HouseLayoutFactory.Dining, -12.75f, -7.75f, 11.25f, 7.5f),
-            Room(HouseLayoutFactory.Kitchen, -3.075f, -11.25f, 7.6f, 6.6f),
-            Room(HouseLayoutFactory.PantryUtility, 5.475f, -11f, 9f, 8.8f),
-            Room(HouseLayoutFactory.CorridorStairs, 0f, 10.5f, 4f, 8f),
-            Room(HouseLayoutFactory.Bedroom, -6f, 10.5f, 7.5f, 6.25f),
-            Room(HouseLayoutFactory.Study, 7.75f, 11.25f, 11f, 9.5f),
+            // 프리팹 Floor 원본 크기에서 벽 두께(0.25 m)를 뺀 내부 치수.
+            // FitRoomFloorToLayout의 +WallThickness가 원본 바닥 크기와 정확히 일치한다.
+            Room(HouseLayoutFactory.Reception, -5.375f, 0f, 5.75f, 4.75f),
+            Room(HouseLayoutFactory.Dining, -11.375f, 0f, 5.75f, 4.25f),
+            Room(HouseLayoutFactory.Kitchen, -16.875f, 0f, 4.75f, 4.25f),
+            Room(HouseLayoutFactory.PantryUtility, -21.375f, 0f, 3.75f, 3.25f),
+            Room(HouseLayoutFactory.CorridorStairs, 0f, 0f, 4.5f, 4.5f),
+            Room(HouseLayoutFactory.Bedroom, 0f, -4.625f, 4.75f, 4.25f),
+            Room(HouseLayoutFactory.Study, 0f, 4.875f, 4.75f, 4.75f),
         };
 
         private static readonly DoorLayout[] V1Doors =
         {
-            Door("DOOR_01", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.Reception, -6.375f, 0f),
-            Door("DOOR_02", HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, 0f, 6.375f),
-            Door("DOOR_03", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -12.125f, -3.875f),
-            Door("DOOR_04", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -7f, -9.725f),
-            Door("DOOR_05", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, 0.85f, -11.25f),
-            Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, -2.125f, 10.5f),
-            Door("DOOR_07", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 2.125f, 10.75f),
+            Door("DOOR_01", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Reception, -2.375f, 0f),
+            Door("DOOR_02", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -8.375f, 0f),
+            Door("DOOR_03", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -14.375f, 0f),
+            Door("DOOR_04", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, -19.375f, 0f),
+            Door("DOOR_05", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, 0f, -2.375f),
+            Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 0f, 2.375f),
         };
 
-        public static RoomRect GetRoom(string roomId) => Rooms.FirstOrDefault(r => r.RoomId == roomId);
+        public static RoomRect GetRoom(string roomId)
+        {
+            string normalizedId = HouseLayoutFactory.NormalizeRoomId(roomId);
+            return Rooms.FirstOrDefault(r => r.RoomId == normalizedId);
+        }
 
         public static DoorLayout FindDoor(string roomA, string roomB) =>
             Doors.FirstOrDefault(d => (d.RoomA == roomA && d.RoomB == roomB) || (d.RoomA == roomB && d.RoomB == roomA));
