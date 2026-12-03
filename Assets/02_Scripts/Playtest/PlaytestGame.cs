@@ -2587,11 +2587,12 @@ namespace CaseFileOmission.Playtest
 
                 // 컷 2: 암전 후 다른 조사 장소로 연결하고, 오브젝트에 다가가는 이동 장면을 보여 준다.
                 yield return FadeTransitionCover(true, 0.4f);
-                var clueTarget = FindTrailerUninvestigatedObject();
-                if (clueTarget != null)
+                string clueObjectId;
+                string clueRoomId = FindTrailerUninvestigatedObjectRoom(out clueObjectId);
+                if (!string.IsNullOrEmpty(clueObjectId))
                 {
-                    yield return TrailerMovePlayerToRoom(clueTarget.RoomId);
-                    var objectPosition = Board.ObjectPosition(clueTarget.ObjectId);
+                    yield return TrailerMovePlayerToRoom(clueRoomId);
+                    var objectPosition = Board.ObjectPosition(clueObjectId);
                     if (objectPosition.HasValue)
                     {
                         yield return FadeTransitionCover(false, 0.4f);
@@ -2611,7 +2612,7 @@ namespace CaseFileOmission.Playtest
                         // 컷 3: 실제 오브젝트 상호작용과 새로 획득한 자료의 기존 보고서 화면.
                         var beforeClues = new HashSet<string>(
                             Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
-                        ObjectInteraction(clueTarget.ObjectId);
+                        ObjectInteraction(clueObjectId);
                         if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
                             yield return AdvanceTrailerDialogue(0.85f, 0);
                         else
@@ -2769,11 +2770,13 @@ namespace CaseFileOmission.Playtest
                 yield return AdvanceTrailerDialogue(1.15f);
         }
 
-        /// <summary>아직 조사하지 않은 실제 현장 오브젝트를 찾는다.</summary>
-        private ContractContent.MaterialDefinition FindTrailerUninvestigatedObject()
+        /// <summary>아직 조사하지 않은 실제 현장 오브젝트의 ID와 방을 찾는다.</summary>
+        private string FindTrailerUninvestigatedObjectRoom(out string objectId)
         {
+            objectId = null;
             if (Session?.CurrentContract == null || Board == null) return null;
-            return Session.Materials
+
+            var material = Session.Materials
                 .Where(m => m.Acquisition == ContractContent.MaterialAcquisition.InvestigateRoom
                     && !string.IsNullOrEmpty(m.ObjectId)
                     && !Session.InvestigatedObjectIds.Contains(m.ObjectId)
@@ -2782,6 +2785,10 @@ namespace CaseFileOmission.Playtest
                 .ThenBy(m => m.RoomId, StringComparer.Ordinal)
                 .ThenBy(m => m.ObjectId, StringComparer.Ordinal)
                 .FirstOrDefault();
+
+            if (material == null) return null;
+            objectId = material.ObjectId;
+            return material.RoomId;
         }
 
         /// <summary>검은 화면에 타자기 글자 연출을 띄운다. 도입부에서는 글자와 배경을 분리해 순차적으로 페이드한다.</summary>
