@@ -497,7 +497,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>가져온 FBX의 GameBoard_Unfold 클립을 처음부터 재생한다.</summary>
-        public System.Collections.IEnumerator PlayGameBoardUnfold(Action<float> onProgress = null)
+        public System.Collections.IEnumerator PlayGameBoardUnfold()
         {
             if (!HasGameBoardUnfoldAnimation || !EnsureGameBoardAnimationGraph()) yield break;
             _foldingBoardIsUnfolded = false;
@@ -512,13 +512,9 @@ namespace CaseFileOmission.Playtest
 
             float duration = Mathf.Max(0.05f, GameBoardUnfoldClip.length);
             float elapsed = 0f;
-            onProgress?.Invoke(0f);
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
-                float progress = Mathf.Clamp01(elapsed / duration);
-                onProgress?.Invoke(progress);
-
                 // 애니메이션 평가 중에 바뀌는 보드 루트 위치·회전·크기를 매 프레임 복구한다.
                 RestoreFoldingBoardRootPose();
                 // 클립의 가시성 키가 하위 오브젝트까지 끄더라도 전 계층을 다시 표시한다.
@@ -529,8 +525,6 @@ namespace CaseFileOmission.Playtest
             _foldingBoardPlayable.SetTime(duration);
             _foldingBoardPlayable.SetSpeed(0d);
             _foldingBoardGraph.Evaluate(0f);
-            onProgress?.Invoke(1f);
-
             // 그래프를 정지한 뒤 루트의 최종 변환도 초기 자리로 복구한다.
             _foldingBoardGraph.Stop();
             RestoreFoldingBoardRootPose();

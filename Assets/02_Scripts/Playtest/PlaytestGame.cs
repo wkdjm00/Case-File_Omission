@@ -52,6 +52,7 @@ namespace CaseFileOmission.Playtest
         public ReportScreen Report => _report;
 
         private RectTransform _hudLayer, _modalLayer, _toastLayer, _debugLayer, _worldLayer, _dialogueLayer;
+        private Image _transitionFade;
         private FieldHud _field;
         private readonly List<GameObject> _hiddenDuringDialogue = new List<GameObject>();
         private PhoneController _phone;
@@ -178,6 +179,13 @@ namespace CaseFileOmission.Playtest
             _toastText = Ui.Label(toast, "", 22, Ui.TextColor, TextAnchor.MiddleCenter);
             Ui.Stretch(_toastText.rectTransform, 12, 4, 12, 4);
             _toastLayer.gameObject.SetActive(false);
+
+            // 화면 전환 순간에만 사용하는 최상단 검정 페이드 레이어.
+            var transitionFadeRect = Ui.Stretch(Ui.Rect(root, "TransitionFade"));
+            _transitionFade = transitionFadeRect.gameObject.AddComponent<Image>();
+            _transitionFade.color = new Color(0f, 0f, 0f, 0f);
+            _transitionFade.raycastTarget = false;
+            transitionFadeRect.gameObject.SetActive(false);
 
             if (FindAnyObjectByType<EventSystem>() == null)
             {
@@ -712,8 +720,8 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 실제 접이식 보드가 열리는 동안 맵 상승과 플레이어 말 시점으로의 카메라 전환을 함께 진행한다.
-        /// 보드가 모두 열린 뒤 별도의 카메라 확대·수평 이동 단계가 이어지지 않는다.
+        /// 접이식 보드를 먼저 끝까지 보여 준 다음 보드 쪽으로 급히 당겨 들어간다.
+        /// 화면을 검게 덮은 상태에서 현장 크기·카메라를 체스말 시점으로 바꾸고 다시 밝힌다.
         /// </summary>
         private System.Collections.IEnumerator UnfoldBoard()
         {
@@ -728,99 +736,121 @@ namespace CaseFileOmission.Playtest
             _cameraMoving = true;
 
             var cam = MainCamera.transform;
-            Vector3 holdPosition = cam.position;
-            Quaternion holdRotation = cam.rotation;
-            float holdFov = MainCamera.fieldOfView;
+            Vector3 deskPosition = cam.position;
+            Quaternion deskRotation = cam.rotation;
+            float deskFov = MainCamera.fieldOfView;
 
-            // 보드가 열리는 동안 보여 줄 실제 맵과 말 위치를 먼저 준비한다.
-            // Desk를 확대하는 GoBoard 호출은 접이식 보드 애니메이션이 끝난 뒤에만 한다.
+            // 1) 보드를 먼저 끝까지 펼친다. 이 구간에는 카메라를 전혀 움직이지 않는다.
             Desk.RefreshBoardTop();
+            if (Desk.HasGameBoardUnfoldAnimation)
+                yield return Desk.PlayGameBoardUnfold();
+            else
+                Debug.LogWarning("[P0] 접이식 게임보드 애니메이션을 찾지 못해 카메라 전환만 진행합니다.");
+
+            // 2) 실제 보드 윗면 중심을 향해 카메라를 짧고 강하게 당긴다.
+            Desk.RefreshBoardTop();
+            Vector3 boardTop;
+            if (!Desk.TryGetBoardTop(out boardTop))
+                boardTop = deskPosition + cam.forward * 2.5f;
+
             Board.SyncPieces(Session, animate: false);
             Board.SyncObjects(Session);
 
-            Vector3 fieldPos = holdPosition;
-            Quaternion fieldRot = holdRotation;
-            var transitionPlayer = Board.PlayerPiece(Session);
-            if (transitionPlayer != null)
+            var riseRoots = Board.RiseRoots().Where(r => r != null).ToList();
+            var originalScales = riseRoots.Select(r => r.localScale).ToList();
+            const float hiddenYScale = 0.001f;
+            for (int i = 0; i < riseRoots.Count; i++)
             {
-                var fwd = transitionPlayer.forward;
-                fwd.y = 0f;
-                _camYaw = fwd.sqrMagnitude < 0.01f ? 0f : Quaternion.LookRotation(fwd).eulerAngles.y;
-                CameraPose(transitionPlayer, out fieldPos, out fieldRot);
+                var scale = originalScales[i];
+                riseRoots[i].localScale = new Vector3(scale.x, scale.y * hiddenYScale, scale.z);
             }
 
-            var roots = Board.RiseRoots().Where(r => r != null).ToList();
-            var baseScales = roots.Select(r => r.localScale).ToList();
-            const float riseStartScale = 0.01f;
+            Vector3 toBoard = boardTop - deskPosition;
+            if (toBoard.sqrMagnitude < 0.0001f)
+                toBoard = cam.forward;
+            Vector3 pullDirection = toBoard.normalized;
+            float boardPullDistance = Mathf.Clamp(Vector3.Distance(deskPosition, boardTop) * 0.12f, 0.65f, 1.1f);
+            Vector3 pulledPosition = boardTop - pullDirection * boardPullDistance;
+            Quaternion pulledRotation = Quaternion.LookRotation(boardTop - pulledPosition, Vector3.up);
+            float pulledFov = Mathf.Clamp(deskFov * 0.48f, 18f, 27f);
 
-            // 맵은 접힌 보드가 열리기 시작할 때까지 얇게 눌러 보이지 않게 둔다.
-            for (int i = 0; i < roots.Count; i++)
+            const float pullDuration = 0.48f;
+            for (float elapsed = 0f; elapsed < pullDuration; elapsed += Time.deltaTime)
             {
-                var scale = baseScales[i];
-                roots[i].localScale = new Vector3(scale.x, scale.y * riseStartScale, scale.z);
-            }
+                float progress = Mathf.Clamp01(elapsed / pullDuration);
+                float cameraBlend = 1f - Mathf.Pow(1f - progress, 3f);
+                float mapBlend = Mathf.SmoothStep(0f, 1f, progress);
 
-            float targetFov = _defaultFov;
-
-            // FBX 애니메이션의 진행률 하나로 맵, 카메라 위치·방향·화각을 모두 보간한다.
-            // 카메라는 직선 보간으로 한 번에 이동하며, 별도의 확대 후 옆 이동 단계는 두지 않는다.
-            Action<float> applyProgress = progress =>
-            {
-                float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress));
-
-                for (int i = 0; i < roots.Count; i++)
-                {
-                    var scale = baseScales[i];
-                    float y = Mathf.Lerp(scale.y * riseStartScale, scale.y, blend);
-                    roots[i].localScale = new Vector3(scale.x, y, scale.z);
-                }
-
+                // 카메라는 보드 중심으로 빠르게 당기고, 맵은 같은 구간에 판 위로 올라온다.
                 cam.SetPositionAndRotation(
-                    Vector3.Lerp(holdPosition, fieldPos, blend),
-                    Quaternion.Slerp(holdRotation, fieldRot, blend));
-                MainCamera.fieldOfView = Mathf.Lerp(holdFov, targetFov, blend);
-            };
+                    Vector3.Lerp(deskPosition, pulledPosition, cameraBlend),
+                    Quaternion.Slerp(deskRotation, pulledRotation, cameraBlend));
+                MainCamera.fieldOfView = Mathf.Lerp(deskFov, pulledFov, cameraBlend);
 
-            if (Desk.HasGameBoardUnfoldAnimation)
+                for (int i = 0; i < riseRoots.Count; i++)
+                {
+                    var scale = originalScales[i];
+                    float y = Mathf.Lerp(scale.y * hiddenYScale, scale.y, mapBlend);
+                    riseRoots[i].localScale = new Vector3(scale.x, y, scale.z);
+                }
+                yield return null;
+            }
+
+            cam.SetPositionAndRotation(pulledPosition, pulledRotation);
+            MainCamera.fieldOfView = pulledFov;
+            for (int i = 0; i < riseRoots.Count; i++)
+                if (riseRoots[i] != null) riseRoots[i].localScale = originalScales[i];
+
+            // 3) 화면을 완전히 검게 덮은 뒤에만 카메라·책상 크기를 현장 시점으로 전환한다.
+            yield return FadeTransitionCover(true, 0.16f);
+            yield return new WaitForSecondsRealtime(0.08f);
+
+            Desk.RefreshBoardTop();
+            GoBoard();
+            if (Current == View.Board)
             {
-                yield return Desk.PlayGameBoardUnfold(applyProgress);
+                // GoBoard는 플레이어 말 뒤쪽 카메라 위치를 계산한다. 검은 화면 아래에서 즉시 적용한다.
+                cam.SetPositionAndRotation(_boardCamPos, _boardCamRot);
+                MainCamera.fieldOfView = _defaultFov;
+            }
+
+            // 4) 체스말 시점이 준비된 뒤 화면을 다시 밝힌다.
+            yield return FadeTransitionCover(false, 0.24f);
+
+            _cameraMoving = false;
+            _unfoldTransition = false;
+        }
+
+        private System.Collections.IEnumerator FadeTransitionCover(bool cover, float duration)
+        {
+            if (_transitionFade == null) yield break;
+
+            _transitionFade.gameObject.SetActive(true);
+            Color color = _transitionFade.color;
+            float startAlpha = color.a;
+            float targetAlpha = cover ? 1f : 0f;
+
+            if (duration <= 0f)
+            {
+                color.a = targetAlpha;
+                _transitionFade.color = color;
             }
             else
             {
-                Debug.LogWarning("[P0] 접이식 게임보드 애니메이션이 연결되지 않아 맵 상승 연출만 진행합니다.");
-                const float fallbackDuration = 1.6f;
-                for (float elapsed = 0f; elapsed < fallbackDuration; elapsed += Time.deltaTime)
+                for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
                 {
-                    applyProgress(elapsed / fallbackDuration);
+                    float progress = Mathf.Clamp01(elapsed / duration);
+                    color.a = Mathf.Lerp(startAlpha, targetAlpha, Mathf.SmoothStep(0f, 1f, progress));
+                    _transitionFade.color = color;
                     yield return null;
                 }
-                applyProgress(1f);
+
+                color.a = targetAlpha;
+                _transitionFade.color = color;
             }
 
-            // 접이식 보드가 완전히 열린 뒤에만 책상 모델을 맵 크기로 맞춘다.
-            Desk.RefreshBoardTop();
-            GoBoard();
-            if (Current != View.Board)
-            {
-                for (int i = 0; i < roots.Count; i++)
-                    if (roots[i] != null) roots[i].localScale = baseScales[i];
-                _cameraMoving = false;
-                _unfoldTransition = false;
-                yield break;
-            }
-
-            // GoBoard가 같은 플레이어 말 위치로 동기화한 뒤 최종 프레임을 고정한다.
-            transitionPlayer = Board.PlayerPiece(Session);
-            if (transitionPlayer != null)
-                CameraPose(transitionPlayer, out fieldPos, out fieldRot);
-
-            for (int i = 0; i < roots.Count; i++)
-                if (roots[i] != null) roots[i].localScale = baseScales[i];
-
-            cam.SetPositionAndRotation(fieldPos, fieldRot);
-            MainCamera.fieldOfView = targetFov;
-            _cameraMoving = false;
-            _unfoldTransition = false;
+            if (!cover)
+                _transitionFade.gameObject.SetActive(false);
         }
 
         private System.Collections.IEnumerator MoveCameraTo(Vector3 pos, Quaternion rot, float fov, Action then)
