@@ -371,7 +371,7 @@ namespace CaseFileOmission.Playtest
             {
                 var icon = Icon(i);
                 var bubble = (RectTransform)icon.transform.parent;
-                bool shown = statusIcons[i].tex != null && Place(cam, bubble, statusIcons[i].pos + Vector3.up * 1.6f);
+                bool shown = statusIcons[i].tex != null && Place(cam, bubble, statusIcons[i].pos + Vector3.up * 1.2f);
                 bubble.gameObject.SetActive(shown);
                 icon.texture = statusIcons[i].tex;
             }
@@ -437,7 +437,7 @@ namespace CaseFileOmission.Playtest
                 var bubble = Ui.Rect(_worldLayer, "StatusBubble");
                 bubble.anchorMin = bubble.anchorMax = new Vector2(0.5f, 0.5f);
                 bubble.pivot = new Vector2(0.5f, 0f); // 머리 위 지점에 말풍선 아래쪽이 닿게
-                bubble.sizeDelta = new Vector2(84, 71);
+                bubble.sizeDelta = new Vector2(112, 94);
                 if (_art.StatusBubble != null)
                 {
                     var bg = bubble.gameObject.AddComponent<RawImage>();
@@ -447,7 +447,7 @@ namespace CaseFileOmission.Playtest
                 }
                 var rt = Ui.Rect(bubble, "StatusIcon");
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.52f);
-                rt.sizeDelta = new Vector2(44, 44);
+                rt.sizeDelta = new Vector2(64, 64);
                 var raw = rt.gameObject.AddComponent<RawImage>();
                 raw.raycastTarget = false;
                 _icons.Add(raw);
