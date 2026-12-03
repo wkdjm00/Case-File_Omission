@@ -105,6 +105,10 @@ namespace CaseFileOmission.Playtest
 
         // F8 게임플레이 트레일러 녹화 모드. 임시 세션만 사용하며 저장 슬롯은 읽거나 덮어쓰지 않는다.
         private bool _trailerRecordingMode;
+        private bool _trailerCameraPoseCaptured;
+        private float _trailerCameraLockedYaw;
+        private const float TrailerCameraDistance = 4.4f;
+        private const float TrailerCameraPitch = 25f;
         private ContractGenerationConfig _trailerContractGenerationConfig;
         private float _trailerPreviousAudioListenerVolume = 1f;
         private bool _trailerAudioMuted;
@@ -338,7 +342,28 @@ namespace CaseFileOmission.Playtest
             if (me != null)
             {
                 var fwd = me.forward; fwd.y = 0;
-                _camYaw = fwd.sqrMagnitude < 0.01f ? 0f : Quaternion.LookRotation(fwd).eulerAngles.y;
+                float playerForwardYaw = fwd.sqrMagnitude < 0.01f
+                    ? 0f
+                    : Quaternion.LookRotation(fwd).eulerAngles.y;
+
+                if (_trailerRecordingMode)
+                {
+                    // F8에서는 처음 현장에 들어온 방향으로 카메라를 잠그고, 마우스 조작 없이 플레이어만 따라간다.
+                    if (!_trailerCameraPoseCaptured)
+                    {
+                        _trailerCameraLockedYaw = playerForwardYaw;
+                        _trailerCameraPoseCaptured = true;
+                    }
+                    _camYaw = _trailerCameraLockedYaw;
+                    _camPitch = TrailerCameraPitch;
+                    _camDistance = TrailerCameraDistance;
+                    _boardCameraInputAllowed = false;
+                }
+                else
+                {
+                    _camYaw = playerForwardYaw;
+                }
+
                 CameraPose(me, out _boardCamPos, out _boardCamRot);
             }
             // 펼치기 코루틴 중에는 현재 보드 위 카메라를 유지한다.
@@ -1857,7 +1882,10 @@ namespace CaseFileOmission.Playtest
 
             // 마우스 시점(사용자 지정): 현장에서 창·대화·조사 메뉴가 없으면 커서를 잠그고 마우스 움직임으로 카메라를 돌린다.
             // 커서가 필요한 화면(창·대화창·모달·조사 메뉴)이나 Alt를 누르는 동안은 커서를 풀어 UI를 클릭할 수 있게 한다.
-            bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
+            bool mouseLook = Current == View.Board
+                && !_trailerRecordingMode
+                && !blocked
+                && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
             SetMouseLook(mouseLook);
 
             // 사건보드에서는 카드가 아닌 3D 압정과 붉은 실을 직접 클릭해 조작한다.
@@ -2445,6 +2473,8 @@ namespace CaseFileOmission.Playtest
 
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
+            _trailerCameraPoseCaptured = false;
+            _trailerCameraLockedYaw = 0f;
             MuteTrailerAudio();
             _trailerContractReportShown = false;
             _trailerLieShown = false;
@@ -2497,7 +2527,37 @@ namespace CaseFileOmission.Playtest
             {
                 // 도입부: 검은 화면에 짧은 배경 문구가 나오고, 사무실이 서서히 드러난다.
                 yield return ShowTrailerBlackText(
-                    "가족을 잃고 모든 것이 무너졌다.\n\n그날 이후, 나는 정체를 알 수 없는 조직의 의뢰를 받기 시작했다.\n\n그들이 원하는 것은 진실이 아니었다.\n사건이 기록에서 사라지게 만드는 일이었다.",
+                    @"내가 이 일을 시작하게 된 건 오래전의 일이다.
+
+형의 가족이 죽었다.
+
+사건은 사고로 처리되었다.
+보고서에는 의심할 만한 점이 없다고 적혀 있었다.
+
+하지만 내가 알고 있던 그날의 기억과
+기록에 남겨진 사건은 어딘가 달랐다.
+
+진실을 알고 싶었다.
+무슨 일이 있었는지, 왜 그런 일이 일어났는지.
+
+그러나 누구도 내 말을 들어주지 않았다.
+사건은 이미 끝난 일이었고,
+세상은 그 기록을 그대로 받아들였다.
+
+그러던 어느 날, 한 조직이 나를 찾아왔다.
+
+그들이 제안한 일은 범죄를 감추고,
+경찰이 진실에 도달하지 못하도록 만드는 것이었다.
+
+내가 원하던 일은 아니었다.
+
+하지만 그들의 뒤를 쫓다 보면
+언젠가는 내가 찾는 답에도 닿을 수 있을 거라 생각했다.
+
+그래서 나는 그 제안을 받아들였다.
+
+그날부터 나는 사건을 해결하는 사람이 아니라,
+사건이 어떻게 기억될지를 결정하는 사람이 되었다.",
                     2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
                 // 1. 조직의 의뢰: 실제 전화기 줌인·수화기 들기·조직 대사·의뢰 수락.
@@ -2717,13 +2777,19 @@ namespace CaseFileOmission.Playtest
             var group = root.gameObject.AddComponent<CanvasGroup>();
             group.alpha = fadeIn > 0f ? 0f : 1f;
 
-            var title = Ui.Label(root, text, 42, Color.white, TextAnchor.MiddleCenter);
-            Ui.Anchor(title.rectTransform, 0.10f, 0.16f, 0.90f, 0.84f);
+            // 도입부는 긴 회고문이므로 화면 전체 높이를 사용해 작은 글자로도 잘리지 않게 한다.
+            bool longOpening = revealBackgroundAfterText;
+            var title = Ui.Label(root, text, longOpening ? 30 : 42, Color.white, TextAnchor.MiddleCenter);
+            Ui.Anchor(title.rectTransform,
+                longOpening ? 0.045f : 0.10f,
+                longOpening ? 0.035f : 0.16f,
+                longOpening ? 0.955f : 0.90f,
+                longOpening ? 0.965f : 0.84f);
             title.enableAutoSizing = true;
-            title.fontSizeMin = 36f;
-            title.fontSizeMax = 42f;
+            title.fontSizeMin = longOpening ? 20f : 36f;
+            title.fontSizeMax = longOpening ? 30f : 42f;
             title.fontStyle = TMPro.FontStyles.Bold;
-            title.lineSpacing = 14f;
+            title.lineSpacing = longOpening ? 2f : 14f;
             title.textWrappingMode = TMPro.TextWrappingModes.Normal;
             title.raycastTarget = false;
 
@@ -4085,7 +4151,7 @@ namespace CaseFileOmission.Playtest
             var me = Board.PlayerPiece(Session);
             if (me == null) return;
             var mouse = Mouse.current;
-            if (mouse != null && allowInput)
+            if (mouse != null && allowInput && !_trailerRecordingMode)
             {
                 var delta = mouse.delta.ReadValue();
                 _camYaw += delta.x * MouseLookSensitivity;
@@ -4097,6 +4163,18 @@ namespace CaseFileOmission.Playtest
             CameraPose(me, out var pos, out var rot);
             var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
             var t = MainCamera.transform;
+
+            if (_trailerRecordingMode && _trailerCameraPoseCaptured)
+            {
+                // F8 촬영 중에는 흔들리는 지연 보간 대신, 플레이어 뒤 고정 오프셋을 한 프레임마다 정확히 따라간다.
+                // 기존 벽 경계 검사는 유지하며 플레이어 모델과 카메라가 겹치지 않게 한다.
+                t.position = ResolveBoardCameraPosition(focus, pos, t.position);
+                t.rotation = Quaternion.LookRotation(focus - t.position, Vector3.up);
+                _boardCamPos = t.position;
+                _boardCamRot = t.rotation;
+                return;
+            }
+
             float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
             var safeDesiredPosition = ResolveBoardCameraPosition(focus, pos, t.position);
             var smoothedPosition = Vector3.Lerp(t.position, safeDesiredPosition, k);
