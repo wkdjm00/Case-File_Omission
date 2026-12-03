@@ -722,8 +722,10 @@ namespace CaseFileOmission.Playtest
             var gradientImage = gradient.gameObject.AddComponent<RawImage>();
             _entryGradientTexture = CreateEntryGradientTexture();
             gradientImage.texture = _entryGradientTexture;
-            gradientImage.color = new Color(0f, 0f, 0f, 0.88f);
+            gradientImage.color = new Color(0f, 0f, 0f, 0.92f);
             gradientImage.raycastTarget = false;
+            gradient.SetAsFirstSibling();
+            gradient.gameObject.SetActive(true);
 
             // 입력문과 밑줄은 기존 위치·디자인을 유지한다.
             var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
@@ -755,21 +757,45 @@ namespace CaseFileOmission.Playtest
 
         private float GetEntryGradientHeight(RectTransform entryLayer)
         {
+            // 전화 대화창의 하단 그라데이션 높이와 비슷한 크기를 기본값으로 사용한다.
+            // 본문 시작선 계산에 실패해도 1px짜리 그라데이션으로 줄어들지 않게 한다.
+            float preferredHeight = Mathf.Min(460f, entryLayer.rect.height * 0.44f);
             if (_writtenTextViewport == null || _g.MainCamera == null)
-                return entryLayer.rect.height * 0.24f;
+            {
+                Debug.Log("[FinalReport] 입력 그라데이션: 기본 높이 사용");
+                return preferredHeight;
+            }
 
             var corners = new Vector3[4];
             _writtenTextViewport.GetWorldCorners(corners);
             Vector3 topCenter = (corners[1] + corners[2]) * 0.5f;
-            Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(_g.MainCamera, topCenter);
+            Vector3 screenPoint = _g.MainCamera.WorldToScreenPoint(topCenter);
+            if (screenPoint.z <= 0.01f)
+            {
+                Debug.LogWarning("[FinalReport] 본문 시작선이 카메라 뒤에 있어 입력 그라데이션 기본 높이를 사용합니다.");
+                return preferredHeight;
+            }
 
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 entryLayer, screenPoint, null, out Vector2 localTop))
-                return entryLayer.rect.height * 0.24f;
+            {
+                Debug.LogWarning("[FinalReport] 본문 시작선 투영에 실패해 입력 그라데이션 기본 높이를 사용합니다.");
+                return preferredHeight;
+            }
 
             const float gapBelowTextStart = 24f;
-            float topLimit = localTop.y - gapBelowTextStart;
-            return Mathf.Clamp(topLimit - entryLayer.rect.yMin, 1f, entryLayer.rect.height);
+            float allowedHeight = localTop.y - entryLayer.rect.yMin - gapBelowTextStart;
+
+            // 계산된 값이 거의 0이면 투영 좌표가 비정상적인 것으로 보고 기본 높이로 대체한다.
+            if (allowedHeight < 120f)
+            {
+                Debug.LogWarning($"[FinalReport] 본문 시작선 계산값이 너무 작습니다({allowedHeight:0}px). 기본 높이 사용.");
+                return preferredHeight;
+            }
+
+            float result = Mathf.Min(preferredHeight, allowedHeight);
+            Debug.Log($"[FinalReport] 입력 그라데이션 높이: {result:0}px (본문 시작선 아래 제한)");
+            return result;
         }
 
         /// <summary>아래는 어둡게 유지하고 위쪽은 부드럽게 투명해지는 대화창 스타일 그라데이션.</summary>
@@ -787,8 +813,15 @@ namespace CaseFileOmission.Playtest
             for (int y = 0; y < height; y++)
             {
                 float t = y / (height - 1f);
-                float alpha = 1f - Mathf.SmoothStep(
-                    0f, 1f, Mathf.InverseLerp(solidPortion, 1f, t));
+                float alpha;
+                if (t <= solidPortion)
+                    alpha = 1f;
+                else
+                {
+                    float fade = Mathf.InverseLerp(solidPortion, 1f, t);
+                    alpha = 1f - (fade * fade * (3f - 2f * fade));
+                }
+
                 texture.SetPixel(0, y, new Color(1f, 1f, 1f, alpha));
             }
 
