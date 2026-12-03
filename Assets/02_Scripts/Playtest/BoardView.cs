@@ -276,7 +276,7 @@ namespace CaseFileOmission.Playtest
             root.position = new Vector3(room.CenterX, 0, room.CenterZ);
 
             var floorMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floorMarker.name = "FloorMarker";
+            floorMarker.name = "Floor";
             floorMarker.transform.SetParent(root, false);
             floorMarker.transform.localScale = new Vector3(room.Width + TempLayoutV1.WallThickness, 0.1f, room.Depth + TempLayoutV1.WallThickness);
             floorMarker.transform.localPosition = new Vector3(0, -0.05f, 0);
@@ -289,6 +289,33 @@ namespace CaseFileOmission.Playtest
             // 방 프리팹에 바닥이 있으면 그 메쉬·재질·UV·크기를 그대로 보여 준다.
             var prefabFloor = PlaceRoomPrefab(root, room);
             Renderer floorRenderer = prefabFloor != null ? prefabFloor.GetComponent<Renderer>() : null;
+
+            // 프리팹이 없는 복도는 현관 홀 프리팹의 바닥 재질을 사용하되, 가구나 방 바닥은 재가공하지 않는다.
+            if (floorRenderer == null && room.RoomId == HouseLayoutFactory.CorridorStairs)
+            {
+                var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
+                var hallFloor = hall?.Prefab.transform.Find("Shell/Floor");
+                var source = hallFloor != null ? hallFloor.GetComponent<Renderer>() : null;
+                if (source != null && source.sharedMaterial != null)
+                {
+                    markerRenderer.enabled = true;
+                    floorRenderer = markerRenderer;
+                    var material = new Material(source.sharedMaterial);
+                    var size = MeshSize(hallFloor);
+                    var shell = hallFloor.parent;
+                    var shellScale = shell != null ? shell.lossyScale : Vector3.one;
+                    float sourceWidth = size.x / Mathf.Max(0.1f, Mathf.Abs(shellScale.x));
+                    float sourceDepth = size.z / Mathf.Max(0.1f, Mathf.Abs(shellScale.z));
+                    float width = room.Width + TempLayoutV1.WallThickness;
+                    float depth = room.Depth + TempLayoutV1.WallThickness;
+                    var tiling = material.mainTextureScale;
+                    material.mainTextureScale = new Vector2(
+                        tiling.x * width / Mathf.Max(0.1f, sourceWidth),
+                        tiling.y * depth / Mathf.Max(0.1f, sourceDepth));
+                    floorRenderer.sharedMaterial = material;
+                }
+            }
+
             if (floorRenderer == null)
             {
                 // 프리팹이 없는 통로 노드에만 임시 단색 바닥을 사용한다.
@@ -827,6 +854,11 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 자유 이동·상호작용(탐사 조작) ─────────────────────────
 
         public Transform PlayerPiece(GameSession s) => s != null && _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform : null;
+
+        /// <summary>플레이어 이동·경로탐색은 현재 사건보드의 주택 충돌체만 사용한다.</summary>
+        public bool IsHouseCollision(Collider collider) =>
+            collider != null && _house != null
+            && (collider.transform == _house || collider.transform.IsChildOf(_house));
 
         /// <summary>바닥 클릭 지점으로 플레이어를 걷게 한다. 다른 방이면 문을 거쳐 간다(방 이동 판정은 호출자가 먼저 한다).</summary>
         public void WalkPlayerTo(GameSession s, Vector3 point, string fromRoom)
@@ -1376,7 +1408,7 @@ namespace CaseFileOmission.Playtest
             return false;
         }
 
-        private static bool IsPhysicsPositionClear(Vector3 p)
+        private bool IsPhysicsPositionClear(Vector3 p)
         {
             const float pieceRadius = TempLayoutV1.PlayerCollisionRadius;
             const float pieceHeight = TempLayoutV1.PlayerCollisionHeight;
@@ -1387,7 +1419,7 @@ namespace CaseFileOmission.Playtest
             Vector3 top = center + Vector3.up * segmentHalf;
             foreach (var c in Physics.OverlapCapsule(bottom, top, pieceRadius, ~0, QueryTriggerInteraction.Ignore))
             {
-                if (c == null) continue;
+                if (c == null || !IsHouseCollision(c)) continue;
                 if (c.GetComponent<RoomFloorMarker>() != null || c.GetComponentInParent<PieceView>() != null) continue;
                 if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;
                 return false;
@@ -1395,7 +1427,7 @@ namespace CaseFileOmission.Playtest
             return true;
         }
 
-        private static bool IsSafePiecePosition(Vector3 p) =>
+        private bool IsSafePiecePosition(Vector3 p) =>
             IsInsideWalkableArea(p) && IsPhysicsPositionClear(p);
 
         private bool MovePieceAlongSafePath(PieceView piece, Vector3 target)
