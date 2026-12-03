@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaseFileOmission.ContractContent;
 using CaseFileOmission.Game;
 using CaseFileOmission.Reports;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
@@ -16,12 +16,10 @@ namespace CaseFileOmission.Playtest
         public string ItemId;
         public Action<BoardCardDrag, PointerEventData> Dragged;
         public Action<BoardCardDrag, PointerEventData> Dropped;
-        public Action<BoardCardDrag> Clicked;
-        private bool _dragging;
+        public Action<BoardCardDrag, PointerEventData> Clicked;
 
         public void OnBeginDrag(PointerEventData e)
         {
-            _dragging = true;
             transform.SetAsLastSibling();
         }
 
@@ -37,21 +35,21 @@ namespace CaseFileOmission.Playtest
 
         public void OnEndDrag(PointerEventData e)
         {
-            _dragging = false;
             Dropped?.Invoke(this, e);
         }
 
         public void OnPointerClick(PointerEventData e)
         {
-            if (!_dragging && !e.dragging)
-                Clicked?.Invoke(this);
+            if (e.button == PointerEventData.InputButton.Left)
+                Clicked?.Invoke(this, e);
         }
+
     }
 
     /// <summary>
     /// UI-003 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
-    /// 기존 보고서 화면의 선택된 단서 사진을 위로 끌어 보드에 놓으면 해당 위치에 종이가 생긴다.
-    /// Shift-클릭으로 두 종이를 선택하면 모델 위 압정 사이에 붉은 실을 잇거나 제거한다.
+    /// 현재 의뢰의 메인 사건과 관련된 획득 단서는 보드를 열 때 자동으로 배치한다.
+    /// 플레이어는 종이 두 장을 차례로 눌러 실제 압정 사이에 붉은 실을 직접 연결하거나 해제한다.
     /// </summary>
     public sealed class CaseBoardScreen
     {
@@ -70,10 +68,10 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, RectTransform> _cards = new Dictionary<string, RectTransform>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _pins = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
-        private string _threadFrom;
         private Material _threadMaterial;
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
+        private string _threadFromItemId;
 
         public CaseBoardScreen(PlaytestGame g) => _g = g;
         private GameSession S => _g.Session;
@@ -98,9 +96,11 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
+            bool itemsAdded = SyncMainIncidentMaterials();
             BuildWorldCanvas();
             RebuildItems();
-            _g.Toast("Tab: 기존 보고서 열기 · Shift-클릭 두 번: 붉은 실 연결 · Esc: 책상으로");
+            if (itemsAdded) _g.SaveCheckpoint();
+            _g.Toast("단서 두 장을 차례로 클릭해 붉은 실을 연결하세요. 연결된 두 장을 다시 선택하면 실을 풉니다. · Tab: 보고서 · Esc: 책상");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
@@ -112,8 +112,8 @@ namespace CaseFileOmission.Playtest
             _canvasObject = null;
             _canvasRect = null;
             _cardsLayer = null;
+            _threadFromItemId = null;
             _state = null;
-            _threadFrom = null;
         }
 
         /// <summary>보고서 탭에서 위쪽 보드로 끌어온 단서를 실제 보드 면의 해당 좌표에 놓는다.</summary>
@@ -282,7 +282,7 @@ namespace CaseFileOmission.Playtest
             drag.ItemId = item.ItemId;
             drag.Dragged = OnDragging;
             drag.Dropped = OnDropped;
-            drag.Clicked = OnClicked;
+            drag.Clicked = OnCardClicked;
             return card;
         }
 
@@ -402,47 +402,158 @@ namespace CaseFileOmission.Playtest
             _g.SaveCheckpoint();
         }
 
-        private void OnClicked(BoardCardDrag card)
+        /// <summary>
+        /// 현재 의뢰의 핵심 사건을 직접 다루는 획득 자료를 보드에 자동 배치한다.
+        /// 사건 현장 흔적의 이벤트 ID를 기준으로 목격·검증 자료를 찾으며,
+        /// 부수 범죄 이벤트 자료는 자동 배치에서 제외한다.
+        /// </summary>
+        private bool SyncMainIncidentMaterials()
         {
-            var keyboard = Keyboard.current;
-            bool shift = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            if (!shift)
+            if (_state == null || S == null || S.CurrentContract == null)
+                return false;
+
+            string contractId = S.CurrentContract.ContractId;
+            var contractMaterials = S.Materials
+                .Where(m => m != null && m.ContractId == contractId && !string.IsNullOrEmpty(m.MaterialId))
+                .ToList();
+
+            var sceneTrace = contractMaterials.FirstOrDefault(m =>
+                m.MaterialId.EndsWith("-scene-trace", StringComparison.OrdinalIgnoreCase));
+            if (sceneTrace == null || string.IsNullOrEmpty(sceneTrace.AboutEventId))
+                return false;
+
+            var subCrimeEventIds = new HashSet<string>(
+                S.CurrentContract.SubCrimeLinks
+                    .Where(link => link != null && !string.IsNullOrEmpty(link.EventId))
+                    .Select(link => link.EventId),
+                StringComparer.Ordinal);
+            var mainInfoIds = new HashSet<string>(
+                sceneTrace.StatedInfoIds.Where(id => !string.IsNullOrEmpty(id)),
+                StringComparer.Ordinal);
+
+            var acquired = contractMaterials
+                .Where(m => S.Clues.Exists(m.MaterialId))
+                .Where(m => string.IsNullOrEmpty(m.AboutEventId) || !subCrimeEventIds.Contains(m.AboutEventId))
+                .ToList();
+
+            var mainIds = new HashSet<string>(StringComparer.Ordinal);
+            var mainOrder = new List<string>();
+            void AddMainMaterial(string id)
             {
-                _threadFrom = null;
+                if (!string.IsNullOrEmpty(id) && mainIds.Add(id))
+                    mainOrder.Add(id);
+            }
+
+            foreach (var material in acquired)
+            {
+                bool isCoreSceneTrace = material.MaterialId == sceneTrace.MaterialId;
+                bool isCoreEvent = string.Equals(material.AboutEventId, sceneTrace.AboutEventId, StringComparison.Ordinal);
+                bool sharesCoreFact = material.StatedInfoIds.Any(mainInfoIds.Contains);
+                bool isCoreDiscoveryStatement = material.MaterialId.EndsWith("-discovery-testimony", StringComparison.OrdinalIgnoreCase);
+
+                if (isCoreSceneTrace || isCoreEvent || sharesCoreFact || isCoreDiscoveryStatement)
+                    AddMainMaterial(material.MaterialId);
+            }
+
+            // 메인 사건 자료를 직접 반박·검증하는 획득 자료도 함께 배치한다.
+            bool expanded;
+            do
+            {
+                expanded = false;
+                foreach (var material in acquired)
+                {
+                    if (mainIds.Contains(material.MaterialId))
+                        continue;
+
+                    bool referencesMainMaterial = material.RebuttedByMaterialIds.Any(mainIds.Contains)
+                        || acquired.Any(other =>
+                            mainIds.Contains(other.MaterialId)
+                            && other.RebuttedByMaterialIds.Contains(material.MaterialId, StringComparer.Ordinal));
+
+                    if (referencesMainMaterial)
+                    {
+                        AddMainMaterial(material.MaterialId);
+                        expanded = true;
+                    }
+                }
+            }
+            while (expanded);
+
+            if (mainOrder.Count == 0)
+                return false;
+
+            bool hasNewItems = mainOrder.Any(id => _state.Get(id) == null);
+            if (hasNewItems)
+                _state.SyncMaterials(mainOrder, decorationCount: 0);
+            return hasNewItems;
+        }
+
+        /// <summary>첫 번째 자료를 선택하고 두 번째 자료를 눌러 붉은 실을 직접 연결한다.</summary>
+        private void OnCardClicked(BoardCardDrag card, PointerEventData e)
+        {
+            if (_state == null || card == null || e.button != PointerEventData.InputButton.Left)
+                return;
+
+            var target = _state.Get(card.ItemId);
+            if (target == null || !target.OnBoard || target.BoardDecorationOnly)
+                return;
+
+            if (string.IsNullOrEmpty(_threadFromItemId))
+            {
+                _threadFromItemId = card.ItemId;
+                SetThreadSelectionOutline();
+                _g.Toast($"'{PlaytestTexts.MaterialTitle(S, card.ItemId)}'을(를) 선택했어요. 연결할 단서를 클릭하세요.");
                 return;
             }
 
-            if (_threadFrom == null)
+            string firstId = _threadFromItemId;
+            if (firstId == card.ItemId)
             {
-                _threadFrom = card.ItemId;
-                _g.Toast("다른 단서 종이를 Shift-클릭하면 붉은 실로 연결합니다.");
+                ClearThreadSelection();
+                _g.Toast("붉은 실 연결 선택을 취소했어요.");
                 return;
             }
 
-            if (_threadFrom == card.ItemId)
+            bool removed = _state.Disconnect(firstId, card.ItemId);
+            bool changed = removed || _state.Connect(firstId, card.ItemId);
+            ClearThreadSelection();
+
+            if (!changed)
             {
-                _threadFrom = null;
+                _g.Toast("두 단서는 모두 보드 위에 있어야 연결할 수 있어요.");
                 return;
             }
 
-            bool exists = _state.Links.Any(l => l.Connects(_threadFrom, card.ItemId));
-            bool changed = false;
-            if (exists)
-            {
-                changed = _state.Disconnect(_threadFrom, card.ItemId);
-            }
-            else if (_state.Connect(_threadFrom, card.ItemId))
-            {
-                changed = true;
-            }
-            else
-            {
-                _g.Toast("이 두 자료는 연결할 수 없습니다.");
-            }
-
-            _threadFrom = null;
             RebuildItems();
-            if (changed) _g.SaveCheckpoint();
+            _g.SaveCheckpoint();
+            _g.Toast(removed ? "붉은 실을 해제했어요." : "선택한 두 단서를 붉은 실로 연결했어요.");
+        }
+
+        private void SetThreadSelectionOutline()
+        {
+            if (string.IsNullOrEmpty(_threadFromItemId)
+                || !_cards.TryGetValue(_threadFromItemId, out var card)
+                || card == null)
+                return;
+
+            var outline = card.GetComponent<Outline>();
+            if (outline == null)
+                outline = card.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0.72f, 0.05f, 0.04f, 1f);
+            outline.effectDistance = new Vector2(4f, 4f);
+            outline.useGraphicAlpha = false;
+        }
+
+        private void ClearThreadSelection()
+        {
+            _threadFromItemId = null;
+            foreach (var card in _cards.Values)
+            {
+                if (card == null) continue;
+                var outline = card.GetComponent<Outline>();
+                if (outline != null)
+                    UnityEngine.Object.Destroy(outline);
+            }
         }
 
         private void UpdatePinsAndThreads()

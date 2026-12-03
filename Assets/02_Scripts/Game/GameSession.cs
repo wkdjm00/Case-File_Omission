@@ -120,7 +120,7 @@ namespace CaseFileOmission.Game
         /// <summary>의뢰별 UI-003 사건보드 배치·연결선. 보고서·단서 상태와 별개이며 판정에 쓰지 않는다.</summary>
         public List<CaseBoardState> CaseBoards { get; } = new List<CaseBoardState>();
 
-        /// <summary>지금 의뢰의 사건보드. 자료는 보고서 탭에서 끌어 놓을 때만 보드에 추가한다.</summary>
+        /// <summary>지금 의뢰의 사건보드. 핵심 사건의 획득 자료는 보드 열람 시 자동 배치하고, 그 밖의 자료는 필요하면 보고서에서 가져온다.</summary>
         public CaseBoardState GetCaseBoard()
         {
             if (CurrentContract == null) return null;
@@ -131,8 +131,8 @@ namespace CaseFileOmission.Game
                 board = new CaseBoardState(id, StableSeed(id));
                 CaseBoards.Add(board);
             }
-            // 단서는 보고서에서 사건보드로 직접 끌어 놓을 때만 보드에 배치한다.
-            // 보드 열람 시 보유 자료를 자동으로 전부 복제하지 않는다.
+            // 핵심 사건 자료의 자동 선별·배치는 사건보드 화면에서 처리한다.
+            // 이 상태 객체는 의뢰별 배치 위치와 플레이어가 만든 연결선을 보관한다.
             return board;
         }
 

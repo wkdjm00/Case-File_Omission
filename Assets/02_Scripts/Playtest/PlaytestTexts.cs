@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaseFileOmission.ContractContent;
@@ -171,6 +172,82 @@ namespace CaseFileOmission.Playtest
             if (!s.Clues.Exists(clueId)) return clueId;
             var def = s.Clues.GetDefinition(clueId);
             return def.DisplayName ?? clueId;
+        }
+
+        /// <summary>회의 카드의 좁은 제목 띠에는 자료 종류를 표시하지 않고 짧은 핵심어만 표시한다.</summary>
+        public static string MaterialCardTitle(GameSession s, string clueId)
+        {
+            var material = FindMaterial(s, clueId);
+            string title = material?.Title;
+
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                // 임시로 자동 생성된 자료는 제목 대신 ID가 들어갈 수 있으므로, ID 끝의 자료 의미를 카드용 키워드로 바꾼다.
+                string id = clueId ?? string.Empty;
+                if (id.IndexOf("scene-trace", StringComparison.OrdinalIgnoreCase) >= 0) return "현장 흔적";
+                if (id.IndexOf("witness-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "목격";
+                if (id.IndexOf("discovery-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "발견";
+                if (id.IndexOf("presence-testimony", StringComparison.OrdinalIgnoreCase) >= 0) return "위치";
+                if (id.IndexOf("false-alibi", StringComparison.OrdinalIgnoreCase) >= 0) return "알리바이";
+
+                if (s == null || !s.Clues.Exists(clueId)) return clueId ?? string.Empty;
+                title = s.Clues.GetDefinition(clueId).DisplayName ?? clueId;
+            }
+
+            string original = title.Trim();
+            string compact = original;
+
+            // 이전 표시 형식에 [문서·기록] 같은 종류 표기가 섞여 있어도 카드 제목에서는 제거한다.
+            if (compact.StartsWith("[", StringComparison.Ordinal))
+            {
+                int closingBracket = compact.IndexOf(']');
+                if (closingBracket >= 0)
+                    compact = compact.Substring(closingBracket + 1).Trim();
+            }
+
+            // 제목 앞의 인물·출처 설명과 긴 연결 문구를 덜어내고 핵심 대상만 남긴다.
+            int sent = compact.LastIndexOf(" 보낸 ", StringComparison.Ordinal);
+            if (sent >= 0 && sent + " 보낸 ".Length < compact.Length)
+                compact = compact.Substring(sent + " 보낸 ".Length).Trim();
+
+            int subject = compact.IndexOf("의 ", StringComparison.Ordinal);
+            if (subject > 0 && subject <= 8)
+                compact = compact.Substring(subject + "의 ".Length).Trim();
+
+            int separator = Math.Max(
+                compact.LastIndexOf('·'),
+                Math.Max(compact.LastIndexOf('—'), compact.LastIndexOf(':')));
+            if (separator >= 0 && separator + 1 < compact.Length)
+                compact = compact.Substring(separator + 1).Trim();
+
+            foreach (string suffix in new[] { " 상태", " 기록", " 진술", " 증언", " 자료" })
+            {
+                if (compact.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    compact = compact.Substring(0, compact.Length - suffix.Length).Trim();
+                    break;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(compact)) compact = original;
+            // 카드 아래 제목 띠 폭에 맞춰 짧게 유지한다. 긴 제목은 의미가 앞에서 읽히도록 말줄임표 처리한다.
+            const int maxCharacters = 8;
+            if (compact.Length > maxCharacters)
+                compact = compact.Substring(0, maxCharacters - 1).TrimEnd() + "…";
+            return compact;
+        }
+
+        /// <summary>회의 카드 본문용. 자동 생성 자료에서만 나타나는 자료 형식 라벨을 카드 본문에 반복하지 않는다.</summary>
+        public static string MaterialCardBody(GameSession s, string clueId)
+        {
+            string body = MaterialBody(s, clueId);
+            var material = FindMaterial(s, clueId);
+            if (material == null || string.IsNullOrEmpty(body)) return body;
+
+            string prefix = Format(material.Format) + " 자료 — ";
+            if (body.StartsWith(prefix, StringComparison.Ordinal))
+                body = body.Substring(prefix.Length);
+            return body;
         }
 
         public static string MaterialBody(GameSession s, string clueId)
