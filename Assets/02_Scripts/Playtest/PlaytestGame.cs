@@ -755,42 +755,39 @@ namespace CaseFileOmission.Playtest
             var roots = Board.RiseRoots().Where(r => r != null).ToList();
             _cameraMoving = true;
 
-            // 맵이 솟아오르는 동안 위치·회전·시야각을 고정한다. 카메라 확대나 이동은 하지 않는다.
+            // 맵 상승과 카메라 이동을 하나의 연출로 묶는다.
+            // 맵이 올라오는 동안 카메라가 동시에 플레이어 말 뒤쪽 시점으로 접근하므로,
+            // "맵 확대 완료 → 카메라가 다시 이동"하는 두 번째 전환이 생기지 않는다.
+            const float transitionDuration = 1.6f;
+            const float riseStartScale = 0.01f;
+            float fieldFov = _defaultFov;
+
             cam.SetPositionAndRotation(holdPosition, holdRotation);
             MainCamera.fieldOfView = holdFov;
-            const float riseDuration = 1.4f;
             foreach (var r in roots)
-                r.localScale = new Vector3(1f, 0.01f, 1f);
+                r.localScale = new Vector3(1f, riseStartScale, 1f);
 
-            for (float t = 0f; t < riseDuration; t += Time.deltaTime)
+            for (float t = 0f; t < transitionDuration; t += Time.deltaTime)
             {
-                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / (riseDuration * 0.82f)));
-                foreach (var r in roots)
-                    r.localScale = new Vector3(1f, Mathf.Max(0.01f, rise), 1f);
+                float progress = Mathf.Clamp01(t / transitionDuration);
+                float blend = Mathf.SmoothStep(0f, 1f, progress);
+                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress / 0.82f));
 
-                cam.SetPositionAndRotation(holdPosition, holdRotation);
-                MainCamera.fieldOfView = holdFov;
+                foreach (var r in roots)
+                    r.localScale = new Vector3(1f, Mathf.Lerp(riseStartScale, 1f, rise), 1f);
+
+                // 카메라는 한 번만, 같은 진행률로 위치·시선·화각을 함께 바꾼다.
+                // Slerp는 시작/끝 시점 사이의 최단 회전 경로를 사용한다.
+                cam.SetPositionAndRotation(
+                    Vector3.Lerp(holdPosition, fieldPos, blend),
+                    Quaternion.Slerp(holdRotation, fieldRot, blend));
+                MainCamera.fieldOfView = Mathf.Lerp(holdFov, fieldFov, blend);
                 yield return null;
             }
 
             foreach (var r in roots) r.localScale = Vector3.one;
-            cam.SetPositionAndRotation(holdPosition, holdRotation);
-            MainCamera.fieldOfView = holdFov;
-
-            // 맵이 완전히 나타난 다음에만 카메라가 플레이어 말 뒤쪽 시점으로 이동한다.
-            const float cameraDuration = 0.95f;
-            for (float t = 0f; t < cameraDuration; t += Time.deltaTime)
-            {
-                float u = Mathf.SmoothStep(0f, 1f, t / cameraDuration);
-                cam.SetPositionAndRotation(
-                    Vector3.Lerp(holdPosition, fieldPos, u),
-                    Quaternion.Slerp(holdRotation, fieldRot, u));
-                MainCamera.fieldOfView = holdFov;
-                yield return null;
-            }
-
             cam.SetPositionAndRotation(fieldPos, fieldRot);
-            MainCamera.fieldOfView = holdFov;
+            MainCamera.fieldOfView = fieldFov;
             _cameraMoving = false;
             _unfoldTransition = false;
         }
