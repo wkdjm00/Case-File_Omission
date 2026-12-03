@@ -316,12 +316,11 @@ namespace CaseFileOmission.Playtest.Editor
 
         private const string RoomsDir = "Assets/00_Art/00_Prefabs/Rooms/";
 
-        /// <summary>방 배치 프리팹(지난 작업에서 방마다 만든 것). 복도·계단은 프리팹이 없어 기존 임시 바닥으로 남는다.</summary>
+        /// <summary>실제 방 배치 프리팹. 중앙 복도는 프리팹 없이 기존 임시 바닥으로 만든다.</summary>
         public static List<BoardView.RoomPrefab> LoadRoomPrefabs()
         {
             var map = new (string room, string file)[]
             {
-                (HouseLayoutFactory.EntranceHall, "Room_Hall"),
                 (HouseLayoutFactory.Reception, "Room_Reception"),
                 (HouseLayoutFactory.Dining, "Room_Dining"),
                 (HouseLayoutFactory.Kitchen, "Room_Kitchen"),
@@ -469,7 +468,6 @@ namespace CaseFileOmission.Playtest.Editor
         private static List<PropPlacement> BuildProps()
         {
             var table = Load(Common + "Table/Table_04.prefab");
-            var castle = Load(Common + "FramePainting/FramePainting_Castle.prefab");
             var lady = Load(Common + "FramePainting/FramePainting_Lady.prefab");
             var oval = Load(Common + "FramePainting/FramePainting_Oval.prefab");
             var portrait = Load(Common + "FramePainting/FramePainting_Portrait.prefab");
@@ -482,12 +480,9 @@ namespace CaseFileOmission.Playtest.Editor
 
             return new List<PropPlacement>
             {
-                P(castle, HouseLayoutFactory.EntranceHall, -2f, 0.05f, 4.9f, 180f, 1f),
-                P(sconce, HouseLayoutFactory.EntranceHall, -4.9f, 0f, 2f, 90f, 0.6f),
-
                 P(table, HouseLayoutFactory.Reception, 2.2f, 0, 1.6f, 0, 1.2f),
                 P(candle13, HouseLayoutFactory.Reception, 2.2f, 0.7f, 1.6f, 0, 2f),
-                P(lady, HouseLayoutFactory.Reception, -2.5f, 0.05f, 2.9f, 180f, 1f),
+                P(lady, HouseLayoutFactory.Reception, -2.5f, 0.05f, 2.3f, 180f, 1f),
 
                 P(table, HouseLayoutFactory.Dining, 0.5f, 0, 1.5f, 0, 2f),
                 P(Load(Sweet + "ChocolateRoseCake/ChocolateRoseCake.prefab"), HouseLayoutFactory.Dining, 0.5f, 1.16f, 1.5f, 0, 0.3f),
@@ -497,23 +492,23 @@ namespace CaseFileOmission.Playtest.Editor
                 P(table, HouseLayoutFactory.Kitchen, 1.5f, 0, 2.0f, 0, 1.5f),
                 P(Load(Sweet + "Pot1/Pot1.prefab"), HouseLayoutFactory.Kitchen, 1.1f, 0.87f, 2.0f, 0, 0.3f),
                 P(Load(Sweet + "CopperKettle/CopperKettle.prefab"), HouseLayoutFactory.Kitchen, 1.9f, 0.87f, 2.0f, 0, 0.28f),
-                P(Load(Sweet + "Saucepan/Saucepan.prefab"), HouseLayoutFactory.Kitchen, 3.0f, 0, 2.2f, 0, 0.35f),
-                P(Load(Sweet + "Pan1/Pan1.prefab"), HouseLayoutFactory.Kitchen, -2.8f, 0, 2.2f, 0, 0.35f),
-                P(Load(Sweet + "Pan2/Pan2.prefab"), HouseLayoutFactory.Kitchen, -2.0f, 0, 2.2f, 0, 0.35f),
+                P(Load(Sweet + "Saucepan/Saucepan.prefab"), HouseLayoutFactory.Kitchen, 1.9f, 0, 1.6f, 0, 0.35f),
+                P(Load(Sweet + "Pan1/Pan1.prefab"), HouseLayoutFactory.Kitchen, -1.8f, 0, 1.6f, 0, 0.35f),
+                P(Load(Sweet + "Pan2/Pan2.prefab"), HouseLayoutFactory.Kitchen, -1.0f, 0, 1.6f, 0, 0.35f),
 
                 P(Load(Sweet + "Pot2/Pot2.prefab"), HouseLayoutFactory.PantryUtility, 1.3f, 0, 1.6f, 0, 0.4f),
-                P(Load(Sweet + "Pan3/Pan3.prefab"), HouseLayoutFactory.PantryUtility, 0.3f, 0, 1.7f, 0, 0.35f),
-                P(Load(Sweet + "Hook/Hook.prefab"), HouseLayoutFactory.PantryUtility, -1.2f, 0.4f, 2.1f, 0, 0.4f),
+                P(Load(Sweet + "Pan3/Pan3.prefab"), HouseLayoutFactory.PantryUtility, 0.3f, 0, 1.3f, 0, 0.35f),
+                P(Load(Sweet + "Hook/Hook.prefab"), HouseLayoutFactory.PantryUtility, -1.2f, 0.4f, 1.3f, 0, 0.4f),
 
-                // 복도 양쪽 벽에 부착: 방 중심 (0, 10.5), 폭 4 m 기준으로 벽면 x=±2에 맞춘다.
-                P(sconce, HouseLayoutFactory.CorridorStairs, -1.94f, 1.35f, 0f, 90f, 0.6f),
-                P(sconce, HouseLayoutFactory.CorridorStairs, 1.94f, 1.35f, 0f, -90f, 0.6f),
+                // 복도 양쪽 벽에 부착: 폭·깊이 4.5 m 기준으로 벽면 중심에서 안쪽으로 0.185 m 둔다.
+                P(sconce, HouseLayoutFactory.CorridorStairs, -2.19f, 1.35f, 0f, 90f, 0.6f),
+                P(sconce, HouseLayoutFactory.CorridorStairs, 2.19f, 1.35f, 0f, -90f, 0.6f),
                 // 액자는 복도 끝 벽 중앙에 두고 바닥 높이가 아닌 벽 높이에 건다.
-                P(portrait, HouseLayoutFactory.CorridorStairs, 0f, 1.45f, 3.94f, 180f, 0.9f),
+                P(portrait, HouseLayoutFactory.CorridorStairs, 0f, 1.45f, 2.19f, 180f, 0.9f),
 
                 P(table, HouseLayoutFactory.Bedroom, -2.2f, 0, 1.8f, 0, 0.8f),
                 P(candle15, HouseLayoutFactory.Bedroom, -2.2f, 0.47f, 1.8f, 0, 2f),
-                P(oval, HouseLayoutFactory.Bedroom, 0.5f, 0.05f, 2.4f, 180f, 1f),
+                P(oval, HouseLayoutFactory.Bedroom, 0.5f, 0.05f, 2.15f, 180f, 1f),
 
                 P(table, HouseLayoutFactory.Study, 1.8f, 0, 1.6f, 0, 1.3f),
                 P(candle13, HouseLayoutFactory.Study, 2.3f, 0.75f, 1.6f, 0, 2f),
