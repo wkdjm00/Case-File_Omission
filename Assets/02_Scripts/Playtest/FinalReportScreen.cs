@@ -728,7 +728,7 @@ namespace CaseFileOmission.Playtest
             gradient.gameObject.SetActive(true);
 
             // 입력문과 밑줄은 기존 위치·디자인을 유지한다.
-            var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
+            var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.035f, 0.76f, 0.095f);
             var transparentBackground = inputRect.gameObject.AddComponent<Image>();
             transparentBackground.color = Color.clear;
             transparentBackground.raycastTarget = true;
@@ -748,7 +748,7 @@ namespace CaseFileOmission.Playtest
             _input.lineType = TMPro.TMP_InputField.LineType.SingleLine;
             _input.onSubmit.AddListener(_ => SubmitInput());
 
-            var underline = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryUnderline"), 0.24f, 0.059f, 0.76f, 0.061f);
+            var underline = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryUnderline"), 0.24f, 0.029f, 0.76f, 0.031f);
             underline.gameObject.AddComponent<Image>().color = new Color(0.86f, 0.85f, 0.76f, 0.78f);
 
             _input.Select();
