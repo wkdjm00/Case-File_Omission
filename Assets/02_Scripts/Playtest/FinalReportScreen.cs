@@ -56,9 +56,10 @@ namespace CaseFileOmission.Playtest
         private GameObject _generatedPaperPlane;
         private RectTransform _paper;
         private RectTransform _documentLayer;
+        private RectTransform _writtenTextViewport;
         private RectTransform _entryPanelRoot;
         private RectTransform _floatingWordsCanvasRoot;
-        private Texture2D _entryHazeTexture;
+        private Texture2D _entryGradientTexture;
         private ScrollRect _scroll;
         private TMPro.TMP_InputField _input;
         private TMPro.TMP_Text _statusLabel;
@@ -124,9 +125,9 @@ namespace CaseFileOmission.Playtest
             if (_entryPanelRoot != null)
                 UnityEngine.Object.Destroy(_entryPanelRoot.gameObject);
             _entryPanelRoot = null;
-            if (_entryHazeTexture != null)
-                UnityEngine.Object.Destroy(_entryHazeTexture);
-            _entryHazeTexture = null;
+            if (_entryGradientTexture != null)
+                UnityEngine.Object.Destroy(_entryGradientTexture);
+            _entryGradientTexture = null;
 
             if (_floatingWordsCanvasRoot != null)
                 UnityEngine.Object.Destroy(_floatingWordsCanvasRoot.gameObject);
@@ -134,6 +135,7 @@ namespace CaseFileOmission.Playtest
 
             _paper = null;
             _documentLayer = null;
+            _writtenTextViewport = null;
             _scroll = null;
             _input = null;
             _statusLabel = null;
@@ -579,12 +581,13 @@ namespace CaseFileOmission.Playtest
             _scroll = null;
             _typewriter = null;
             _words = null;
+            _writtenTextViewport = null;
             if (_entryPanelRoot != null)
                 UnityEngine.Object.Destroy(_entryPanelRoot.gameObject);
             _entryPanelRoot = null;
-            if (_entryHazeTexture != null)
-                UnityEngine.Object.Destroy(_entryHazeTexture);
-            _entryHazeTexture = null;
+            if (_entryGradientTexture != null)
+                UnityEngine.Object.Destroy(_entryGradientTexture);
+            _entryGradientTexture = null;
 
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
@@ -597,6 +600,7 @@ namespace CaseFileOmission.Playtest
             var textViewport = Ui.Anchor(
                 Ui.Rect(_documentLayer, "WrittenTextViewport"),
                 PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
+            _writtenTextViewport = textViewport;
             var viewportImage = textViewport.gameObject.AddComponent<Image>();
             viewportImage.color = new Color(1f, 1f, 1f, 0f);
             viewportImage.raycastTarget = true;
@@ -692,11 +696,11 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>전화 수신 시 조직 대사 뒤에 깔리는 흐릿한 번짐처럼, 화면 아래 입력 영역의 배경만 만든다.</summary>
+        /// <summary>전화 대화창처럼 아래쪽이 진하고, 본문 시작점 아래에서 사라지는 입력 배경.</summary>
         private void BuildCameraEntryPanel()
         {
             if (_g.WindowLayer == null) return;
 
-            // 입력 배경은 종이·단서 레이어보다 위에 그려지도록 별도 정렬한다.
             var entryLayer = Ui.Stretch(Ui.Rect(_g.WindowLayer, "FinalReportDialogueLayer"));
             _entryPanelRoot = entryLayer;
             var entryCanvas = entryLayer.gameObject.AddComponent<Canvas>();
@@ -704,24 +708,26 @@ namespace CaseFileOmission.Playtest
             entryCanvas.sortingOrder = 70;
             entryLayer.gameObject.AddComponent<GraphicRaycaster>();
 
-            // 불투명한 사각 패널이 아니라 입력 영역 뒤에 넓게 퍼지는 검은 번짐을 표시한다.
-            var haze = Ui.Rect(entryLayer, "FinalReportDialogueHaze");
-            // 입력칸은 화면 아래쪽(세로 6.5~12.5%)에 있으므로,
-            // 번짐도 화면 중앙 기준이 아닌 아래쪽 기준으로 배치한다.
-            haze.anchorMin = haze.anchorMax = new Vector2(0.5f, 0f);
-            haze.pivot = new Vector2(0.5f, 0.5f);
-            haze.sizeDelta = new Vector2(1560f, 280f);
-            haze.anchoredPosition = new Vector2(0f, 105f);
-            var hazeImage = haze.gameObject.AddComponent<RawImage>();
-            _entryHazeTexture = CreateDialogueHazeTexture();
-            hazeImage.texture = _entryHazeTexture;
-            hazeImage.color = new Color(0f, 0f, 0f, 0.82f);
-            hazeImage.raycastTarget = false;
+            Canvas.ForceUpdateCanvases();
 
-            // 입력문과 밑줄은 기존 최종 보고서 디자인을 유지한다.
+            // 종이의 실제 화면상 본문 시작선을 계산해, 그보다 조금 아래까지만 그라데이션을 올린다.
+            float gradientHeight = GetEntryGradientHeight(entryLayer);
+            var gradient = Ui.Rect(entryLayer, "FinalReportBottomGradient");
+            gradient.anchorMin = new Vector2(0f, 0f);
+            gradient.anchorMax = new Vector2(1f, 0f);
+            gradient.pivot = new Vector2(0.5f, 0f);
+            gradient.anchoredPosition = Vector2.zero;
+            gradient.sizeDelta = new Vector2(0f, gradientHeight);
+
+            var gradientImage = gradient.gameObject.AddComponent<RawImage>();
+            _entryGradientTexture = CreateEntryGradientTexture();
+            gradientImage.texture = _entryGradientTexture;
+            gradientImage.color = new Color(0f, 0f, 0f, 0.88f);
+            gradientImage.raycastTarget = false;
+
+            // 입력문과 밑줄은 기존 위치·디자인을 유지한다.
             var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
             var transparentBackground = inputRect.gameObject.AddComponent<Image>();
-            // 클릭 판정만 담당하고 화면에는 색을 칠하지 않는다. 뒤의 검정 번짐이 가려지지 않게 한다.
             transparentBackground.color = Color.clear;
             transparentBackground.raycastTarget = true;
 
@@ -747,28 +753,43 @@ namespace CaseFileOmission.Playtest
             _input.ActivateInputField();
         }
 
-        /// <summary>PhoneCallUI의 조직 대사 뒤에 쓰는 것과 같은 부드러운 타원형 번짐 텍스처.</summary>
-        private static Texture2D CreateDialogueHazeTexture()
+        private float GetEntryGradientHeight(RectTransform entryLayer)
         {
-            const int width = 128;
-            const int height = 64;
-            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            if (_writtenTextViewport == null || _g.MainCamera == null)
+                return entryLayer.rect.height * 0.24f;
+
+            var corners = new Vector3[4];
+            _writtenTextViewport.GetWorldCorners(corners);
+            Vector3 topCenter = (corners[1] + corners[2]) * 0.5f;
+            Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(_g.MainCamera, topCenter);
+
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                entryLayer, screenPoint, null, out Vector2 localTop))
+                return entryLayer.rect.height * 0.24f;
+
+            const float gapBelowTextStart = 24f;
+            float topLimit = localTop.y - gapBelowTextStart;
+            return Mathf.Clamp(topLimit - entryLayer.rect.yMin, 1f, entryLayer.rect.height);
+        }
+
+        /// <summary>아래는 어둡게 유지하고 위쪽은 부드럽게 투명해지는 대화창 스타일 그라데이션.</summary>
+        private static Texture2D CreateEntryGradientTexture()
+        {
+            const int height = 128;
+            var texture = new Texture2D(1, height, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
-                name = "FinalReportDialogueHaze"
+                name = "FinalReportEntryGradient"
             };
 
+            const float solidPortion = 0.42f;
             for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
             {
-                float dx = (x + 0.5f) / width * 2f - 1f;
-                float dy = (y + 0.5f) / height * 2f - 1f;
-                float radius = Mathf.Pow(
-                    Mathf.Pow(Mathf.Abs(dx), 3f) + Mathf.Pow(Mathf.Abs(dy), 3f),
-                    1f / 3f);
-                float alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(radius));
-                texture.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Pow(alpha, 1.8f)));
+                float t = y / (height - 1f);
+                float alpha = 1f - Mathf.SmoothStep(
+                    0f, 1f, Mathf.InverseLerp(solidPortion, 1f, t));
+                texture.SetPixel(0, y, new Color(1f, 1f, 1f, alpha));
             }
 
             texture.Apply();
