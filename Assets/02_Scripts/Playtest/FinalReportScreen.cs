@@ -680,7 +680,7 @@ namespace CaseFileOmission.Playtest
         {
             if (string.IsNullOrEmpty(text)) return 0f;
 
-            float charactersPerLine = PaperPixelWidth / EstimatedGlyphWidthPixels;
+            float charactersPerLine = PrintableTextWidthPixels / EstimatedGlyphWidthPixels;
             string[] lines = text.Split('\n');
             float progress = 0f;
 
