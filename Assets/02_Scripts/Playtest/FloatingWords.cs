@@ -21,20 +21,14 @@ namespace CaseFileOmission.Playtest
         {
             public RectTransform Rect;
             public TMPro.TMP_Text Text;
+            public TMPro.TMP_Text ShadowText;
             public Vector2 Velocity;
             public string Value;
         }
 
         private readonly List<Word> _words = new List<Word>();
         private System.Random _random;
-        private Material _clueShadowMaterial;
         private bool _fading;
-
-        private void OnDestroy()
-        {
-            if (_clueShadowMaterial != null)
-                Destroy(_clueShadowMaterial);
-        }
 
         public void Build(IEnumerable<string> words, int seed)
         {
@@ -51,6 +45,25 @@ namespace CaseFileOmission.Playtest
                 var rt = (RectTransform)go.transform;
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
 
+                // 검은 그림자 글씨를 먼저 만들고, 붉은 글씨를 바로 위에 겹친다.
+                // 별도 배경/번짐이 아니라 실제 텍스트라 단어와 함께 정확히 이동한다.
+                var shadowObject = new GameObject("ClueTextShadow", typeof(RectTransform));
+                shadowObject.transform.SetParent(rt, false);
+                var shadowRect = (RectTransform)shadowObject.transform;
+                shadowRect.anchorMin = shadowRect.anchorMax = new Vector2(0.5f, 0.5f);
+                shadowRect.pivot = new Vector2(0.5f, 0.5f);
+                shadowRect.anchoredPosition = new Vector2(3f, -3f);
+
+                var shadowText = shadowObject.AddComponent<TMPro.TextMeshProUGUI>();
+                var tmpFont = Ui.TmpFont(Font);
+                if (tmpFont != null) shadowText.font = tmpFont;
+                shadowText.fontSize = 30;
+                shadowText.alignment = TMPro.TextAlignmentOptions.Center;
+                shadowText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                shadowText.color = new Color(0.008f, 0.001f, 0.001f, 0.98f);
+                shadowText.raycastTarget = false;
+                shadowText.text = value;
+
                 var textObject = new GameObject("RedClueText", typeof(RectTransform));
                 textObject.transform.SetParent(rt, false);
                 var textRect = (RectTransform)textObject.transform;
@@ -59,35 +72,18 @@ namespace CaseFileOmission.Playtest
                 textRect.anchoredPosition = Vector2.zero;
 
                 var text = textObject.AddComponent<TMPro.TextMeshProUGUI>();
-                var tmpFont = Ui.TmpFont(Font);
                 if (tmpFont != null) text.font = tmpFont;
                 text.fontSize = 30;
                 text.alignment = TMPro.TextAlignmentOptions.Center;
                 text.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
                 text.color = new Color(0.62f, 0.035f, 0.025f, 1f);
                 text.raycastTarget = false;
-
-                // 붉은 글씨 자체에 TMP Underlay 그림자를 적용한다.
-                // 배경 번짐 오브젝트 없이 글자가 이동할 때 그림자도 함께 따라간다.
-                if (_clueShadowMaterial == null && text.fontSharedMaterial != null)
-                {
-                    _clueShadowMaterial = new Material(text.fontSharedMaterial);
-                    _clueShadowMaterial.name = "FloatingClueTextShadow";
-                    _clueShadowMaterial.EnableKeyword("UNDERLAY_ON");
-                    _clueShadowMaterial.SetColor("_UnderlayColor", new Color(0.015f, 0.002f, 0.002f, 0.92f));
-                    _clueShadowMaterial.SetFloat("_UnderlayOffsetX", 0.12f);
-                    _clueShadowMaterial.SetFloat("_UnderlayOffsetY", -0.12f);
-                    _clueShadowMaterial.SetFloat("_UnderlayDilate", 0.12f);
-                    _clueShadowMaterial.SetFloat("_UnderlaySoftness", 0.35f);
-                }
-                if (_clueShadowMaterial != null)
-                    text.fontSharedMaterial = _clueShadowMaterial;
-
                 text.text = value;
 
                 float preferredWidth = text.GetPreferredValues(value).x + 24f;
                 float wordWidth = Mathf.Clamp(preferredWidth, 120f, Mathf.Max(120f, size.x - 24f));
-                rt.sizeDelta = new Vector2(wordWidth, 42f);
+                rt.sizeDelta = new Vector2(wordWidth + 8f, 48f);
+                shadowRect.sizeDelta = rt.sizeDelta;
                 textRect.sizeDelta = rt.sizeDelta;
                 rt.anchoredPosition = FindSafePosition(rt.sizeDelta);
 
@@ -97,6 +93,7 @@ namespace CaseFileOmission.Playtest
                 {
                     Rect = rt,
                     Text = text,
+                    ShadowText = shadowText,
                     Value = value,
                     Velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed
                 });
@@ -321,6 +318,13 @@ namespace CaseFileOmission.Playtest
                     var color = word.Text.color;
                     color.a = 1f - fade;
                     word.Text.color = color;
+
+                    if (word.ShadowText != null)
+                    {
+                        var shadowColor = word.ShadowText.color;
+                        shadowColor.a = 0.98f * (1f - fade);
+                        word.ShadowText.color = shadowColor;
+                    }
 
                 }
                 yield return null;
