@@ -20,6 +20,12 @@ namespace CaseFileOmission.Playtest
         private const float PaperPixelWidth = 920f;
         private const float EstimatedGlyphWidthPixels = 30f;
         private const float TextLineHeightPixels = 45f;
+        // 종이 바랜 테두리를 피하는 실제 인쇄 가능 영역(종이 바깥선 기준 비율).
+        private const float PrintableAreaLeft = 0.10f;
+        private const float PrintableAreaRight = 0.90f;
+        private const float PrintableAreaBottom = 0.235f;
+        private const float PrintableAreaTop = 0.91f;
+        private const float PrintableTextWidthPixels = PaperPixelWidth * (PrintableAreaRight - PrintableAreaLeft);
 
         private readonly PlaytestGame _g;
         private string _message = "";
@@ -535,11 +541,11 @@ namespace CaseFileOmission.Playtest
 
             // 고정 높이의 텍스트 영역을 사용한다. 글자 하나 입력될 때마다 레이아웃 크기가 달라지지 않도록
             // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
-            // 글씨 영역의 왼쪽 위를 종이 Plane의 왼쪽 위와 같은 좌표에 둔다.
-            // 아래쪽 23.5%는 입력선·진행 문구가 놓일 영역으로 남긴다.
+            // 종이의 바랜 가장자리에서 떨어진 안쪽 인쇄 영역을 사용한다.
+            // 첫 글자는 종이 바깥선이 아니라 이 인쇄 영역의 왼쪽 위에서 시작한다.
             var textViewport = Ui.Anchor(
                 Ui.Rect(_documentLayer, "WrittenTextViewport"),
-                0f, 0.235f, 1f, 1f);
+                PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
             var viewportImage = textViewport.gameObject.AddComponent<Image>();
             viewportImage.color = new Color(1f, 1f, 1f, 0f);
             viewportImage.raycastTarget = true;
@@ -558,7 +564,7 @@ namespace CaseFileOmission.Playtest
             content.anchorMax = new Vector2(1f, 1f);
             content.pivot = new Vector2(0.5f, 1f);
             content.anchoredPosition = Vector2.zero;
-            float viewportHeightPixels = _paperPixelHeight * (1f - 0.235f);
+            float viewportHeightPixels = _paperPixelHeight * (PrintableAreaTop - PrintableAreaBottom);
             content.sizeDelta = new Vector2(0f, Mathf.Max(viewportHeightPixels, EstimateTextHeight(full)));
 
             _scroll.viewport = viewport;
@@ -599,7 +605,7 @@ namespace CaseFileOmission.Playtest
             {
                 var wordsArea = Ui.Anchor(
                     Ui.Rect(_documentLayer, "FloatingWords"),
-                    0f, 0.235f, 1f, 1f);
+                    PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
                 _words = wordsArea.gameObject.AddComponent<FloatingWords>();
                 _words.Area = wordsArea;
                 _words.Paper = textViewport;
@@ -663,7 +669,7 @@ namespace CaseFileOmission.Playtest
             if (string.IsNullOrEmpty(text)) return 1;
 
             int lines = 0;
-            float charactersPerLine = PaperPixelWidth / EstimatedGlyphWidthPixels;
+            float charactersPerLine = PrintableTextWidthPixels / EstimatedGlyphWidthPixels;
             foreach (string line in text.Split('\n'))
                 lines += Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(1, line.Length) / charactersPerLine));
             return Mathf.Max(1, lines);
