@@ -14,6 +14,18 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void MainCaseNameItemId_RoundTripsTheDisplayedClueName()
+        {
+            const string clueName = "조카의 일기";
+
+            var itemId = CaseBoardState.CreateMainCaseNameItemId(clueName);
+
+            Assert.IsTrue(CaseBoardState.TryGetMainCaseClueName(itemId, out var restoredName));
+            Assert.AreEqual(clueName, restoredName);
+            Assert.IsFalse(CaseBoardState.TryGetMainCaseClueName("ordinary-clue-id", out _));
+        }
+
+        [Test]
         public void Sync_CreatesOneItemPerMaterial_AndNeverDuplicates()
         {
             var board = NewBoard("a", "b", "a");
