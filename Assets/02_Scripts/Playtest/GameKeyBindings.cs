@@ -99,6 +99,22 @@ namespace CaseFileOmission.Playtest
                 return false;
             }
 
+            // Alt·Shift는 현장 커서/사건보드 보조 조작에 사용한다. F1/F8/F10은 개발 전용 키다.
+            if (key == Key.LeftAlt || key == Key.RightAlt
+                || key == Key.LeftShift || key == Key.RightShift
+                || key == Key.LeftCtrl || key == Key.RightCtrl
+                || key == Key.LeftMeta || key == Key.RightMeta)
+            {
+                reason = "Alt·Shift·Ctrl 같은 보조키는 단독 조작키로 지정할 수 없습니다.";
+                return false;
+            }
+
+            if (key == Key.F1 || key == Key.F8 || key == Key.F10)
+            {
+                reason = "F1·F8·F10은 개발 테스트용 키라 지정할 수 없습니다.";
+                return false;
+            }
+
             foreach (var other in Actions)
             {
                 if (other == action) continue;
