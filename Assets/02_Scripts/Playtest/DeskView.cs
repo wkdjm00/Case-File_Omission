@@ -1064,6 +1064,25 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
+        /// 사건보드 표면의 앞면은 기본 책상 카메라가 아니라 실제 사건보드 구도로 향하게 한다.
+        /// 이렇게 해야 월드 캔버스가 보드 뒤에 놓이거나 글씨가 뒷면에서 거울처럼 보이지 않는다.
+        /// </summary>
+        private Vector3 GetCaseBoardViewingPosition()
+        {
+            if (_caseBoardFocusCamera != null)
+                return _caseBoardFocusCamera.transform.position;
+
+            var activeCamera = Camera.main;
+            if (activeCamera != null)
+                return activeCamera.transform.position;
+
+            if (CameraPose != null)
+                return CameraPose.position;
+
+            return transform.position;
+        }
+
+        /// <summary>
         /// CaseBoardFocusArea BoxCollider가 지정한 네모 영역의 월드 자세와 크기를 계산한다.
         /// 콜라이더는 화면 확대 기준이자 사건보드 UI의 기준 면이다.
         /// </summary>
@@ -1113,7 +1132,7 @@ namespace CaseFileOmission.Playtest
             if (normal.sqrMagnitude < 0.5f) normal = axes[normalAxis];
 
             Vector3 boxCenter = t.TransformPoint(focusCollider.center);
-            Vector3 towardCamera = CameraPose != null ? CameraPose.position - boxCenter : transform.position - boxCenter;
+            Vector3 towardCamera = GetCaseBoardViewingPosition() - boxCenter;
             if (Vector3.Dot(normal, towardCamera) < 0f) normal = -normal;
 
             up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
@@ -1188,7 +1207,7 @@ namespace CaseFileOmission.Playtest
             }
 
             normal = localAxes[normalAxisIndex];
-            var towardCamera = CameraPose != null ? CameraPose.position - bounds.center : transform.position - bounds.center;
+            var towardCamera = GetCaseBoardViewingPosition() - bounds.center;
             if (Vector3.Dot(normal, towardCamera) < 0f) normal = -normal;
 
             up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
