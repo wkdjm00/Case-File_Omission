@@ -3248,22 +3248,36 @@ namespace CaseFileOmission.Playtest
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
 
-            // 기존 Player.prefab의 BoxCollider만 사용한다. 컴포넌트 추가·활성화 변경·치수 변경은 하지 않는다.
-            // 장애물의 넓은 탐색은 이전부터 이동에 사용하던 OverlapCapsule 질의로 되돌린다.
+            // Player.prefab에 이미 있는 BoxCollider가 유효하면 그대로 사용한다.
+            // 검색 실패·비활성 상태여도 Collider를 새로 만들거나 설정을 바꾸지 않고,
+            // 기존 OverlapCapsule 물리 질의의 Bounds로 이동을 계속한다.
             var moveCollider = me.GetComponent<BoxCollider>()
                 ?? me.GetComponentInChildren<BoxCollider>(true);
-            if (moveCollider == null || !moveCollider.enabled || !moveCollider.gameObject.activeInHierarchy)
-            {
-                if (!_missingPlayerBoxColliderWarningLogged)
-                {
-                    Debug.LogError("[Movement] Player.prefab의 활성 BoxCollider를 찾지 못해 이동을 중단했습니다.", this);
-                    _missingPlayerBoxColliderWarningLogged = true;
-                }
-                return;
-            }
-            _missingPlayerBoxColliderWarningLogged = false;
+            bool usePrefabBoxCollider = moveCollider != null
+                && moveCollider.enabled
+                && moveCollider.gameObject.activeInHierarchy
+                && moveCollider.bounds.size.sqrMagnitude > 0.000001f;
 
-            Bounds currentPlayerBounds = moveCollider.bounds;
+            Bounds currentPlayerBounds = usePrefabBoxCollider
+                ? moveCollider.bounds
+                : CapsuleMovementBounds(from);
+
+            if (!usePrefabBoxCollider && !_missingPlayerBoxColliderWarningLogged)
+            {
+                string reason = moveCollider == null
+                    ? "인스턴스에서 BoxCollider를 찾지 못함"
+                    : !moveCollider.enabled
+                        ? "BoxCollider가 비활성 상태"
+                        : !moveCollider.gameObject.activeInHierarchy
+                            ? "BoxCollider 오브젝트가 비활성 상태"
+                            : "BoxCollider의 월드 Bounds가 비어 있음";
+                Debug.LogWarning($"[Movement] {reason}. 콜라이더는 변경하지 않고 기존 캡슐 물리 질의로 이동합니다.", this);
+                _missingPlayerBoxColliderWarningLogged = true;
+            }
+            else if (usePrefabBoxCollider)
+            {
+                _missingPlayerBoxColliderWarningLogged = false;
+            }
 
             bool Blocked(Vector3 candidate)
             {
@@ -3318,6 +3332,13 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             AfterStateChange();
+        }
+
+        private static Bounds CapsuleMovementBounds(Vector3 feetPosition)
+        {
+            return new Bounds(
+                feetPosition + Vector3.up * PlayerCapsuleCenter,
+                new Vector3(PlayerRadius * 2f, PlayerCapsuleHeight, PlayerRadius * 2f));
         }
 
         private static float BoundsPenetrationDepth(Bounds obstacle, Bounds player)
