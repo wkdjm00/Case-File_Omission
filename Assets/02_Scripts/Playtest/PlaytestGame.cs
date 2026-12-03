@@ -1700,8 +1700,9 @@ namespace CaseFileOmission.Playtest
         {
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
             var kb = Keyboard.current;
-            // 설정에서 키를 바꾸는 동안 입력이 게임 조작으로 전달되지 않게 한다.
+            // 설정에서 키를 바꾸거나 컴퓨터 검색창에 입력 중인 키가 게임 조작으로 전달되지 않게 한다.
             if (_settings != null && _settings.HandleKeyCapture(kb)) return;
+            if (_computer != null && _computer.HandleKeyInput(kb)) return;
             MonitorAutoPlayWatchdog();
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(kb);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
