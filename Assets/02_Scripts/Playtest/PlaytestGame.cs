@@ -2800,6 +2800,299 @@ namespace CaseFileOmission.Playtest
             });
         }
 
+        /// <summary>플레이어 말의 걷기 경로가 끝날 때까지 기다리며 메인 카메라가 벽을 피해서 따라오게 한다.</summary>
+        private System.Collections.IEnumerator WaitForTrailerPlayerMovement(float timeoutSeconds = 18f)
+        {
+            var piece = Board != null ? Board.PlayerPiece(Session)?.GetComponent<PieceView>() : null;
+            float deadline = Time.realtimeSinceStartup + timeoutSeconds;
+            while (piece != null && piece.IsMoving && Time.realtimeSinceStartup < deadline)
+            {
+                if (Current == View.Board && MainCamera != null)
+                    UpdateBoardCamera(false);
+                yield return null;
+            }
+
+            if (piece != null && piece.IsMoving)
+            {
+                AutoPlayTrace("TRAILER_PLAYER_MOVE_TIMEOUT",
+                    $"플레이어 걷기 경로 대기 시간이 지났습니다. position={piece.transform.position}; {AutoPlaySnapshot()}", true);
+            }
+
+            float settleUntil = Time.realtimeSinceStartup + 0.22f;
+            while (Time.realtimeSinceStartup < settleUntil)
+            {
+                if (Current == View.Board && MainCamera != null)
+                    UpdateBoardCamera(false);
+                yield return null;
+            }
+        }
+
+        /// <summary>월드 상호작용 지점에 화면 클릭 표시를 짧게 띄워 실제 클릭 타이밍이 보이게 한다.</summary>
+        private System.Collections.IEnumerator ShowTrailerClick(Vector3 worldPosition)
+        {
+            if (MainCamera == null || _worldLayer == null) yield break;
+
+            var marker = Ui.Rect(_worldLayer, "TrailerClick");
+            marker.anchorMin = marker.anchorMax = Vector2.zero;
+            marker.pivot = new Vector2(0.5f, 0.5f);
+            marker.sizeDelta = new Vector2(104f, 42f);
+
+            var background = marker.gameObject.AddComponent<Image>();
+            background.color = new Color(0.04f, 0.035f, 0.03f, 0.88f);
+            background.raycastTarget = false;
+            var label = Ui.Label(marker, "◉  CLICK", 18, Color.white, TextAnchor.MiddleCenter);
+            Ui.Stretch(label.rectTransform, 3, 1, 3, 1);
+            label.raycastTarget = false;
+            var group = marker.gameObject.AddComponent<CanvasGroup>();
+
+            const float duration = 0.58f;
+            for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+            {
+                Vector3 screen = MainCamera.WorldToScreenPoint(worldPosition);
+                if (screen.z <= 0f)
+                {
+                    marker.gameObject.SetActive(false);
+                    break;
+                }
+
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    _worldLayer, new Vector2(screen.x, screen.y), null, out var localPoint))
+                {
+                    marker.anchoredPosition = localPoint + new Vector2(0f, 42f);
+                    marker.gameObject.SetActive(true);
+                }
+
+                float t = Mathf.Clamp01(elapsed / duration);
+                group.alpha = 1f - t;
+                marker.localScale = Vector3.one * Mathf.Lerp(0.82f, 1.12f, t);
+                yield return null;
+            }
+
+            if (marker != null)
+                Destroy(marker.gameObject);
+        }
+
+        /// <summary>실제 NPC·경찰 대화창의 문장을 차례로 넘기고 지정 선택지를 자동 클릭한다.</summary>
+        private System.Collections.IEnumerator AdvanceTrailerDialogue(float pageHoldSeconds = 1.2f, int choiceIndex = -1)
+        {
+            int guard = 0;
+            while (_field != null && _field.DialogueOpen && guard++ < 24)
+            {
+                yield return new WaitForSecondsRealtime(pageHoldSeconds);
+                if (!_field.DialogueOpen) yield break;
+
+                if (_field.ActiveChoiceCount > 0)
+                {
+                    int selected = choiceIndex < 0
+                        ? _field.ActiveChoiceCount - 1
+                        : Mathf.Clamp(choiceIndex, 0, _field.ActiveChoiceCount - 1);
+                    _field.SelectChoiceAt(selected);
+                    yield return new WaitForSecondsRealtime(0.25f);
+                    yield break;
+                }
+
+                if (!_field.TryAdvance())
+                    yield break;
+            }
+        }
+
+        /// <summary>방금 얻은 자료를 기존 의뢰 보고서에서 선택해 사진과 설명을 보여 준다.</summary>
+        private System.Collections.IEnumerator ShowTrailerReportForClue(string clueId)
+        {
+            if (string.IsNullOrEmpty(clueId) || Session?.CurrentContract == null
+                || !Session.Clues.Exists(clueId))
+                yield break;
+
+            OpenWindow(() => _report.OpenForTrailer(clueId));
+            _trailerContractReportShown = true;
+            yield return new WaitForSecondsRealtime(2.6f);
+            CloseWindow();
+            yield return new WaitForSecondsRealtime(0.25f);
+        }
+
+        /// <summary>한 방의 조사 오브젝트로 걸어가 실제 InvestigateObject 상호작용을 하고 새 단서를 보고서에서 확인한다.</summary>
+        private System.Collections.IEnumerator TrailerInvestigateRoom(string roomId)
+        {
+            var session = Session;
+            if (session == null || session.CurrentContract == null || session.State.IsTimeBlockEnded)
+                yield break;
+
+            var beforeRoomClues = new HashSet<string>(
+                session.Clues.GetAllClueIds(session.CurrentContract.ContractId), StringComparer.Ordinal);
+
+            var objectIds = session.Materials
+                .Where(m => m.Acquisition == ContractContent.MaterialAcquisition.InvestigateRoom
+                    && m.RoomId == roomId
+                    && !string.IsNullOrEmpty(m.ObjectId)
+                    && !session.InvestigatedObjectIds.Contains(m.ObjectId))
+                .Select(m => m.ObjectId)
+                .Distinct(StringComparer.Ordinal)
+                .Where(id => Board.ObjectPosition(id).HasValue)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+
+            if (objectIds.Count == 0)
+            {
+                // 이 방에 개별 오브젝트가 없거나 단서가 떨어져 있는 경우에는 기존 방 조사 행동을 사용한다.
+                if (session.State.RemainingTimeSlots <= GameSession.InvestigateCost)
+                    yield break;
+
+                Vector3 roomCenter = BoardView.RoomCenter(roomId);
+                var player = Board.PlayerPiece(session);
+                Vector3 direction = player != null ? player.position - roomCenter : Vector3.right;
+                direction.y = 0f;
+                if (direction.sqrMagnitude < 0.001f) direction = Vector3.right;
+                Vector3 approach = roomCenter + direction.normalized * 0.85f;
+                Board.WalkPlayerTo(session, approach, roomId);
+                yield return WaitForTrailerPlayerMovement();
+                yield return ShowTrailerClick(roomCenter + Vector3.up * 0.5f);
+
+                var result = session.InvestigateRoom();
+                if (result.Success)
+                {
+                    ReportResult(result, null);
+                    AfterStateChange(true);
+                    AutoPlayTryWriteContractReport();
+                    var newClues = session.Clues.GetAllClueIds(session.CurrentContract.ContractId)
+                        .Where(id => !beforeRoomClues.Contains(id)).ToList();
+                    if (newClues.Count > 0)
+                        yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
+                    else
+                    {
+                        _field.ShowDialogue("나", new[] { "이 방에서 더 확인할 흔적은 없다." }, null);
+                        yield return AdvanceTrailerDialogue(0.8f);
+                    }
+                    RecordAutoPlayAction("방 조사 " + roomId, true, "방 조사 지점에 접근해 기존 GameSession.InvestigateRoom 실행");
+                }
+                else
+                {
+                    RecordAutoPlayAction("방 조사 " + roomId, false, PlaytestTexts.Failure(result.Failure));
+                }
+                yield break;
+            }
+
+            // 한 번의 F8 조사에서는 한 방의 실제 오브젝트를 최대 두 곳까지 살펴본다.
+            foreach (string objectId in objectIds.Take(2))
+            {
+                if (Session != session || session.IsGameOver
+                    || session.State.CurrentPhase != GamePhase.Investigation
+                    || session.State.IsTimeBlockEnded
+                    || session.State.RemainingTimeSlots <= GameSession.InvestigateCost)
+                    break;
+
+                var objectPosition = Board.ObjectPosition(objectId);
+                if (!objectPosition.HasValue) continue;
+
+                var player = Board.PlayerPiece(session);
+                Vector3 direction = player != null ? player.position - objectPosition.Value : Vector3.right;
+                direction.y = 0f;
+                if (direction.sqrMagnitude < 0.001f) direction = Vector3.right;
+                Vector3 approach = objectPosition.Value + direction.normalized * 0.82f;
+                Board.WalkPlayerTo(session, approach, roomId);
+                yield return WaitForTrailerPlayerMovement();
+                yield return ShowTrailerClick(objectPosition.Value + Vector3.up * 0.45f);
+
+                var before = new HashSet<string>(
+                    session.Clues.GetAllClueIds(session.CurrentContract.ContractId), StringComparer.Ordinal);
+                ObjectInteraction(objectId);
+
+                // 절도 대상 또는 컴퓨터가 함께 놓인 물건은 실제 대화창의 첫 번째 조사 선택지를 누른다.
+                if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
+                    _field.SelectChoiceAt(0);
+
+                yield return new WaitForSecondsRealtime(0.35f);
+                var newClues = session.Clues.GetAllClueIds(session.CurrentContract.ContractId)
+                    .Where(id => !before.Contains(id)).ToList();
+
+                AutoPlayTryWriteContractReport();
+                AutoPlayTryConcealOrganizationTargets();
+
+                if (newClues.Count > 0)
+                {
+                    RecordAutoPlayAction("오브젝트 상호작용 " + ContractContent.CaseCatalog.ObjectName(objectId),
+                        true, "플레이어가 오브젝트까지 걸어가 E 상호작용으로 실제 InvestigateObject를 실행");
+                    yield return ShowTrailerReportForClue(newClues[newClues.Count - 1]);
+                }
+                else
+                {
+                    RecordAutoPlayAction("오브젝트 상호작용 " + ContractContent.CaseCatalog.ObjectName(objectId),
+                        true, "오브젝트에 접근해 실제 조사 행동을 실행했으며 새 단서는 없음");
+                    _field.ShowDialogue("나",
+                        new[] { ContractContent.CaseCatalog.ObjectName(objectId) + "을(를) 살펴봤지만 특별한 흔적은 없다." },
+                        null);
+                    yield return AdvanceTrailerDialogue(0.8f);
+                }
+
+                yield return WaitForTrailerPlayerMovement();
+            }
+        }
+
+        /// <summary>담당 경찰에게 실제 대화창으로 회의를 요청한다. 요청 선택지가 조사 종료와 회의 화면을 연다.</summary>
+        private System.Collections.IEnumerator TrailerRequestMeetingFromPolice()
+        {
+            var session = Session;
+            if (session == null || session.CurrentContract == null || Current != View.Board)
+                yield break;
+
+            string handlerId = session.HandlerPoliceId;
+            if (!string.IsNullOrEmpty(handlerId)
+                && session.Occupancy.HasPosition(handlerId)
+                && !session.State.IsTimeBlockEnded)
+            {
+                string policeRoom = session.Occupancy.GetRoom(handlerId);
+                if (!string.IsNullOrEmpty(policeRoom) && session.PlayerRoom != policeRoom)
+                {
+                    var path = session.Rooms.FindPath(session.PlayerRoom, policeRoom);
+                    if (path != null)
+                    {
+                        foreach (var stepRoom in path)
+                        {
+                            if (session.State.IsTimeBlockEnded || session.State.CurrentPhase != GamePhase.Investigation)
+                                break;
+                            var move = session.MovePlayer(stepRoom);
+                            if (!move.Success) break;
+                            AfterStateChange(true);
+                            yield return WaitForTrailerPlayerMovement();
+                        }
+                    }
+                }
+
+                if (session.PlayerRoom == policeRoom)
+                {
+                    var policePosition = Board.PiecePosition(handlerId);
+                    var playerPiece = Board.PlayerPiece(session);
+                    if (policePosition.HasValue)
+                    {
+                        Vector3 direction = playerPiece != null ? playerPiece.position - policePosition.Value : Vector3.right;
+                        direction.y = 0f;
+                        if (direction.sqrMagnitude < 0.001f) direction = Vector3.right;
+                        Board.WalkPlayerTo(session, policePosition.Value + direction.normalized * 1.15f, policeRoom);
+                        yield return WaitForTrailerPlayerMovement();
+                        yield return ShowTrailerClick(policePosition.Value + Vector3.up * 1.25f);
+
+                        PoliceDialogue(handlerId);
+                        yield return AdvanceTrailerDialogue(1.25f, 0);
+                        if (Current == View.Meeting)
+                            yield break;
+                    }
+                }
+            }
+
+            // 담당 경찰 경로가 없는 테스트 데이터에서만 기존 조사 종료 규칙으로 안전하게 복구한다.
+            if (!session.State.IsTimeBlockEnded)
+            {
+                var end = session.EndInvestigationEarly();
+                RecordAutoPlayAction("조사 시간대 종료", end.Success,
+                    end.Success ? "담당 경찰 경로를 찾지 못해 조사 종료 규칙을 실행" : PlaytestTexts.Failure(end.Failure));
+                if (end.Success)
+                    AfterStateChange(true);
+            }
+
+            if (!session.IsGameOver && session.State.CurrentPhase == GamePhase.Investigation
+                && session.State.IsTimeBlockEnded && Current != View.Meeting)
+                GoMeeting();
+        }
+
         private System.Collections.IEnumerator TemporaryAutoPlayInvestigation(bool nested = false, int cycle = 1)
         {
             // StartCoroutine가 반환해 코루틴 핸들을 저장할 수 있게 첫 프레임을 양보한다.
