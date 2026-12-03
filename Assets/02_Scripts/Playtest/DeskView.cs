@@ -254,6 +254,12 @@ namespace CaseFileOmission.Playtest
         }
 
         private GameObject _foldingBoardRoot;
+        // 보드 전체를 움직이는 루트 Transform은 펼침 애니메이션 중 고정한다.
+        // 판·힌지·본 등 자식 Transform의 애니메이션만 재생되게 한다.
+        private Vector3 _foldingBoardLocalPosition;
+        private Quaternion _foldingBoardLocalRotation;
+        private Vector3 _foldingBoardLocalScale;
+        private bool _foldingBoardRootPoseCaptured;
         private Animator _foldingBoardAnimator;
         private PlayableGraph _foldingBoardGraph;
         private AnimationClipPlayable _foldingBoardPlayable;
@@ -341,6 +347,7 @@ namespace CaseFileOmission.Playtest
             if (model == null) return;
 
             _foldingBoardRoot = model;
+            CaptureFoldingBoardRootPose();
             _foldingBoardAnimator = model.GetComponent<Animator>();
             if (_foldingBoardAnimator == null) _foldingBoardAnimator = model.AddComponent<Animator>();
             _foldingBoardAnimator.avatar = GameBoardAvatar;
@@ -356,6 +363,35 @@ namespace CaseFileOmission.Playtest
             _foldingBoardIsUnfolding = false;
 
             RestoreGameBoardHierarchyVisibility();
+        }
+
+        /// <summary>책상 위에 놓인 사건보드 루트의 초기 위치·회전·크기를 저장한다.</summary>
+        private void CaptureFoldingBoardRootPose()
+        {
+            if (_foldingBoardRoot == null) return;
+
+            var root = _foldingBoardRoot.transform;
+            _foldingBoardLocalPosition = root.localPosition;
+            _foldingBoardLocalRotation = root.localRotation;
+            _foldingBoardLocalScale = root.localScale;
+            _foldingBoardRootPoseCaptured = true;
+        }
+
+        /// <summary>
+        /// 애니메이션 클립에 루트 이동 키가 있더라도 보드 전체는 책상 위 제자리에서 유지한다.
+        /// 내부 판과 힌지의 자식 Transform 애니메이션은 그대로 둔다.
+        /// </summary>
+        private void RestoreFoldingBoardRootPose()
+        {
+            if (!_foldingBoardRootPoseCaptured || _foldingBoardRoot == null) return;
+
+            var root = _foldingBoardRoot.transform;
+            if ((root.localPosition - _foldingBoardLocalPosition).sqrMagnitude > 0.0000001f)
+                root.localPosition = _foldingBoardLocalPosition;
+            if (Quaternion.Angle(root.localRotation, _foldingBoardLocalRotation) > 0.001f)
+                root.localRotation = _foldingBoardLocalRotation;
+            if ((root.localScale - _foldingBoardLocalScale).sqrMagnitude > 0.0000001f)
+                root.localScale = _foldingBoardLocalScale;
         }
 
         private bool EnsureGameBoardAnimationGraph()
@@ -383,6 +419,7 @@ namespace CaseFileOmission.Playtest
         {
             if (!_foldingBoardAnimationReady) return;
 
+            RestoreFoldingBoardRootPose();
             if (_foldingBoardGraph.IsValid())
             {
                 _foldingBoardPlayable.SetSpeed(0d);
@@ -393,6 +430,7 @@ namespace CaseFileOmission.Playtest
                 _foldingBoardGraph.Stop();
             }
 
+            RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
 
             _foldingBoardIsUnfolded = false;
@@ -426,16 +464,21 @@ namespace CaseFileOmission.Playtest
             if (!HasGameBoardUnfoldAnimation || !EnsureGameBoardAnimationGraph()) yield break;
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = true;
+            RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
             _foldingBoardPlayable.SetTime(0d);
             _foldingBoardPlayable.SetSpeed(1d);
             _foldingBoardGraph.Play();
+            // 클립이 루트에 시작 위치 키를 적용하더라도 보드의 고정 위치는 유지한다.
+            RestoreFoldingBoardRootPose();
 
             float duration = Mathf.Max(0.05f, GameBoardUnfoldClip.length);
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
+                // 애니메이션 평가 중에 바뀌는 보드 루트 위치·회전·크기를 매 프레임 복구한다.
+                RestoreFoldingBoardRootPose();
                 // 클립의 가시성 키가 하위 오브젝트까지 끄더라도 전 계층을 다시 표시한다.
                 RestoreGameBoardHierarchyVisibility();
                 yield return null;
@@ -444,8 +487,9 @@ namespace CaseFileOmission.Playtest
             _foldingBoardPlayable.SetTime(duration);
             _foldingBoardPlayable.SetSpeed(0d);
             _foldingBoardGraph.Evaluate(0f);
-            // 그래프를 정지하지 않으면 끝 프레임의 숨김 키가 다음 프레임에도 계속 적용될 수 있다.
+            // 그래프를 정지한 뒤 루트의 최종 변환도 초기 자리로 복구한다.
             _foldingBoardGraph.Stop();
+            RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
             _foldingBoardIsUnfolding = false;
             _foldingBoardIsUnfolded = true;
@@ -473,6 +517,8 @@ namespace CaseFileOmission.Playtest
         private void LateUpdate()
         {
             if (!_foldingBoardIsUnfolding) return;
+            // 애니메이션 시스템이 프레임 후반에 루트를 옮겨도 카메라 이동 없이 보드 제자리 유지.
+            RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
         }
 
