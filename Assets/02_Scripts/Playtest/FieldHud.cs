@@ -124,6 +124,20 @@ namespace CaseFileOmission.Playtest
         public bool DialogueOpen => _dialogueLayer.childCount > 0;
 
         private Action _advance;
+        private readonly List<Action> _activeChoiceActions = new List<Action>();
+
+        public int ActiveChoiceCount => _activeChoiceActions.Count;
+
+        /// <summary>대화창 선택지를 실제 클릭과 같은 콜백으로 실행한다(F8 자동 진행용).</summary>
+        public bool SelectChoiceAt(int index)
+        {
+            if (!DialogueOpen || index < 0 || index >= _activeChoiceActions.Count)
+                return false;
+            var action = _activeChoiceActions[index];
+            CloseDialogue();
+            action?.Invoke();
+            return true;
+        }
 
         /// <summary>대사가 보이는 중이면 다음으로 넘긴다(E 키). 선택지 단계에서는 아무것도 하지 않는다.</summary>
         public bool TryAdvance()
@@ -473,6 +487,7 @@ namespace CaseFileOmission.Playtest
         {
             Ui.Clear(_dialogueLayer);
             _advance = null;
+            _activeChoiceActions.Clear();
             bool hasChoices = choices != null && choices.Count > 0;
             if (index >= pages.Count && !hasChoices) { CloseDialogue(); return; }
 
@@ -538,15 +553,11 @@ namespace CaseFileOmission.Playtest
                 prompt.margin = new Vector4(2, 4, 2, 8);
             }
             int size = choices.Count > 6 ? 23 : 26;
-            foreach (var (label, act) in choices)
+            for (int i = 0; i < choices.Count; i++)
             {
-                var a = act;
-                ChoiceLine(list, label, size, () =>
-                {
-                    Ui.Clear(_dialogueLayer);
-                    _advance = null;
-                    a?.Invoke();
-                });
+                int choiceIndex = i;
+                _activeChoiceActions.Add(choices[i].act);
+                ChoiceLine(list, choices[i].label, size, () => SelectChoiceAt(choiceIndex));
             }
         }
 
@@ -577,6 +588,7 @@ namespace CaseFileOmission.Playtest
         public void CloseDialogue()
         {
             _advance = null;
+            _activeChoiceActions.Clear();
             Ui.Clear(_dialogueLayer);
         }
 
