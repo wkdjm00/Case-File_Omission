@@ -239,7 +239,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>방 사이 통로 바닥(현관 홀 바닥 재질). 어느 방에도 속하지 않는 이동 공간이다.</summary>
         private void BuildPassageFloor(Transform parent, RoomRect passage)
         {
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var floor = CreateVisualPrimitive(PrimitiveType.Cube);
             floor.name = "Passage_" + passage.RoomId;
             floor.transform.SetParent(parent, false);
             floor.transform.position = new Vector3(passage.CenterX, -0.05f, passage.CenterZ);
@@ -250,12 +250,6 @@ namespace CaseFileOmission.Playtest
             float visualWidth = passage.Width + wallThickness;
             float visualDepth = passage.Depth + wallThickness;
             floor.transform.localScale = new Vector3(visualWidth, 0.1f, visualDepth);
-            var passageCollider = floor.GetComponent<Collider>();
-            if (passageCollider != null)
-            {
-                passageCollider.enabled = false;
-                Destroy(passageCollider);
-            }
             var renderer = floor.GetComponent<Renderer>();
             renderer.material = MakeMaterial(FloorColor(HouseLayoutFactory.CorridorStairs));
             var hall = RoomPrefabs.Find(r => r != null && r.RoomId == HouseLayoutFactory.EntranceHall && r.Prefab != null);
@@ -333,7 +327,7 @@ namespace CaseFileOmission.Playtest
 
         private static Renderer CreateFallbackFloor(Transform root, RoomRect room, Material material)
         {
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var floor = CreateVisualPrimitive(PrimitiveType.Cube);
             floor.name = "FallbackFloor";
             floor.transform.SetParent(root, false);
             floor.transform.localScale = new Vector3(
@@ -341,14 +335,6 @@ namespace CaseFileOmission.Playtest
                 0.1f,
                 room.Depth + TempLayoutV1.WallThickness);
             floor.transform.localPosition = new Vector3(0f, -0.05f, 0f);
-
-            // CreatePrimitive이 자동으로 붙이는 BoxCollider는 즉시 비활성화한 뒤 제거한다.
-            var collider = floor.GetComponent<Collider>();
-            if (collider != null)
-            {
-                collider.enabled = false;
-                Destroy(collider);
-            }
 
             var renderer = floor.GetComponent<Renderer>();
             renderer.sharedMaterial = material;
@@ -686,14 +672,13 @@ namespace CaseFileOmission.Playtest
         private void WallPiece(Transform root, string name, char axis, float coord, float mid, float len, float bottom, float height, Material mat, float tilesX)
         {
             float t = TempLayoutV1.WallThickness;
-            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var wall = CreateVisualPrimitive(PrimitiveType.Cube);
             wall.name = name;
             wall.transform.SetParent(root, false);
             float y = bottom + height * 0.5f;
             wall.transform.position = axis == 'X' ? new Vector3(coord, y, mid) : new Vector3(mid, y, coord);
             wall.transform.localScale = axis == 'X' ? new Vector3(t, height, len) : new Vector3(len, height, t);
-            // 이 벽의 자동 BoxCollider를 유지해 보이는 벽과 실제 통행 차단을 일치시킨다.
-            // 문 개구부는 Subtract 단계에서 벽 자체를 만들지 않으므로 통로는 열린다.
+            // 벽은 렌더링용 메쉬만 사용한다. 이동 판정은 Renderer.bounds로 계산하며 콜라이더를 추가하지 않는다.
             var r = wall.GetComponent<Renderer>();
             r.sharedMaterial = mat;
             if (!Mathf.Approximately(tilesX, 1f))
@@ -866,6 +851,36 @@ namespace CaseFileOmission.Playtest
         public Transform PlayerPiece(GameSession s) => s != null && _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform : null;
 
         /// <summary>플레이어 이동·경로탐색은 현재 사건보드의 주택 충돌체만 사용한다.</summary>
+        /// <summary>충돌체를 만들지 않고, 시각용 벽의 렌더 경계와 플레이어 영역이 겹치는 깊이를 계산한다.</summary>
+        public float GeneratedWallPenetrationDepth(Vector3 feetPosition, float radius, float height)
+        {
+            var walls = _house != null ? _house.Find("Walls") : null;
+            if (walls == null) return 0f;
+
+            var playerBounds = new Bounds(
+                feetPosition + Vector3.up * (height * 0.5f),
+                new Vector3(radius * 2f, height, radius * 2f));
+            float deepest = 0f;
+
+            foreach (Transform wall in walls)
+            {
+                if (wall == null || !wall.gameObject.activeInHierarchy) continue;
+                var renderer = wall.GetComponent<Renderer>();
+                if (renderer == null || !renderer.enabled) continue;
+
+                Bounds bounds = renderer.bounds;
+                if (!bounds.Intersects(playerBounds)) continue;
+
+                float overlapX = Mathf.Min(bounds.max.x, playerBounds.max.x) - Mathf.Max(bounds.min.x, playerBounds.min.x);
+                float overlapY = Mathf.Min(bounds.max.y, playerBounds.max.y) - Mathf.Max(bounds.min.y, playerBounds.min.y);
+                float overlapZ = Mathf.Min(bounds.max.z, playerBounds.max.z) - Mathf.Max(bounds.min.z, playerBounds.min.z);
+                if (overlapX > 0f && overlapY > 0f && overlapZ > 0f)
+                    deepest = Mathf.Max(deepest, Mathf.Min(overlapX, Mathf.Min(overlapY, overlapZ)));
+            }
+
+            return deepest;
+        }
+
         public bool IsHouseCollision(Collider collider) =>
             collider != null && _house != null
             && (collider.transform == _house || collider.transform.IsChildOf(_house));
@@ -1154,35 +1169,32 @@ namespace CaseFileOmission.Playtest
             if (toCenter.sqrMagnitude > 0.01f) root.rotation = Quaternion.LookRotation(-toCenter.normalized); // 앞면(+Z 반대)이 방 가운데를 본다
 
             var paperColor = new Color(0.93f, 0.89f, 0.80f);
-            var basePaper = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var basePaper = CreateVisualPrimitive(PrimitiveType.Cube);
             basePaper.name = "PaperBase";
             basePaper.transform.SetParent(root, false);
             basePaper.transform.localPosition = new Vector3(0, 0.005f, 0.04f);
             basePaper.transform.localScale = new Vector3(0.46f, 0.01f, 0.22f);
-            Destroy(basePaper.GetComponent<Collider>());
             basePaper.GetComponent<Renderer>().material = MakeMaterial(paperColor * 0.92f);
 
             var stand = new GameObject("PaperStand").transform;
             stand.SetParent(root, false);
             stand.localPosition = new Vector3(0, 0.01f, 0.08f);
             stand.localRotation = Quaternion.Euler(-12f, 0, 0);
-            var sheet = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var sheet = CreateVisualPrimitive(PrimitiveType.Cube);
             sheet.name = "Paper";
             sheet.transform.SetParent(stand, false);
             sheet.transform.localPosition = new Vector3(0, 0.25f, 0);
             sheet.transform.localScale = new Vector3(0.46f, 0.5f, 0.008f);
-            Destroy(sheet.GetComponent<Collider>());
             sheet.GetComponent<Renderer>().material = MakeMaterial(paperColor);
 
             var tex = ClueImageForObject(name);
             if (tex != null)
             {
-                var pic = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var pic = CreateVisualPrimitive(PrimitiveType.Quad);
                 pic.name = "Picture";
                 pic.transform.SetParent(stand, false);
                 pic.transform.localPosition = new Vector3(0, 0.25f, -0.006f);
                 pic.transform.localScale = new Vector3(0.42f, 0.42f, 1f); // Quad 앞면은 -Z(방 가운데 쪽)
-                Destroy(pic.GetComponent<Collider>());
                 pic.GetComponent<Renderer>().material = PictureMaterial(tex);
             }
             else
@@ -1434,7 +1446,9 @@ namespace CaseFileOmission.Playtest
                 if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;
                 return false;
             }
-            return true;
+
+            // 코드로 만든 벽에는 Collider가 없으므로, 이동 공간만 렌더 경계로 검사한다.
+            return GeneratedWallPenetrationDepth(p, pieceRadius, pieceHeight) <= 0.0001f;
         }
 
         private bool IsSafePiecePosition(Vector3 p) =>
@@ -1674,26 +1688,16 @@ namespace CaseFileOmission.Playtest
             }
             else
             {
-                model = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                model = CreateVisualPrimitive(PrimitiveType.Capsule);
                 model.transform.SetParent(holder, false);
                 model.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
                 model.transform.localPosition = new Vector3(0, 0.5f, 0);
             }
-            foreach (var c in model.GetComponentsInChildren<Collider>())
-            {
-                // Destroy는 프레임 끝에 처리되므로, 새 캡슐과 잠깐 중복 판정되지 않게 먼저 끈다.
-                c.enabled = false;
-                Destroy(c);
-            }
-
-            // 클릭 판정용 충돌체(외형과 분리). 프리팹의 기존 충돌체를 끈 뒤, 말 루트에 유효한 크기 하나만 둔다.
+            // 플레이어/NPC/경찰 프리팹에 직접 배치한 충돌체를 그대로 유지한다.
+            // 코드에서 기존 충돌체를 지우거나 새 충돌체를 추가하지 않는다.
             bool isPlayer = body == "player";
-            float capsuleHeight = isPlayer ? TempLayoutV1.PlayerCollisionHeight : 1.1f;
-            float capsuleRadius = isPlayer ? TempLayoutV1.PlayerCollisionRadius : 0.35f;
-            var col = root.gameObject.AddComponent<CapsuleCollider>();
-            col.center = new Vector3(0, capsuleHeight * 0.5f, 0);
-            col.height = capsuleHeight;
-            col.radius = capsuleRadius;
+            if (prefab == null)
+                model.GetComponent<Renderer>().sharedMaterial = MakeMaterial(new Color(0.68f, 0.68f, 0.68f));
 
             // 캐릭터 뒤 45도 추적 카메라(가까운 거리)에 맞춘 이름표 크기.
             piece.Label = MakeLabel(root, id, 0.1f, Color.white);
@@ -1731,9 +1735,8 @@ namespace CaseFileOmission.Playtest
                 flip.Offset = GameSession.StableSeed("face-frame:" + piece.OccupantId) % Mathf.Max(1, frames.Length);
                 return;
             }
-            var head = GameObject.CreatePrimitive(FaceShape(face));
+            var head = CreateVisualPrimitive(FaceShape(face));
             head.name = "FaceObject_" + face;
-            Destroy(head.GetComponent<Collider>());
             head.transform.SetParent(piece.transform.GetChild(0), false);
             // 임시 도형 머리도 스프라이트와 같은 기준으로 절반 정도 낮추고 앞쪽으로 이동한다.
             head.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.4f + 0.06f, 0.12f);
@@ -1766,6 +1769,260 @@ namespace CaseFileOmission.Playtest
             _ => PrimitiveType.Capsule
         };
 
+        private static readonly Dictionary<PrimitiveType, Mesh> _visualPrimitiveMeshes =
+            new Dictionary<PrimitiveType, Mesh>();
+
+        /// <summary>Unity의 CreatePrimitive는 Collider를 자동 부착하므로, MeshFilter와 MeshRenderer만 구성한다.</summary>
+        private static GameObject CreateVisualPrimitive(PrimitiveType type)
+        {
+            var go = new GameObject(type.ToString());
+            var filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = GetVisualPrimitiveMesh(type);
+            go.AddComponent<MeshRenderer>();
+            return go;
+        }
+
+        private static Mesh GetVisualPrimitiveMesh(PrimitiveType type)
+        {
+            if (_visualPrimitiveMeshes.TryGetValue(type, out var cached) && cached != null)
+                return cached;
+
+            Mesh mesh;
+            switch (type)
+            {
+                case PrimitiveType.Cube: mesh = BuildVisualCubeMesh(); break;
+                case PrimitiveType.Quad: mesh = BuildVisualQuadMesh(); break;
+                case PrimitiveType.Sphere: mesh = BuildVisualSphereMesh(); break;
+                case PrimitiveType.Cylinder: mesh = BuildVisualCylinderMesh(); break;
+                case PrimitiveType.Capsule: mesh = BuildVisualCapsuleMesh(); break;
+                default: mesh = BuildVisualCubeMesh(); break;
+            }
+
+            mesh.name = "VisualOnly_" + type;
+            _visualPrimitiveMeshes[type] = mesh;
+            return mesh;
+        }
+
+        private static Mesh BuildVisualCubeMesh()
+        {
+            var vertices = new List<Vector3>(24);
+            var normals = new List<Vector3>(24);
+            var uv = new List<Vector2>(24);
+            var triangles = new List<int>(36);
+
+            void AddFace(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal)
+            {
+                int start = vertices.Count;
+                vertices.AddRange(new[] { a, b, c, d });
+                normals.AddRange(new[] { normal, normal, normal, normal });
+                uv.AddRange(new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up });
+                triangles.AddRange(new[] { start, start + 1, start + 2, start, start + 2, start + 3 });
+            }
+
+            const float h = 0.5f;
+            AddFace(new Vector3(-h, -h, h), new Vector3(h, -h, h), new Vector3(h, h, h), new Vector3(-h, h, h), Vector3.forward);
+            AddFace(new Vector3(h, -h, -h), new Vector3(-h, -h, -h), new Vector3(-h, h, -h), new Vector3(h, h, -h), Vector3.back);
+            AddFace(new Vector3(h, -h, h), new Vector3(h, -h, -h), new Vector3(h, h, -h), new Vector3(h, h, h), Vector3.right);
+            AddFace(new Vector3(-h, -h, -h), new Vector3(-h, -h, h), new Vector3(-h, h, h), new Vector3(-h, h, -h), Vector3.left);
+            AddFace(new Vector3(-h, h, h), new Vector3(h, h, h), new Vector3(h, h, -h), new Vector3(-h, h, -h), Vector3.up);
+            AddFace(new Vector3(-h, -h, -h), new Vector3(h, -h, -h), new Vector3(h, -h, h), new Vector3(-h, -h, h), Vector3.down);
+
+            var mesh = new Mesh();
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh BuildVisualQuadMesh()
+        {
+            var mesh = new Mesh();
+            mesh.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3(-0.5f,  0.5f, 0f),
+                new Vector3( 0.5f,  0.5f, 0f),
+                new Vector3( 0.5f, -0.5f, 0f)
+            };
+            mesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
+            mesh.uv = new[] { Vector2.zero, Vector2.up, Vector2.one, Vector2.right };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh BuildVisualSphereMesh()
+        {
+            const int latitudeSegments = 12;
+            const int longitudeSegments = 16;
+            var ys = new float[latitudeSegments + 1];
+            var radii = new float[latitudeSegments + 1];
+            var normalYs = new float[latitudeSegments + 1];
+            var normalRadii = new float[latitudeSegments + 1];
+            for (int i = 0; i <= latitudeSegments; i++)
+            {
+                float theta = Mathf.PI * i / latitudeSegments;
+                ys[i] = 0.5f * Mathf.Cos(theta);
+                radii[i] = 0.5f * Mathf.Sin(theta);
+                normalYs[i] = Mathf.Cos(theta);
+                normalRadii[i] = Mathf.Sin(theta);
+            }
+            return BuildVisualRingMesh(ys, radii, normalYs, normalRadii, longitudeSegments);
+        }
+
+        private static Mesh BuildVisualCapsuleMesh()
+        {
+            const int hemisphereSegments = 6;
+            const int longitudeSegments = 16;
+            var ys = new List<float>();
+            var radii = new List<float>();
+            var normalYs = new List<float>();
+            var normalRadii = new List<float>();
+
+            for (int i = 0; i <= hemisphereSegments; i++)
+            {
+                float theta = Mathf.PI * 0.5f * i / hemisphereSegments;
+                ys.Add(0.5f + 0.5f * Mathf.Cos(theta));
+                radii.Add(0.5f * Mathf.Sin(theta));
+                normalYs.Add(Mathf.Cos(theta));
+                normalRadii.Add(Mathf.Sin(theta));
+            }
+
+            ys.Add(-0.5f);
+            radii.Add(0.5f);
+            normalYs.Add(0f);
+            normalRadii.Add(1f);
+
+            for (int i = 1; i <= hemisphereSegments; i++)
+            {
+                float theta = Mathf.PI * 0.5f + Mathf.PI * 0.5f * i / hemisphereSegments;
+                ys.Add(-0.5f + 0.5f * Mathf.Cos(theta));
+                radii.Add(0.5f * Mathf.Sin(theta));
+                normalYs.Add(Mathf.Cos(theta));
+                normalRadii.Add(Mathf.Sin(theta));
+            }
+
+            return BuildVisualRingMesh(ys.ToArray(), radii.ToArray(), normalYs.ToArray(), normalRadii.ToArray(), longitudeSegments);
+        }
+
+        private static Mesh BuildVisualRingMesh(float[] ys, float[] radii, float[] normalYs, float[] normalRadii, int segments)
+        {
+            var vertices = new List<Vector3>((segments + 1) * ys.Length);
+            var normals = new List<Vector3>((segments + 1) * ys.Length);
+            var uv = new List<Vector2>((segments + 1) * ys.Length);
+            var triangles = new List<int>(segments * Mathf.Max(0, ys.Length - 1) * 6);
+
+            for (int row = 0; row < ys.Length; row++)
+            {
+                for (int i = 0; i <= segments; i++)
+                {
+                    float u = i / (float)segments;
+                    float angle = u * Mathf.PI * 2f;
+                    float x = Mathf.Cos(angle);
+                    float z = Mathf.Sin(angle);
+                    vertices.Add(new Vector3(x * radii[row], ys[row], z * radii[row]));
+                    normals.Add(new Vector3(x * normalRadii[row], normalYs[row], z * normalRadii[row]).normalized);
+                    uv.Add(new Vector2(u, 1f - row / (float)Mathf.Max(1, ys.Length - 1)));
+                }
+            }
+
+            for (int row = 0; row < ys.Length - 1; row++)
+            {
+                int rowStart = row * (segments + 1);
+                int nextStart = (row + 1) * (segments + 1);
+                for (int i = 0; i < segments; i++)
+                {
+                    int a = rowStart + i;
+                    int b = a + 1;
+                    int c = nextStart + i + 1;
+                    int d = nextStart + i;
+                    triangles.AddRange(new[] { a, b, c, a, c, d });
+                }
+            }
+
+            var mesh = new Mesh();
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh BuildVisualCylinderMesh()
+        {
+            const int segments = 16;
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var triangles = new List<int>();
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float u = i / (float)segments;
+                float angle = u * Mathf.PI * 2f;
+                float x = Mathf.Cos(angle) * 0.5f;
+                float z = Mathf.Sin(angle) * 0.5f;
+                var normal = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                vertices.Add(new Vector3(x, 0.5f, z));
+                vertices.Add(new Vector3(x, -0.5f, z));
+                normals.Add(normal);
+                normals.Add(normal);
+                uv.Add(new Vector2(u, 1f));
+                uv.Add(new Vector2(u, 0f));
+            }
+
+            for (int i = 0; i < segments; i++)
+            {
+                int top = i * 2;
+                int bottom = top + 1;
+                int nextTop = top + 2;
+                int nextBottom = top + 3;
+                triangles.AddRange(new[] { top, nextTop, nextBottom, top, nextBottom, bottom });
+            }
+
+            AddCylinderCap(0.5f, true, segments, vertices, normals, uv, triangles);
+            AddCylinderCap(-0.5f, false, segments, vertices, normals, uv, triangles);
+
+            var mesh = new Mesh();
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddCylinderCap(float y, bool top, int segments, List<Vector3> vertices, List<Vector3> normals,
+            List<Vector2> uv, List<int> triangles)
+        {
+            int center = vertices.Count;
+            vertices.Add(new Vector3(0f, y, 0f));
+            normals.Add(top ? Vector3.up : Vector3.down);
+            uv.Add(new Vector2(0.5f, 0.5f));
+
+            int firstRing = vertices.Count;
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = i / (float)segments * Mathf.PI * 2f;
+                float x = Mathf.Cos(angle) * 0.5f;
+                float z = Mathf.Sin(angle) * 0.5f;
+                vertices.Add(new Vector3(x, y, z));
+                normals.Add(top ? Vector3.up : Vector3.down);
+                uv.Add(new Vector2(x + 0.5f, z + 0.5f));
+            }
+
+            for (int i = 0; i < segments; i++)
+            {
+                int current = firstRing + i;
+                int next = current + 1;
+                if (top) triangles.AddRange(new[] { center, next, current });
+                else triangles.AddRange(new[] { center, current, next });
+            }
+        }
+
         private static Color FaceColor(string face) =>
             Color.HSVToRGB((GameSession.StableSeed("face:" + face) % 360) / 360f, 0.55f, 0.9f);
 
@@ -1781,10 +2038,7 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 표시 ─────────────────────────
 
         /// <summary>플레이어 방·이동 가능한 방·사건 현장을 바닥 색으로 표시한다.</summary>
-        /// <summary>
-        /// 코드로 생성한 벽은 BoxCollider로 보행을 막고, 카메라는 벽 렌더 경계에서 별도로 제한한다.
-        /// 프리팹 콜라이더를 추가하거나 변경하지 않는다.
-        /// </summary>
+        /// <summary>코드로 생성한 벽은 충돌체를 추가하지 않으며, 이동·경로 판정은 렌더러 경계로 계산한다.</summary>
         public Vector3 ResolveCameraPosition(Vector3 focus, Vector3 desiredPosition, float padding = 0.12f)
         {
             var walls = _house != null ? _house.Find("Walls") : null;
