@@ -357,24 +357,11 @@ namespace CaseFileOmission.Playtest
             card.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
             card.localRotation = Quaternion.Euler(0, 0, item.RotationDegrees);
 
-            // 사건보드 자료는 회의용 카드 시트가 아니라 보고서의 단서 사진 UI 텍스처를 사용한다.
-            // 중앙은 단서 이미지, 아래는 단서 이름을 배치할 수 있는 동일한 사진 프레임이다.
-            Graphic background;
-            if (!item.BoardDecorationOnly && art.ReportPhoto != null)
-            {
-                var raw = card.gameObject.AddComponent<RawImage>();
-                raw.texture = art.ReportPhoto;
-                raw.uvRect = CluePhotoUv;
-                background = raw;
-            }
-            else
-            {
-                var image = card.gameObject.AddComponent<Image>();
-                image.color = new Color(0.96f, 0.93f, 0.85f, 1f);
-                background = image;
-            }
-            background.raycastTarget = true;
-            card.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -3);
+            // 카드는 회의용 카드나 큰 배경 텍스처로 만들지 않는다.
+            // 전체 RectTransform은 드래그 판정에만 사용하고 실제 화면에는 작은 단서 사진 프레임만 표시한다.
+            var hitArea = card.gameObject.AddComponent<Image>();
+            hitArea.color = new Color(1f, 1f, 1f, 0.001f);
+            hitArea.raycastTarget = true;
 
             string title;
             Texture2D clueTexture = null;
@@ -385,7 +372,7 @@ namespace CaseFileOmission.Playtest
             }
             else if (mainCaseNameOnly)
             {
-                // 메인사건 자동 항목은 보고서 단서 사진 칸을 비워 두고, 아래쪽 정식 단서명만 표시한다.
+                // 메인사건 자동 항목은 이전과 같이 이미지 없이 단서명만 표시한다.
                 title = mainCaseClueName;
             }
             else
@@ -395,21 +382,52 @@ namespace CaseFileOmission.Playtest
                 var definition = S.Clues.Exists(item.ItemId) ? S.Clues.GetDefinition(item.ItemId) : null;
                 var format = definition != null ? definition.Format : (material?.Format ?? Evidence.ClueFormat.Document);
                 clueTexture = art.ClueImageFor(title, format);
+
+                // 보고서의 단서 이미지 UI 텍스처를 기존 크기의 28%로 축소한다.
+                // 단서 그림은 이 텍스처 안의 기존 사진 구멍과 동일한 비율·위치에 들어간다.
+                const float photoFrameScale = 0.28f;
+                const float photoFrameCenterX = 0.5f;
+                const float photoFrameCenterY = 0.62f;
+                float halfFrameWidth = photoFrameScale * 0.5f;
+                float halfFrameHeight = photoFrameScale * 0.5f;
+                var photoFrame = Ui.Anchor(
+                    Ui.Rect(card, "CluePhotoTexture"),
+                    photoFrameCenterX - halfFrameWidth,
+                    photoFrameCenterY - halfFrameHeight,
+                    photoFrameCenterX + halfFrameWidth,
+                    photoFrameCenterY + halfFrameHeight);
+
+                if (art.ReportPhoto != null)
+                {
+                    var frameImage = photoFrame.gameObject.AddComponent<RawImage>();
+                    frameImage.texture = art.ReportPhoto;
+                    frameImage.uvRect = CluePhotoUv;
+                    frameImage.raycastTarget = false;
+                    photoFrame.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
+                }
+                else
+                {
+                    var frameImage = photoFrame.gameObject.AddComponent<Image>();
+                    frameImage.color = new Color(0.94f, 0.91f, 0.83f, 1f);
+                    frameImage.raycastTarget = false;
+                }
+
+                if (clueTexture != null)
+                {
+                    // ReportScreen의 PhotoUv 안쪽 사진 영역과 같은 앵커 좌표를 사용한다.
+                    var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
+                    var raw = picture.gameObject.AddComponent<RawImage>();
+                    raw.texture = clueTexture;
+                    raw.raycastTarget = false;
+                    var fit = picture.gameObject.AddComponent<AspectRatioFitter>();
+                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                    fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
+                }
             }
 
-            if (clueTexture != null)
-            {
-                var picture = Ui.Anchor(Ui.Rect(card, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
-                var raw = picture.gameObject.AddComponent<RawImage>();
-                raw.texture = clueTexture;
-                raw.raycastTarget = false;
-                var fit = picture.gameObject.AddComponent<AspectRatioFitter>();
-                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
-            }
-
+            // 이름은 축소된 사진 프레임 바로 아래, 카드의 가로 중앙에만 표시한다.
             var label = Ui.Label(card, title, 15, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(label.rectTransform, 0.08f, 0.04f, 0.92f, 0.18f);
+            Ui.Anchor(label.rectTransform, 0.08f, 0.15f, 0.92f, 0.34f);
             label.enableAutoSizing = true;
             label.fontSizeMin = 9;
             label.fontSizeMax = 15;
