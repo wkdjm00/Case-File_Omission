@@ -103,6 +103,7 @@ namespace CaseFileOmission.Playtest
 
         // F8 게임플레이 트레일러 녹화 모드. 임시 세션만 사용하며 저장 슬롯은 읽거나 덮어쓰지 않는다.
         private bool _trailerRecordingMode;
+        private ContractGenerationConfig _trailerContractGenerationConfig;
         private float _trailerPreviousAudioListenerVolume = 1f;
         private bool _trailerAudioMuted;
         private bool _trailerContractReportShown;
@@ -2324,6 +2325,11 @@ namespace CaseFileOmission.Playtest
         private void OnDestroy()
         {
             RestoreTrailerAudio();
+            if (_trailerContractGenerationConfig != null)
+            {
+                Destroy(_trailerContractGenerationConfig);
+                _trailerContractGenerationConfig = null;
+            }
             if (_autoPlayDiagnosticsActive) EndAutoPlayDiagnostics("PlaytestGame 오브젝트 종료");
             else Application.logMessageReceived -= CaptureAutoPlayUnityLog;
         }
@@ -2382,6 +2388,19 @@ namespace CaseFileOmission.Playtest
             if (_autoPlayDiagnosticsActive)
                 EndAutoPlayDiagnostics("새 트레일러 녹화 세션 시작");
 
+            // F8 전용: 사건의 공식 기록·증거 상태를 조작하는 조건만 100% 부여한다.
+            // 일반 게임의 조직 조건 40% 및 조건 후보 목록은 변경하지 않는다.
+            if (_trailerContractGenerationConfig != null)
+                Destroy(_trailerContractGenerationConfig);
+            _trailerContractGenerationConfig = ContractGenerationConfig.CreateDefault();
+            _trailerContractGenerationConfig.OrganizationConditionChance = 1f;
+            _trailerContractGenerationConfig.AllowedOrganizationConditionTypes = new List<OrganizationConditionType>
+            {
+                OrganizationConditionType.DesignateOfficialCulprit,
+                OrganizationConditionType.DisguiseAsSuicide,
+                OrganizationConditionType.ConcealCulpritClues
+            };
+
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
             MuteTrailerAudio();
@@ -2402,7 +2421,12 @@ namespace CaseFileOmission.Playtest
                 Ui.Clear(_modalLayer);
                 SetTransitionFadeAlpha(0f);
                 _transitionFade?.gameObject.SetActive(false);
-                Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = null });
+                Session = new GameSession(new GameSessionConfig
+                {
+                    RandomSeed = _seed,
+                    AiProvider = null,
+                    ContractConfig = _trailerContractGenerationConfig
+                });
                 Session.StartNewGame();
                 Session.CompletePrologue();
                 GoDesk();
