@@ -420,6 +420,42 @@ namespace CaseFileOmission.Playtest
 
         private const string OrgDocPrefix = "ORGDOC-";
 
+        /// <summary>F8 트레일러: 컴퓨터의 실제 진행 중 의뢰 개요 문서를 연다.</summary>
+        public bool OpenFirstDocumentForTrailer()
+        {
+            var cases = BuildCases();
+            int caseIndex = cases.FindIndex(c => c.Docs.Any(d => d.Id.StartsWith("DOC-", System.StringComparison.Ordinal)));
+            if (caseIndex < 0) return false;
+
+            var doc = cases[caseIndex].Docs.FirstOrDefault(d => d.Id.StartsWith("DOC-", System.StringComparison.Ordinal));
+            if (doc == null) return false;
+            _selectedCase = caseIndex;
+            _openDocIds.Clear();
+            _selectedPerson = null;
+            _expandedField = null;
+            _message = "";
+            OpenDoc(doc.Id);
+            return true;
+        }
+
+        /// <summary>F8 트레일러: 의뢰인의 요구와 조직의 추가 조건을 같은 컴퓨터에서 이어 보여 준다.</summary>
+        public bool OpenOrganizationConditionForTrailer()
+        {
+            var cases = BuildCases();
+            int caseIndex = cases.FindIndex(c => c.Docs.Any(d => d.Id.StartsWith("CONDITION-", System.StringComparison.Ordinal)));
+            if (caseIndex < 0) return false;
+
+            var doc = cases[caseIndex].Docs.FirstOrDefault(d => d.Id.StartsWith("CONDITION-", System.StringComparison.Ordinal));
+            if (doc == null) return false;
+            _selectedCase = caseIndex;
+            _openDocIds.Clear();
+            _selectedPerson = null;
+            _expandedField = null;
+            _message = "";
+            OpenDoc(doc.Id);
+            return true;
+        }
+
         private void OpenDoc(string id)
         {
             if (string.IsNullOrWhiteSpace(id) || _openDocIds.Contains(id)) return;
