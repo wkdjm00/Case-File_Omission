@@ -3315,7 +3315,8 @@ namespace CaseFileOmission.Playtest
 
                     if (!Session.State.IsTimeBlockEnded)
                     {
-                        if (_trailerRecordingMode)
+                        // F8은 오전·오후 조사 구간을 실제 흐름대로 진행하고, 마지막 구간에서만 경찰에게 회의를 요청한다.
+                        if (_trailerRecordingMode && completedBlocks + 1 >= AutoPlayMaxBlocks)
                         {
                             yield return TrailerRequestMeetingFromPolice();
                         }
@@ -3364,7 +3365,7 @@ namespace CaseFileOmission.Playtest
                         yield return new WaitForSecondsRealtime(0.8f);
                     }
 
-                    if (_trailerRecordingMode && Current != View.Meeting)
+                    if (_trailerRecordingMode && Current != View.Meeting && !Session.State.IsTimeBlockEnded)
                         yield return TrailerRequestMeetingFromPolice();
                     if (Session != null && !Session.IsGameOver
                         && Session.State.CurrentPhase == GamePhase.Investigation
