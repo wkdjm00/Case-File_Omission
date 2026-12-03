@@ -409,6 +409,7 @@ namespace CaseFileOmission.Playtest
             _meetingResultOpen = false;
             _contractResultOpen = false;
             _caseBoard?.CloseVisuals();
+            Desk?.RestoreMainCameraAfterCaseBoard(MainCamera);
             Desk?.SetCaseBoardFocusOcclusion(false);
             _deskFocused = false;
             _finalReport?.DestroyVisual();
@@ -1769,6 +1770,7 @@ namespace CaseFileOmission.Playtest
                     if (_caseBoard != null && _caseBoard.IsOpen)
                     {
                         _caseBoard.CloseVisuals();
+                        Desk.RestoreMainCameraAfterCaseBoard(MainCamera);
                         Desk.SetCaseBoardFocusOcclusion(false);
                         _deskFocused = false;
                         StartCoroutine(MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null));
