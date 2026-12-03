@@ -598,7 +598,7 @@ namespace CaseFileOmission.Playtest
             return ri;
         }
 
-        /// <summary>카드 앞면: 그림 칸에 단서 그림, 글 칸에 내용 요약, 아래 띠에 자료 이름. 바깥 테두리는 별도로 그리지 않는다.</summary>
+        /// <summary>카드 앞면: 그림·요약·자료 이름을 표시한다. 회의 전 선택 화면에서 고른 카드만 붉은 외곽선을 표시한다.</summary>
         private RectTransform CardFace(RectTransform parent, string clueId, bool selected, UnityEngine.Events.UnityAction onClick, float textScale = 1f)
         {
             var s = S;
