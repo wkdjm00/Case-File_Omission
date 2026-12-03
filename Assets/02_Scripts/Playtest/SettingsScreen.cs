@@ -97,7 +97,7 @@ namespace CaseFileOmission.Playtest
             {
                 ("메뉴 위", GameKeyAction.MenuUp),
                 ("메뉴 아래", GameKeyAction.MenuDown),
-                ("메뉴 확인", GameKeyAction.MenuConfirm)
+                ("메뉴 확인·검색 제출", GameKeyAction.MenuConfirm)
             });
             KeyBindingGroup(keyContent, "현장 이동", new[]
             {
@@ -115,7 +115,7 @@ namespace CaseFileOmission.Playtest
             KeyBindingGroup(keyContent, "화면·저장", new[]
             {
                 ("의뢰 보고서 열기·닫기", GameKeyAction.ToggleContractReport),
-                ("뒤로·화면 닫기", GameKeyAction.Back),
+                ("책상 뒤로·결과지 닫기", GameKeyAction.Back),
                 ("저장", GameKeyAction.SaveGame),
                 ("최근 저장 불러오기", GameKeyAction.LoadGame)
             });
