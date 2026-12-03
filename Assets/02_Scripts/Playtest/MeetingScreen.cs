@@ -23,6 +23,7 @@ namespace CaseFileOmission.Playtest
         private readonly PlaytestGame _g;
         private readonly HashSet<string> _chosen = new HashSet<string>();
         private string _selectedCard;
+        private string _lastPreparationClick;
         private string _accused;
         private string _message = "";
         private GameObject _expandedSubmittedCard;
@@ -36,6 +37,7 @@ namespace CaseFileOmission.Playtest
             _chosen.Clear();
             _flipped.Clear();
             _selectedCard = null;
+            _lastPreparationClick = null;
             _message = "";
             SyncInitialParticipantPlays();
             Rebuild();
@@ -152,11 +154,7 @@ namespace CaseFileOmission.Playtest
             foreach (var id in held)
             {
                 string cid = id;
-                CardFace(grid, cid, _chosen.Contains(cid), () =>
-                {
-                    if (!_chosen.Remove(cid)) _chosen.Add(cid);
-                    Rebuild();
-                }, 292f / 150f);
+                CardFace(grid, cid, _chosen.Contains(cid), () => HandleHandSelectionCardClick(cid), 292f / 150f);
             }
 
             var bottom = Ui.Anchor(Ui.Rect(paper, "Bottom"), 0.08f, 0.05f, 0.92f, 0.12f);
@@ -430,6 +428,20 @@ namespace CaseFileOmission.Playtest
             };
         }
 
+        private void HandleHandSelectionCardClick(string clueId)
+        {
+            // 준비 화면에서도 첫 클릭은 손패 선택, 같은 자료를 다시 클릭하면 상세 앞면을 연다.
+            if (_lastPreparationClick == clueId)
+            {
+                ShowSubmittedCardDetails(clueId, false);
+                return;
+            }
+
+            _lastPreparationClick = clueId;
+            if (!_chosen.Remove(clueId)) _chosen.Add(clueId);
+            Rebuild();
+        }
+
         private void HandleHandCardClick(string clueId)
         {
             // 같은 카드를 한 번 선택한 뒤 다시 클릭하면 상세 설명 전용 앞면을 확대한다.
@@ -502,6 +514,7 @@ namespace CaseFileOmission.Playtest
             if (_expandedSubmittedCard != null)
                 UnityEngine.Object.Destroy(_expandedSubmittedCard);
             _expandedSubmittedCard = null;
+            _lastPreparationClick = null;
         }
 
         private RawImage CardImage(RectTransform rt, Rect uv)
