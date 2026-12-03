@@ -587,7 +587,7 @@ namespace CaseFileOmission.Game
         /// 문서·자료 열람. 처음 확인하는 문서는 1시간(4칸), 이미 읽은 자료를 다시 여는 동작은 0칸이다.
         /// 의뢰 사이처럼 시간 예산이 없는 구간의 첫 열람도 0칸으로 기록한다.
         /// </summary>
-        public GameActionResult ReadDocument(string documentId)
+        public GameActionResult ReadDocument(string documentId, bool spendTime = true)
         {
             if (string.IsNullOrWhiteSpace(documentId))
                 return GameActionResult.Fail(GameActionFailure.InvalidInput);
@@ -595,8 +595,9 @@ namespace CaseFileOmission.Game
             if (Campaign.ReadDocumentIds.Contains(documentId))
                 return GameActionResult.Ok();
 
-            if (CurrentContract == null)
+            if (CurrentContract == null || !spendTime)
             {
+                // 컴퓨터 문서 열람은 자료를 확인하는 UI 동작이며, 세계 시각이나 조사 예산을 소비하지 않는다.
                 Campaign.ReadDocumentIds.Add(documentId);
                 return GameActionResult.Ok();
             }
