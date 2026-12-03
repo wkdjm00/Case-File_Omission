@@ -2380,6 +2380,8 @@ namespace CaseFileOmission.Playtest
                 CloseWindow();
                 _field.CloseDialogue();
                 Ui.Clear(_modalLayer);
+                SetTransitionFadeAlpha(0f);
+                _transitionFade?.gameObject.SetActive(false);
                 Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = null });
                 Session.StartNewGame();
                 Session.CompletePrologue();
@@ -2518,6 +2520,9 @@ namespace CaseFileOmission.Playtest
 
                 FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
                 float typewriterDeadline = Time.realtimeSinceStartup + 90f;
+                while (_cameraMoving || (_finalReport != null && !_finalReport.IsOpen)
+                    && Time.realtimeSinceStartup < typewriterDeadline)
+                    yield return null;
                 yield return null; // TypewriterText.Start()가 실행된 다음 타이핑 상태를 읽는다.
                 while (_finalReport != null && _finalReport.IsTyping
                     && Time.realtimeSinceStartup < typewriterDeadline)
@@ -2860,7 +2865,7 @@ namespace CaseFileOmission.Playtest
                         RecordAutoPlayAction("조사 시간대 종료", end.Success,
                             end.Success ? "남은 시간 종료 성공" : PlaytestTexts.Failure(end.Failure));
                         if (!end.Success) break;
-                        AfterStateChange(false);
+                        AfterStateChange(_trailerRecordingMode);
                     }
 
                     completedBlocks++;
@@ -2877,8 +2882,8 @@ namespace CaseFileOmission.Playtest
                     RecordAutoPlayAction("다음 조사 시간대 진입", advance.Success,
                         advance.Success ? "다음 시간대로 진행" : PlaytestTexts.Failure(advance.Failure));
                     if (!advance.Success) break;
-                    AfterStateChange(false);
-                    yield return new WaitForSeconds(0.08f);
+                    AfterStateChange(_trailerRecordingMode);
+                    yield return new WaitForSeconds(_trailerRecordingMode ? 0.6f : 0.08f);
                 }
 
                 if (Session != null && !Session.IsGameOver
