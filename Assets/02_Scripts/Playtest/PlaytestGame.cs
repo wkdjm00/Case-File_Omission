@@ -42,6 +42,8 @@ namespace CaseFileOmission.Playtest
         public DeskMood Mood;
 
         [Header("테스트")]
+        [Tooltip("P0 테스트 씬에서만 F1·F8·F10 개발용 단축키를 사용한다. 정식 Game_Main 씬에서는 끈다.")]
+        public bool EnableDeveloperHotkeys = true;
         [Tooltip("TEST_TEMP: 같은 시드면 같은 의뢰(고정 테스트 사건)가 생성된다.")]
         public int DefaultSeed = 7;
 
@@ -1707,12 +1709,12 @@ namespace CaseFileOmission.Playtest
             // F8/F10은 Unity Editor 또는 Development Build에서만 활성화한다.
             // 일반 배포 빌드에서는 테스트 세션을 시작하는 입력 경로 자체가 컴파일되지 않는다.
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (kb != null && kb.f8Key.wasPressedThisFrame)
+            if (EnableDeveloperHotkeys && kb != null && kb.f8Key.wasPressedThisFrame)
             {
                 HandleTemporaryAutoPlayHotkey();
                 return;
             }
-            if (kb != null && kb.f10Key.wasPressedThisFrame)
+            if (EnableDeveloperHotkeys && kb != null && kb.f10Key.wasPressedThisFrame)
             {
                 if (Current == View.Title)
                 {
@@ -1764,7 +1766,7 @@ namespace CaseFileOmission.Playtest
             if (kb != null)
             {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
+                if (EnableDeveloperHotkeys && kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
 #endif
                 if (GameKeyBindings.WasPressed(kb, GameKeyAction.SaveGame)) SaveGame();
                 if (GameKeyBindings.WasPressed(kb, GameKeyAction.LoadGame) && !_autoPlaySession && AnySave) LoadGame();
