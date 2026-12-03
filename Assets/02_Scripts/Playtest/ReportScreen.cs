@@ -69,15 +69,19 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
-        /// <summary>F8 트레일러: 실제 의뢰 보고서를 열고 확보한 첫 단서의 사진·설명도 함께 표시한다.</summary>
-        public void OpenForTrailer()
+        /// <summary>F8 트레일러: 방금 확보한 실제 단서를 선택해 의뢰 보고서에서 내용과 이미지를 보여 준다.</summary>
+        public void OpenForTrailer(string selectedClueId = null)
         {
             _boardMode = _g.CaseBoard != null && _g.CaseBoard.IsOpen;
             var clues = S?.CurrentContract != null
                 ? S.Clues.GetAllClueIds(S.CurrentContract.ContractId)
                 : new List<string>();
-            if (string.IsNullOrEmpty(_selectedClue) || !clues.Contains(_selectedClue))
+
+            if (!string.IsNullOrEmpty(selectedClueId) && clues.Contains(selectedClueId))
+                _selectedClue = selectedClueId;
+            else if (string.IsNullOrEmpty(_selectedClue) || !clues.Contains(_selectedClue))
                 _selectedClue = clues.FirstOrDefault();
+
             Rebuild();
         }
 
