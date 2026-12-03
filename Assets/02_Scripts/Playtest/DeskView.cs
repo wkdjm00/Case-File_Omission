@@ -477,6 +477,8 @@ namespace CaseFileOmission.Playtest
         }
 
         private Transform _roomRoot;
+        private Transform _typewriterCameraPose;
+        private float? _typewriterCameraFov;
         private readonly System.Collections.Generic.Dictionary<DeskObjectKind, GameObject> _markerObjects = new System.Collections.Generic.Dictionary<DeskObjectKind, GameObject>();
 
         /// <summary>
@@ -491,6 +493,66 @@ namespace CaseFileOmission.Playtest
         };
 
         /// <summary>
+        /// 씬에 추가한 최종 보고서 구도 카메라가 있으면 위치·회전·화각만 저장하고 렌더링은 비활성화한다.
+        /// 카메라 구도는 최종 보고서 확대에 사용하며, 메인 카메라를 덮어 그리지 않도록 모든 보조 카메라를 끈다.
+        /// </summary>
+        public void CaptureTypewriterFocusCamera(Camera mainCamera)
+        {
+            _typewriterCameraPose = null;
+            _typewriterCameraFov = null;
+
+            var cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true)
+                .Where(c => c != null
+                    && c != mainCamera
+                    && c.gameObject.scene.IsValid()
+                    && c.gameObject.scene.isLoaded
+                    && !string.Equals(c.name, "MainMenuCamera", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
+            bool IsReportCameraName(string name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return false;
+                string normalized = name.Replace(" ", "").Replace("_", "").Replace("-", "").ToLowerInvariant();
+                return normalized.Contains("finalreport")
+                    || normalized.Contains("typewriter")
+                    || normalized.Contains("reportcamera")
+                    || normalized.Contains("papercamera")
+                    || normalized.Contains("checktypewriter");
+            }
+
+            // 이름이 지정되어 있으면 우선 사용한다. 이름이 기본값(Camera 등)이라면
+            // 메인 카메라 외의 활성 카메라가 하나뿐일 때만 그 구도를 사용한다.
+            var focusCamera = cameras
+                .Where(c => IsReportCameraName(c.name))
+                .OrderByDescending(c => c.enabled && c.gameObject.activeInHierarchy)
+                .FirstOrDefault();
+
+            if (focusCamera == null)
+            {
+                var activeExtras = cameras
+                    .Where(c => c.enabled && c.gameObject.activeInHierarchy)
+                    .ToArray();
+                if (activeExtras.Length == 1)
+                    focusCamera = activeExtras[0];
+            }
+
+            if (focusCamera != null)
+            {
+                _typewriterCameraPose = focusCamera.transform;
+                _typewriterCameraFov = focusCamera.fieldOfView;
+                Debug.Log($"[FinalReport] '{focusCamera.name}' 카메라 구도를 최종 보고서 포커스로 사용합니다.");
+            }
+
+            // 게임은 MainCamera 하나로 렌더링한다. 추가 카메라는 Transform을 구도 기준으로만 남긴다.
+            foreach (var extra in cameras)
+            {
+                extra.enabled = false;
+                var listener = extra.GetComponent<AudioListener>();
+                if (listener != null) listener.enabled = false;
+            }
+        }
+
+        /// <summary>
         /// 그 물건을 보는 구도(월드 좌표). 확인용 카메라가 있는 물건은 그 구도, 사건보드는 판 정면에서 판이 화면을 거의 채우게 계산한다.
         /// 메인화면 프리팹을 쓰지 않거나 구도가 없는 물건은 false.
         /// </summary>
@@ -500,6 +562,15 @@ namespace CaseFileOmission.Playtest
             rotation = default;
             fov = 0f;
             if (_roomRoot == null) return false;
+
+            // 추가 카메라의 렌더링은 껐지만 Transform은 유지하므로 사용자가 잡은 구도를 그대로 재사용한다.
+            if (kind == DeskObjectKind.Typewriter && _typewriterCameraPose != null)
+            {
+                position = _typewriterCameraPose.position;
+                rotation = _typewriterCameraPose.rotation;
+                fov = _typewriterCameraFov ?? 27f;
+                return true;
+            }
 
             // 타자기는 고정된 Blender 카메라 좌표에만 의존하지 않는다.
             // 실제 모델과 그 위에 놓일 종이를 하나의 피사체로 보고 화면 중앙에 맞춘다.
