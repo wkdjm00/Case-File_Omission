@@ -9,7 +9,6 @@ namespace CaseFileOmission.Playtest
     /// 방 프리팹 확인용 1인칭 이동(게임 규칙과 무관). WASD 이동, Shift 달리기, 마우스 시점,
     /// Esc 커서 풀기 / 왼쪽 클릭 다시 잠그기. CharacterController로 벽·가구 충돌체에 막힌다.
     /// </summary>
-    [RequireComponent(typeof(CharacterController))]
     public sealed class RoomWalkthroughController : MonoBehaviour
     {
         [SerializeField] private Camera viewCamera;
@@ -24,7 +23,16 @@ namespace CaseFileOmission.Playtest
 
         private void Awake()
         {
+            // 이 확인용 이동 스크립트는 CharacterController를 자동 추가하지 않는다.
+            // 사용자가 프리팹에 직접 배치해 둔 컨트롤러가 없으면 비활성화한다.
             controller = GetComponent<CharacterController>();
+            if (controller == null)
+            {
+                Debug.LogWarning("[RoomWalkthroughController] 직접 배치한 CharacterController가 없어 이동 스크립트를 비활성화합니다.", this);
+                enabled = false;
+                return;
+            }
+
             if (viewCamera == null) viewCamera = GetComponentInChildren<Camera>();
             LockCursor(true);
         }
