@@ -262,7 +262,7 @@ namespace CaseFileOmission.SaveLoad
         public string ItemA, ItemB;
     }
 
-    /// <summary>의뢰 하나의 사건보드 배치·폐기·연결선(09 2026-11-13). 중앙 메모는 연결선에서 다시 계산한다.</summary>
+    /// <summary>메인사건 공용 보드의 항목 배치·폐기·연결선. ContractId에는 보드 구분 키를 저장한다.</summary>
     [Serializable]
     public sealed class CaseBoardSaveData
     {
