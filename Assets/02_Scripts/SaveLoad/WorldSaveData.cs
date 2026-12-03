@@ -253,6 +253,7 @@ namespace CaseFileOmission.SaveLoad
         public string ItemId;
         public bool BoardDecorationOnly;
         public float X, Y, RotationDegrees;
+        public float PinTiltX, PinTiltY;
         public bool OnBoard;
     }
 
