@@ -39,6 +39,60 @@ namespace CaseFileOmission.Playtest
 
         public bool IsShown => _root != null && _root.gameObject.activeSelf;
 
+        private void Update()
+        {
+            if (_root == null || !_root.gameObject.activeInHierarchy || _cam == null || _cardsRoot == null)
+                return;
+            if (!TryGetPointerClick(out var screenPosition))
+                return;
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return;
+
+            Ray ray = _cam.ScreenPointToRay(screenPosition);
+            MeetingStageCardHitTarget bestTarget = null;
+            float bestDistance = float.PositiveInfinity;
+
+            foreach (Transform card in _cardsRoot)
+            {
+                if (card == null || !card.gameObject.activeInHierarchy) continue;
+                var target = card.GetComponent<MeetingStageCardHitTarget>();
+                if (target == null) continue;
+
+                var plane = new Plane(card.forward, card.position);
+                if (!plane.Raycast(ray, out float distance) || distance < 0f || distance >= bestDistance)
+                    continue;
+
+                Vector3 local = card.InverseTransformPoint(ray.GetPoint(distance));
+                if (Mathf.Abs(local.x) > 0.23f || Mathf.Abs(local.y) > 0.34f)
+                    continue;
+
+                bestDistance = distance;
+                bestTarget = target;
+            }
+
+            bestTarget?.TriggerClick();
+        }
+
+        private static bool TryGetPointerClick(out Vector2 screenPosition)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var mouse = Mouse.current;
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame)
+            {
+                screenPosition = mouse.position.ReadValue();
+                return true;
+            }
+#else
+            if (Input.GetMouseButtonDown(0))
+            {
+                screenPosition = Input.mousePosition;
+                return true;
+            }
+#endif
+            screenPosition = Vector2.zero;
+            return false;
+        }
+
         private void EnsureBuilt()
         {
             if (_root != null) return;
@@ -55,9 +109,7 @@ namespace CaseFileOmission.Playtest
             _cam.nearClipPlane = 0.1f;
             _cam.farClipPlane = 60f;
             _cam.depth = 5; // 메인 카메라 위에 그린다(UI는 화면 오버레이라 그대로 보인다)
-            // 중앙의 제출 카드를 EventSystem의 포인터 클릭으로 선택할 수 있게 한다.
-            if (_cam.GetComponent<PhysicsRaycaster>() == null)
-                _cam.gameObject.AddComponent<PhysicsRaycaster>();
+            // 카드 선택은 Collider/PhysicsRaycaster 대신 화면 광선과 카드 평면으로 계산한다.
             // 플레이어 쪽에서, 앉은 눈높이보다 높고 뒤로 물러나 가운데·원형 책상·참가자가 함께 보이게.
             // 플레이어 말 바로 뒤 위에서 내려다봐 전경에 플레이어 연설대가, 그 너머로 다른 참가자가 보인다.
             camGo.transform.localPosition = new Vector3(0, 2.4f, -Radius - 2.0f);
@@ -91,14 +143,13 @@ namespace CaseFileOmission.Playtest
         /// <summary>카메라에 붙은 배경판: 화면을 꽉 채우고, 무늬 위치·뒤집기를 짧은 간격으로 바꿔 연필 자국이 빠르게 바뀌는 느낌을 낸다.</summary>
         private void BuildBackground(Transform cam)
         {
-            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var quad = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
             quad.name = "BackgroundTexture";
             quad.transform.SetParent(cam, false);
             const float dist = 40f;
             float h = 2f * dist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * 1.15f;
             quad.transform.localPosition = new Vector3(0, 0, dist);
             quad.transform.localScale = new Vector3(h * 16f / 9f * 1.1f, h, 1);
-            Destroy(quad.GetComponent<Collider>());
             var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture"));
             if (Background != null)
             {
@@ -236,25 +287,22 @@ namespace CaseFileOmission.Playtest
                 lectern.transform.localPosition = Vector3.zero;
                 lectern.transform.localRotation = Quaternion.identity;
                 lectern.transform.localScale *= LecternScale;
-                foreach (var c in lectern.GetComponentsInChildren<Collider>()) c.enabled = false;
                 return;
             }
             var wood = BoardView.MakeMaterial(new Color(0.80f, 0.68f, 0.50f));
-            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var body = VisualOnlyMeshFactory.Create(PrimitiveType.Cube);
             body.name = "Lectern";
             body.transform.SetParent(seat, false);
             body.transform.localPosition = new Vector3(0, LecternHeight * 0.5f, 0);
             body.transform.localScale = new Vector3(0.36f, LecternHeight, 0.24f);
             body.GetComponent<Renderer>().material = wood;
-            Destroy(body.GetComponent<Collider>());
-            var top = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var top = VisualOnlyMeshFactory.Create(PrimitiveType.Cube);
             top.name = "LecternTop";
             top.transform.SetParent(seat, false);
             top.transform.localPosition = new Vector3(0, LecternHeight + 0.02f, -0.02f);
             top.transform.localRotation = Quaternion.Euler(18f, 0, 0); // 말 쪽(뒤)이 높다
             top.transform.localScale = new Vector3(0.44f, 0.025f, 0.32f);
             top.GetComponent<Renderer>().material = wood;
-            Destroy(top.GetComponent<Collider>());
         }
 
         private Transform BuildBubble(Transform seat)
@@ -307,8 +355,6 @@ namespace CaseFileOmission.Playtest
                 int seed = GameSession.StableSeed("table-card:" + clueId + i);
                 var card = new GameObject("Card_" + clueId).transform;
                 card.SetParent(_cardsRoot, false);
-                var hitbox = card.gameObject.AddComponent<BoxCollider>();
-                hitbox.size = new Vector3(0.46f, 0.68f, 0.05f);
                 var hitTarget = card.gameObject.AddComponent<MeetingStageCardHitTarget>();
                 hitTarget.Initialize(this, clueId, distorted);
                 float a = i * 2.4f, r = 0.25f + 0.22f * (i % 4);
@@ -317,28 +363,25 @@ namespace CaseFileOmission.Playtest
 
                 if (distorted)
                 {
-                    var aura = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    var aura = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
                     aura.name = "DistortAura";
                     aura.transform.SetParent(card, false);
                     aura.transform.localPosition = new Vector3(0, 0, 0.002f);
                     aura.transform.localScale = new Vector3(0.46f, 0.68f, 1);
-                    Destroy(aura.GetComponent<Collider>());
                     aura.GetComponent<Renderer>().material = BoardView.MakeMaterial(new Color(0.25f, 0.02f, 0.05f));
                 }
-                var face = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var face = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
                 face.name = "Face";
                 face.transform.SetParent(card, false);
                 face.transform.localScale = new Vector3(0.38f, 0.6f, 1);
-                Destroy(face.GetComponent<Collider>());
                 face.GetComponent<Renderer>().material = UnlitTexture(CardSheet, CardFrontUv);
                 if (picture != null)
                 {
-                    var pic = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    var pic = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
                     pic.name = "Picture";
                     pic.transform.SetParent(card, false);
                     pic.transform.localPosition = new Vector3(0, 0.1f, -0.001f);
                     pic.transform.localScale = new Vector3(0.28f, 0.28f, 1);
-                    Destroy(pic.GetComponent<Collider>());
                     pic.GetComponent<Renderer>().material = UnlitTexture(picture, new Rect(0, 0, 1, 1));
                 }
             }
@@ -391,10 +434,15 @@ namespace CaseFileOmission.Playtest
             _distorted = distorted;
         }
 
+        public void TriggerClick()
+        {
+            _stage?.NotifyTableCardClicked(_clueId, _distorted);
+        }
+
         public void OnPointerClick(PointerEventData eventData)
         {
             if (eventData.button != PointerEventData.InputButton.Left) return;
-            _stage?.NotifyTableCardClicked(_clueId, _distorted);
+            TriggerClick();
         }
     }
 }
