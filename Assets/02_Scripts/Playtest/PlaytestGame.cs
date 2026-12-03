@@ -2833,6 +2833,23 @@ namespace CaseFileOmission.Playtest
             }
         }
 
+        /// <summary>시간 경과 후 NPC·경찰 말의 실제 이동 애니메이션이 끝날 때까지 기다린다.</summary>
+        private System.Collections.IEnumerator WaitForTrailerBoardMovement(float timeoutSeconds = 8f)
+        {
+            float deadline = Time.realtimeSinceStartup + timeoutSeconds;
+            while (Board != null && Board.IsAnyPieceMoving && Time.realtimeSinceStartup < deadline)
+            {
+                if (Current == View.Board && MainCamera != null)
+                    UpdateBoardCamera(false);
+                yield return null;
+            }
+
+            if (Board != null && Board.IsAnyPieceMoving)
+                AutoPlayTrace("TRAILER_WORLD_MOVEMENT_TIMEOUT", "NPC·경찰 이동 애니메이션 대기 시간 초과. " + AutoPlaySnapshot(), true);
+
+            yield return new WaitForSecondsRealtime(0.2f);
+        }
+
         /// <summary>월드 상호작용 지점에 화면 클릭 표시를 짧게 띄워 실제 클릭 타이밍이 보이게 한다.</summary>
         private System.Collections.IEnumerator ShowTrailerClick(Vector3 worldPosition)
         {
@@ -3326,7 +3343,9 @@ namespace CaseFileOmission.Playtest
                             RecordAutoPlayAction("조사 시간대 종료", end.Success,
                                 end.Success ? "남은 시간 종료 성공" : PlaytestTexts.Failure(end.Failure));
                             if (!end.Success) break;
-                            AfterStateChange(false);
+                            AfterStateChange(_trailerRecordingMode);
+                            if (_trailerRecordingMode)
+                                yield return WaitForTrailerBoardMovement();
                         }
                     }
 
@@ -3345,7 +3364,10 @@ namespace CaseFileOmission.Playtest
                         advance.Success ? "다음 시간대로 진행" : PlaytestTexts.Failure(advance.Failure));
                     if (!advance.Success) break;
                     AfterStateChange(_trailerRecordingMode);
-                    yield return new WaitForSeconds(_trailerRecordingMode ? 0.6f : 0.08f);
+                    if (_trailerRecordingMode)
+                        yield return WaitForTrailerBoardMovement();
+                    else
+                        yield return new WaitForSeconds(0.08f);
                 }
 
                 if (Session != null && !Session.IsGameOver
