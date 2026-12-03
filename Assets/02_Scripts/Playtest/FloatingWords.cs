@@ -15,6 +15,7 @@ namespace CaseFileOmission.Playtest
         public RectTransform Paper;
         public TMPro.TMP_Text PaperText;
         public Camera ProjectionCamera;
+        public Font Font;
 
         private sealed class Word
         {
