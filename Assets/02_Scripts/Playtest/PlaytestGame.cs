@@ -103,6 +103,8 @@ namespace CaseFileOmission.Playtest
 
         // F8 게임플레이 트레일러 녹화 모드. 임시 세션만 사용하며 저장 슬롯은 읽거나 덮어쓰지 않는다.
         private bool _trailerRecordingMode;
+        private float _trailerPreviousAudioListenerVolume = 1f;
+        private bool _trailerAudioMuted;
         private bool _trailerContractReportShown;
         private bool _trailerLieShown;
 
@@ -244,7 +246,8 @@ namespace CaseFileOmission.Playtest
 
         public void Toast(string message)
         {
-            if (string.IsNullOrEmpty(message)) return;
+            // 트레일러 영상에는 게임 알림 토스트를 노출하지 않는다.
+            if (_trailerRecordingMode || string.IsNullOrEmpty(message)) return;
             _toastText.text = message;
             _toastLayer.gameObject.SetActive(true);
             _toastUntil = Time.time + 3.5f;
@@ -2320,8 +2323,24 @@ namespace CaseFileOmission.Playtest
 
         private void OnDestroy()
         {
+            RestoreTrailerAudio();
             if (_autoPlayDiagnosticsActive) EndAutoPlayDiagnostics("PlaytestGame 오브젝트 종료");
             else Application.logMessageReceived -= CaptureAutoPlayUnityLog;
+        }
+
+        private void MuteTrailerAudio()
+        {
+            if (_trailerAudioMuted) return;
+            _trailerPreviousAudioListenerVolume = AudioListener.volume;
+            AudioListener.volume = 0f;
+            _trailerAudioMuted = true;
+        }
+
+        private void RestoreTrailerAudio()
+        {
+            if (!_trailerAudioMuted) return;
+            AudioListener.volume = _trailerPreviousAudioListenerVolume;
+            _trailerAudioMuted = false;
         }
 
         private void HandleTemporaryAutoPlayHotkey()
@@ -2334,10 +2353,10 @@ namespace CaseFileOmission.Playtest
                 _autoPlayRoutine = null;
                 _phone?.CancelCall();
                 _trailerRecordingMode = false;
+                RestoreTrailerAudio();
                 Ui.Clear(_modalLayer);
                 _transitionFade?.gameObject.SetActive(false);
                 EndAutoPlayDiagnostics("트레일러 자동 재생 사용자 중단");
-                Toast("트레일러 자동 재생을 중단했습니다.");
                 return;
             }
 
@@ -2365,6 +2384,7 @@ namespace CaseFileOmission.Playtest
 
             _autoPlaySession = true; // 자동 저장과 수동 저장 슬롯 변경 차단
             _trailerRecordingMode = true;
+            MuteTrailerAudio();
             _trailerContractReportShown = false;
             _trailerLieShown = false;
             _seed = Mathf.Max(1, DefaultSeed);
@@ -2390,13 +2410,13 @@ namespace CaseFileOmission.Playtest
                 BeginAutoPlayDiagnostics(_seed);
                 AutoPlayTrace("TRAILER_SESSION_READY",
                     $"seed={_seed}; 임시 세션 생성, 사용자 저장 슬롯 미사용; {AutoPlaySnapshot()}", true);
-                Toast("F8 트레일러 녹화 시작 — 자동 재생이 끝날 때까지 장면이 이어집니다. 중단은 F8입니다.");
                 _autoPlayRoutine = StartCoroutine(TrailerRecordingSequence());
             }
             catch (Exception ex)
             {
                 _autoPlayRoutine = null;
                 _trailerRecordingMode = false;
+                RestoreTrailerAudio();
                 AutoPlayTrace("TRAILER_START_EXCEPTION", ex + " | " + AutoPlaySnapshot(), true);
                 EndAutoPlayDiagnostics("트레일러 시작 실패");
                 Toast("트레일러 자동 재생 시작 실패: " + ex.Message);
@@ -2412,7 +2432,7 @@ namespace CaseFileOmission.Playtest
                 // 도입부: 검은 화면에 짧은 배경 문구가 나오고, 사무실이 서서히 드러난다.
                 yield return ShowTrailerBlackText(
                     "가족을 잃고 모든 것이 무너졌다.\n\n그날 이후, 나는 정체를 알 수 없는 조직의 의뢰를 받기 시작했다.\n\n그들이 원하는 것은 진실이 아니었다.\n사건이 기록에서 사라지게 만드는 일이었다.",
-                    2.0f, 0f, 2.2f, false);
+                    2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
                 // 1. 조직의 의뢰: 실제 전화기 줌인·수화기 들기·조직 대사·의뢰 수락.
                 Desk?.SetRinging(true);
@@ -2536,25 +2556,27 @@ namespace CaseFileOmission.Playtest
 
                 completionStatus = "F8 게임플레이 트레일러 시퀀스 완료";
                 AutoPlayTrace("TRAILER_COMPLETE", AutoPlaySnapshot(), true);
-                Toast("트레일러 장면이 끝났습니다. 마지막 검은 화면에서 녹화를 마치세요.");
             }
             // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
             // 예외는 Unity Console에 기록되며 CaptureAutoPlayUnityLog가 자동 재생 진단 로그에도 남긴다.
             finally
             {
                 _autoPlayRoutine = null;
+                _trailerRecordingMode = false;
+                RestoreTrailerAudio();
                 if (_autoPlayDiagnosticsActive)
                     EndAutoPlayDiagnostics(completionStatus);
             }
         }
 
-        /// <summary>검은 화면에 타자기 글자 연출을 띄운다. fadeOut이 있으면 배경 장면을 드러낸다.</summary>
+        /// <summary>검은 화면에 타자기 글자 연출을 띄운다. 도입부에서는 글자와 배경을 분리해 순차적으로 페이드한다.</summary>
         private System.Collections.IEnumerator ShowTrailerBlackText(
             string text,
             float holdAfter,
             float fadeIn,
             float fadeOut,
-            bool keepOnScreen)
+            bool keepOnScreen,
+            bool revealBackgroundAfterText = false)
         {
             Ui.Clear(_modalLayer);
             var root = Ui.Stretch(Ui.Rect(_modalLayer, "TrailerBlackCard"));
@@ -2564,14 +2586,18 @@ namespace CaseFileOmission.Playtest
             var group = root.gameObject.AddComponent<CanvasGroup>();
             group.alpha = fadeIn > 0f ? 0f : 1f;
 
-            var title = Ui.Label(root, text, 36, new Color(0.92f, 0.90f, 0.84f, 1f), TextAnchor.MiddleCenter);
-            Ui.Anchor(title.rectTransform, 0.12f, 0.24f, 0.88f, 0.76f);
+            var title = Ui.Label(root, text, 42, Color.white, TextAnchor.MiddleCenter);
+            Ui.Anchor(title.rectTransform, 0.10f, 0.16f, 0.90f, 0.84f);
             title.enableAutoSizing = true;
-            title.fontSizeMin = 25f;
-            title.fontSizeMax = 36f;
-            title.lineSpacing = 10f;
+            title.fontSizeMin = 36f;
+            title.fontSizeMax = 42f;
+            title.fontStyle = TMPro.FontStyles.Bold;
+            title.lineSpacing = 14f;
             title.textWrappingMode = TMPro.TextWrappingModes.Normal;
             title.raycastTarget = false;
+
+            var titleGroup = title.gameObject.AddComponent<CanvasGroup>();
+            titleGroup.alpha = 1f;
 
             var typewriter = title.gameObject.AddComponent<TypewriterText>();
             typewriter.Target = title;
@@ -2595,7 +2621,29 @@ namespace CaseFileOmission.Playtest
                 yield return null;
             yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
 
-            if (fadeOut > 0f)
+            if (revealBackgroundAfterText)
+            {
+                // 먼저 글자만 사라진다. 이 구간에는 배경을 완전한 검정으로 유지한다.
+                const float textFadeDuration = 0.75f;
+                for (float elapsed = 0f; elapsed < textFadeDuration; elapsed += Time.unscaledDeltaTime)
+                {
+                    titleGroup.alpha = 1f - Mathf.SmoothStep(0f, 1f, elapsed / textFadeDuration);
+                    yield return null;
+                }
+                titleGroup.alpha = 0f;
+
+                // 글자가 완전히 사라진 뒤 검은 덮개만 서서히 투명해져 사무실을 드러낸다.
+                if (fadeOut > 0f)
+                {
+                    for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
+                    {
+                        group.alpha = 1f - Mathf.SmoothStep(0f, 1f, elapsed / fadeOut);
+                        yield return null;
+                    }
+                }
+                group.alpha = 0f;
+            }
+            else if (fadeOut > 0f)
             {
                 for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
                 {
