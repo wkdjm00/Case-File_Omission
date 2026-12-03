@@ -1,10 +1,9 @@
 namespace CaseFileOmission.Rooms
 {
     /// <summary>
-    /// 09 최신 확정 공간 구조: 7개 실제 방과 연결용 복도 노드 1개.
-    /// 복도 노드는 경로 계산을 위해 그래프에 남기지만 별도 조사실로 취급하지 않는다.
-    /// 계단은 사용자 지정(2026-12-01)으로 없앴다.
-    /// 내부 ID는 저장 데이터·자료 배치 호환성을 위해 유지하고, 표시명만 최신 기준을 따른다.
+    /// 실제 공간 6개와 연결용 중앙 복도 1개.
+    /// 현관 홀은 배치·연결 그래프에서 제외한다. 기존 저장 데이터 호환을 위해 ID 상수만 남긴다.
+    /// 복도는 경로 계산을 위한 연결 공간이며 별도 조사실로 취급하지 않는다.
     /// </summary>
     public static class HouseLayoutFactory
     {
@@ -19,13 +18,16 @@ namespace CaseFileOmission.Rooms
 
         public static readonly string[] AllRoomIds =
         {
-            EntranceHall, Reception, Dining, Kitchen, PantryUtility, CorridorStairs, Bedroom, Study
+            Reception, Dining, Kitchen, PantryUtility, CorridorStairs, Bedroom, Study
         };
 
+        /// <summary>이전 현관 홀 ID는 중앙 복도로 변환해 기존 데이터가 빈 공간을 가리키지 않게 한다.</summary>
+        public static string NormalizeRoomId(string roomId) =>
+            roomId == EntranceHall ? CorridorStairs : roomId;
+
         /// <summary>표시 이름(임시).</summary>
-        public static string GetDisplayName(string roomId) => roomId switch
+        public static string GetDisplayName(string roomId) => NormalizeRoomId(roomId) switch
         {
-            EntranceHall => "현관 홀",
             Reception => "응접실",
             Dining => "식당",
             Kitchen => "주방",
@@ -45,7 +47,7 @@ namespace CaseFileOmission.Rooms
         /// </summary>
         public static readonly (string a, string b)[] Connections =
         {
-            (EntranceHall, Reception), (EntranceHall, CorridorStairs), (Reception, Dining), (Dining, Kitchen),
+            (CorridorStairs, Reception), (Reception, Dining), (Dining, Kitchen),
             (Kitchen, PantryUtility), (CorridorStairs, Bedroom), (CorridorStairs, Study)
         };
 
