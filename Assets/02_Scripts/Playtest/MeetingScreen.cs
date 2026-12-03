@@ -319,6 +319,9 @@ namespace CaseFileOmission.Playtest
                 drag.OnFlip = () => flipAnimator.Play(slot, front.gameObject, back.gameObject, () =>
                 {
                     if (!_flipped.Remove(cid)) _flipped.Add(cid);
+                    bool showBack = _flipped.Contains(cid);
+                    front.gameObject.SetActive(!showBack);
+                    back.gameObject.SetActive(showBack);
                 }, Rebuild);
                 drag.OnCancel = Rebuild;
                 if (selected) selectedSlot = slot;
@@ -900,8 +903,6 @@ namespace CaseFileOmission.Playtest
 
                 if (!switched && t >= 0.5f)
                 {
-                    front.SetActive(false);
-                    back.SetActive(true);
                     atHalfway?.Invoke();
                     switched = true;
                 }
