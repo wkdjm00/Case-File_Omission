@@ -3151,7 +3151,10 @@ namespace CaseFileOmission.Playtest
                                 RecordAutoPlayAction("방 이동 " + stepRoom, move.Success,
                                     move.Success ? "이동 성공" : PlaytestTexts.Failure(move.Failure));
                                 if (!move.Success) break;
-                                yield return new WaitForSeconds(_trailerRecordingMode ? 0.32f : 0.04f);
+                                if (_trailerRecordingMode)
+                                    yield return WaitForTrailerPlayerMovement();
+                                else
+                                    yield return new WaitForSeconds(0.04f);
                             }
                             if (Session.State.CurrentPhase != GamePhase.Investigation || Session.IsGameOver)
                                 break;
@@ -3172,7 +3175,16 @@ namespace CaseFileOmission.Playtest
                                 trailerOverheard = true;
                                 AfterStateChange(true);
                                 RecordAutoPlayAction("NPC 대화 엿듣기", true, "현재 방의 실제 대화를 엿들어 증언 자료로 확보");
-                                yield return new WaitForSecondsRealtime(1.4f);
+                                var overheardLines = overhear.NewClueIds
+                                    .Select(id => PlaytestTexts.MaterialBody(Session, id))
+                                    .Where(line => !string.IsNullOrWhiteSpace(line))
+                                    .ToList();
+                                if (overheardLines.Count == 0)
+                                    overheardLines.Add("방 안에서 오가던 대화의 내용을 들었다.");
+                                _field.ShowDialogue("엿들은 대화", overheardLines, null);
+                                yield return AdvanceTrailerDialogue(1.4f);
+                                if (overhear.NewClueIds.Count > 0)
+                                    yield return ShowTrailerReportForClue(overhear.NewClueIds[overhear.NewClueIds.Count - 1]);
                             }
                         }
 
@@ -3187,28 +3199,36 @@ namespace CaseFileOmission.Playtest
                         if (!visitedRooms.Contains(targetRoom)
                             && Session.State.RemainingTimeSlots >= GameSession.InvestigateCost)
                         {
-                            var result = Session.InvestigateRoom();
-                            if (result.Success)
+                            if (_trailerRecordingMode)
                             {
                                 visitedRooms.Add(targetRoom);
-                                AfterStateChange(_trailerRecordingMode);
-                                RecordAutoPlayAction("방 조사 " + targetRoom, true, "조사 성공");
-                                AutoPlayTryWriteContractReport();
-                                AutoPlayTryRecoverOrganizationTarget();
-                                AutoPlayTryConcealOrganizationTargets();
-                            }
-                            else if (Session.State.IsTimeBlockEnded)
-                            {
-                                AutoPlayTrace("ACTION_SKIPPED", $"방 조사 {targetRoom}: 조사 시간대가 끝남. {AutoPlaySnapshot()}");
-                                break;
+                                yield return TrailerInvestigateRoom(targetRoom);
                             }
                             else
                             {
-                                RecordAutoPlayAction("방 조사 " + targetRoom, false, PlaytestTexts.Failure(result.Failure));
-                                Log("자동 조사 건너뜀: " + PlaytestTexts.Failure(result.Failure));
-                                visitedRooms.Add(targetRoom);
+                                var result = Session.InvestigateRoom();
+                                if (result.Success)
+                                {
+                                    visitedRooms.Add(targetRoom);
+                                    AfterStateChange(false);
+                                    RecordAutoPlayAction("방 조사 " + targetRoom, true, "조사 성공");
+                                    AutoPlayTryWriteContractReport();
+                                    AutoPlayTryRecoverOrganizationTarget();
+                                    AutoPlayTryConcealOrganizationTargets();
+                                }
+                                else if (Session.State.IsTimeBlockEnded)
+                                {
+                                    AutoPlayTrace("ACTION_SKIPPED", $"방 조사 {targetRoom}: 조사 시간대가 끝남. {AutoPlaySnapshot()}");
+                                    break;
+                                }
+                                else
+                                {
+                                    RecordAutoPlayAction("방 조사 " + targetRoom, false, PlaytestTexts.Failure(result.Failure));
+                                    Log("자동 조사 건너뜀: " + PlaytestTexts.Failure(result.Failure));
+                                    visitedRooms.Add(targetRoom);
+                                }
+                                yield return new WaitForSeconds(0.04f);
                             }
-                            yield return new WaitForSeconds(_trailerRecordingMode ? 0.42f : 0.04f);
                         }
 
                         // 같은 방에 있는 인물과는 의뢰 중 한 번씩만 대화한다.
@@ -3222,18 +3242,53 @@ namespace CaseFileOmission.Playtest
                         foreach (var npc in presentNpcs)
                         {
                             if (Session.State.RemainingTimeSlots < GameSession.TalkCost) break;
-                            var result = Session.TalkTo(npc.NpcId);
-                            talkedNpcIds.Add(npc.NpcId);
-                            if (result.Success)
+
+                            if (_trailerRecordingMode)
                             {
-                                AfterStateChange(_trailerRecordingMode);
+                                talkedNpcIds.Add(npc.NpcId);
+                                var npcPosition = Board.PiecePosition(npc.NpcId);
+                                var playerPiece = Board.PlayerPiece(Session);
+                                if (npcPosition.HasValue)
+                                {
+                                    Vector3 direction = playerPiece != null
+                                        ? playerPiece.position - npcPosition.Value
+                                        : Vector3.right;
+                                    direction.y = 0f;
+                                    if (direction.sqrMagnitude < 0.001f) direction = Vector3.right;
+                                    Board.WalkPlayerTo(Session, npcPosition.Value + direction.normalized * 1.15f, targetRoom);
+                                    yield return WaitForTrailerPlayerMovement();
+                                    yield return ShowTrailerClick(npcPosition.Value + Vector3.up * 1.15f);
+                                }
+
+                                var beforeTalkClues = new HashSet<string>(
+                                    Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
+                                TalkDialogue(npc.NpcId);
+                                yield return AdvanceTrailerDialogue(1.3f);
                                 AutoPlayTryWriteContractReport();
+
+                                var newTalkClues = Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId)
+                                    .Where(id => !beforeTalkClues.Contains(id)).ToList();
+                                RecordAutoPlayAction("NPC 대화 " + npc.NpcId, true,
+                                    "플레이어가 NPC 앞으로 걸어가 실제 대화창과 증언을 확인");
+                                if (newTalkClues.Count > 0)
+                                    yield return ShowTrailerReportForClue(newTalkClues[newTalkClues.Count - 1]);
                             }
-                            RecordAutoPlayAction("NPC 대화 " + npc.NpcId, result.Success,
-                                result.Success ? "대화 성공" : PlaytestTexts.Failure(result.Failure));
+                            else
+                            {
+                                var result = Session.TalkTo(npc.NpcId);
+                                talkedNpcIds.Add(npc.NpcId);
+                                if (result.Success)
+                                {
+                                    AfterStateChange(false);
+                                    AutoPlayTryWriteContractReport();
+                                }
+                                RecordAutoPlayAction("NPC 대화 " + npc.NpcId, result.Success,
+                                    result.Success ? "대화 성공" : PlaytestTexts.Failure(result.Failure));
+                                yield return new WaitForSeconds(0.04f);
+                            }
+
                             AutoPlayTryRecoverOrganizationTarget();
                             AutoPlayTryConcealOrganizationTargets();
-                            yield return new WaitForSeconds(_trailerRecordingMode ? 0.42f : 0.04f);
                             if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
                                 break;
                         }
@@ -3250,11 +3305,18 @@ namespace CaseFileOmission.Playtest
 
                     if (!Session.State.IsTimeBlockEnded)
                     {
-                        var end = Session.EndInvestigationEarly();
-                        RecordAutoPlayAction("조사 시간대 종료", end.Success,
-                            end.Success ? "남은 시간 종료 성공" : PlaytestTexts.Failure(end.Failure));
-                        if (!end.Success) break;
-                        AfterStateChange(_trailerRecordingMode);
+                        if (_trailerRecordingMode)
+                        {
+                            yield return TrailerRequestMeetingFromPolice();
+                        }
+                        else
+                        {
+                            var end = Session.EndInvestigationEarly();
+                            RecordAutoPlayAction("조사 시간대 종료", end.Success,
+                                end.Success ? "남은 시간 종료 성공" : PlaytestTexts.Failure(end.Failure));
+                            if (!end.Success) break;
+                            AfterStateChange(false);
+                        }
                     }
 
                     completedBlocks++;
@@ -3291,6 +3353,13 @@ namespace CaseFileOmission.Playtest
                         CloseWindow();
                         yield return new WaitForSecondsRealtime(0.8f);
                     }
+
+                    if (_trailerRecordingMode && Current != View.Meeting)
+                        yield return TrailerRequestMeetingFromPolice();
+                    if (Session != null && !Session.IsGameOver
+                        && Session.State.CurrentPhase == GamePhase.Investigation
+                        && Session.State.IsTimeBlockEnded && Current != View.Meeting)
+                        GoMeeting();
 
                     yield return TemporaryAutoPlayMeetingWithAutomaticHand(true, forceConclusion: cycle >= AutoPlayMaxContractCycles);
                     if (_autoPlayMeetingStartFailed)
