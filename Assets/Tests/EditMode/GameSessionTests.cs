@@ -30,6 +30,19 @@ namespace CaseFileOmission.Tests
             return session;
         }
 
+        [Test]
+        public void GetCaseBoard_IsSharedAndAvailableBeforeAnyContract()
+        {
+            var session = NewSession();
+
+            var first = session.GetCaseBoard();
+            var second = session.GetCaseBoard();
+
+            Assert.IsNull(session.CurrentContract);
+            Assert.AreEqual(GameSession.MainCaseContractId, first.ContractId);
+            Assert.AreSame(first, second, "메인사건 보드는 의뢰 수락 여부와 무관하게 같은 보드 상태를 사용한다.");
+        }
+
         private static Dictionary<string, bool> AllVotes(GameSession s, bool accept) =>
             s.MeetingFlow.ParticipantIds.Where(id => id != s.PlayerId).ToDictionary(id => id, _ => accept);
 
