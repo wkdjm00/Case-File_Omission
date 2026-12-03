@@ -706,9 +706,12 @@ namespace CaseFileOmission.Playtest
 
             // 불투명한 사각 패널이 아니라 입력 영역 뒤에 넓게 퍼지는 검은 번짐을 표시한다.
             var haze = Ui.Rect(entryLayer, "FinalReportDialogueHaze");
-            haze.anchorMin = haze.anchorMax = haze.pivot = new Vector2(0.5f, 0.5f);
+            // 입력칸은 화면 아래쪽(세로 6.5~12.5%)에 있으므로,
+            // 번짐도 화면 중앙 기준이 아닌 아래쪽 기준으로 배치한다.
+            haze.anchorMin = haze.anchorMax = new Vector2(0.5f, 0f);
+            haze.pivot = new Vector2(0.5f, 0.5f);
             haze.sizeDelta = new Vector2(1560f, 280f);
-            haze.anchoredPosition = new Vector2(0f, 140f);
+            haze.anchoredPosition = new Vector2(0f, 105f);
             var hazeImage = haze.gameObject.AddComponent<RawImage>();
             _entryHazeTexture = CreateDialogueHazeTexture();
             hazeImage.texture = _entryHazeTexture;
