@@ -317,11 +317,11 @@ namespace CaseFileOmission.Playtest
                     }
 
                     _paperRiseAxis = pageUp.normalized;
-                    // 실제 종이만 위로 이동한다. 글씨 Canvas는 원래 시작 좌표에 그대로 둔다.
-                    _paperSurfaceStartPosition = paperCenter
-                        + _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                    // 종이와 글씨 Canvas를 같은 양만큼 위로 올려 상대적인 시작 위치를 유지한다.
+                    Vector3 initialTopRevealOffset = _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                    _paperSurfaceStartPosition = paperCenter + initialTopRevealOffset;
                     _paperSurface.position = _paperSurfaceStartPosition;
-                    _paperStartPosition = paperCenter + surfaceNormal * 0.002f;
+                    _paperStartPosition = paperCenter + surfaceNormal * 0.002f + initialTopRevealOffset;
                     Debug.Log($"[FinalReport] 실제 Plane '{paperAnchor.name}' 크기 사용: {paperWidthWorld:0.###} × {paperHeightWorld:0.###} m");
                 }
             }
@@ -372,9 +372,9 @@ namespace CaseFileOmission.Playtest
                     + towardCamera * platenDepth;
 
                 _paperRiseAxis = pageUp.normalized;
-                _paperSurfaceStartPosition = paperCenter
-                    + _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
-                _paperStartPosition = paperCenter;
+                Vector3 initialTopRevealOffset = _paperRiseAxis * (paperHeightWorld * PaperTopRevealFraction);
+                _paperSurfaceStartPosition = paperCenter + initialTopRevealOffset;
+                _paperStartPosition = paperCenter + initialTopRevealOffset;
                 _generatedPaperPlane = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
                 _generatedPaperPlane.name = "FinalReportPaperPlane_Fallback";
                 _generatedPaperPlane.transform.position = _paperSurfaceStartPosition;
