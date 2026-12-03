@@ -568,7 +568,14 @@ namespace CaseFileOmission.Playtest
         private Transform _roomRoot;
         private Transform _typewriterCameraPose;
         private float? _typewriterCameraFov;
+        private Camera _caseBoardFocusCamera;
+        private bool _caseBoardCameraActive;
+        private bool _mainCameraWasEnabledBeforeCaseBoardFocus;
         private readonly System.Collections.Generic.Dictionary<DeskObjectKind, GameObject> _markerObjects = new System.Collections.Generic.Dictionary<DeskObjectKind, GameObject>();
+
+        /// <summary>사건보드 확대에 실제로 사용할 씬 카메라(게임 시작 시 이름이 '카메라'인 카메라).</summary>
+        public Camera CaseBoardFocusCamera => _caseBoardFocusCamera;
+        public bool IsCaseBoardFocusCameraActive => _caseBoardCameraActive;
 
         /// <summary>
         /// 물건을 눌렀을 때 화면이 돌아갈 구도(Room_MainMenu 기준 좌표). Blender 확인용 카메라 Check_Computer·Check_Telephone·Check_Typewriter를
@@ -582,13 +589,16 @@ namespace CaseFileOmission.Playtest
         };
 
         /// <summary>
-        /// 씬에 추가한 최종 보고서 구도 카메라가 있으면 위치·회전·화각만 저장하고 렌더링은 비활성화한다.
-        /// 카메라 구도는 최종 보고서 확대에 사용하며, 메인 카메라를 덮어 그리지 않도록 모든 보조 카메라를 끈다.
+        /// 이름이 '카메라'인 카메라는 사건보드 화면에서 실제 렌더링 카메라로 사용한다.
+        /// 최종 보고서용 보조 카메라는 기존처럼 위치·회전·화각만 구도 기준으로 저장한다.
+        /// 두 카메라 모두 평상시에는 비활성화해 메인 화면을 덮어 그리지 않게 한다.
         /// </summary>
         public void CaptureTypewriterFocusCamera(Camera mainCamera)
         {
             _typewriterCameraPose = null;
             _typewriterCameraFov = null;
+            _caseBoardFocusCamera = null;
+            _caseBoardCameraActive = false;
 
             var cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true)
                 .Where(c => c != null
@@ -597,6 +607,12 @@ namespace CaseFileOmission.Playtest
                     && c.gameObject.scene.isLoaded
                     && !string.Equals(c.name, "MainMenuCamera", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+
+            _caseBoardFocusCamera = cameras
+                .Where(c => string.Equals(c.name, "카메라", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.gameObject.name, "카메라", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.gameObject.activeInHierarchy && c.enabled)
+                .FirstOrDefault();
 
             bool IsReportCameraName(string name)
             {
@@ -609,22 +625,22 @@ namespace CaseFileOmission.Playtest
                     || normalized.Contains("checktypewriter");
             }
 
-            // 이름이 지정되어 있으면 우선 사용한다. 이름이 기본값(Camera 등)이라면
-            // 메인 카메라 외의 활성 카메라가 하나뿐일 때만 그 구도를 사용한다.
-            var focusCamera = cameras
+            // 사건보드 전용 카메라는 최종 보고서 카메라 후보에서 제외한다.
+            var reportCameras = cameras.Where(c => c != _caseBoardFocusCamera).ToArray();
+            var focusCamera = reportCameras
                 .Where(c => IsReportCameraName(c.name))
                 .OrderByDescending(c => c.enabled && c.gameObject.activeInHierarchy)
                 .FirstOrDefault();
 
             if (focusCamera == null)
             {
-                var activeExtras = cameras
+                var activeExtras = reportCameras
                     .Where(c => c.enabled && c.gameObject.activeInHierarchy)
                     .ToArray();
                 if (activeExtras.Length == 1)
                     focusCamera = activeExtras[0];
-                else if (cameras.Length == 1)
-                    focusCamera = cameras[0];
+                else if (reportCameras.Length == 1)
+                    focusCamera = reportCameras[0];
             }
 
             if (focusCamera != null)
@@ -634,13 +650,48 @@ namespace CaseFileOmission.Playtest
                 Debug.Log($"[FinalReport] '{focusCamera.name}' 카메라 구도를 최종 보고서 포커스로 사용합니다.");
             }
 
-            // 게임은 MainCamera 하나로 렌더링한다. 추가 카메라는 Transform을 구도 기준으로만 남긴다.
+            if (_caseBoardFocusCamera != null)
+                Debug.Log($"[CaseBoard] '{_caseBoardFocusCamera.name}' 카메라를 사건보드 전용 렌더링 카메라로 등록했습니다.");
+            else
+                Debug.LogWarning("[CaseBoard] 이름이 '카메라'인 Camera를 찾지 못했습니다. 기존 자동 확대 구도를 사용합니다.");
+
+            // 시작 화면은 MainCamera가 렌더링한다. 보조 카메라는 필요할 때만 켠다.
             foreach (var extra in cameras)
             {
                 extra.enabled = false;
                 var listener = extra.GetComponent<AudioListener>();
                 if (listener != null) listener.enabled = false;
             }
+        }
+
+        /// <summary>사건보드 카메라로 실제 렌더링을 전환한다. 메인 카메라의 기존 활성 상태를 기억한다.</summary>
+        public bool ActivateCaseBoardFocusCamera(Camera mainCamera)
+        {
+            if (_caseBoardFocusCamera == null || !_caseBoardFocusCamera.gameObject.activeInHierarchy)
+                return false;
+
+            if (!_caseBoardCameraActive)
+                _mainCameraWasEnabledBeforeCaseBoardFocus = mainCamera != null && mainCamera.enabled;
+
+            var listener = _caseBoardFocusCamera.GetComponent<AudioListener>();
+            if (listener != null) listener.enabled = false;
+
+            _caseBoardFocusCamera.enabled = true;
+            if (mainCamera != null) mainCamera.enabled = false;
+            _caseBoardCameraActive = true;
+            return true;
+        }
+
+        /// <summary>사건보드 화면을 닫을 때 실제 렌더링을 메인 카메라로 돌린다.</summary>
+        public void RestoreMainCameraAfterCaseBoard(Camera mainCamera)
+        {
+            if (_caseBoardFocusCamera != null)
+                _caseBoardFocusCamera.enabled = false;
+
+            if (mainCamera != null && _caseBoardCameraActive)
+                mainCamera.enabled = _mainCameraWasEnabledBeforeCaseBoardFocus;
+
+            _caseBoardCameraActive = false;
         }
 
         /// <summary>
