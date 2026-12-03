@@ -940,11 +940,12 @@ namespace CaseFileOmission.Playtest
 
                 Bounds wallBounds = renderer.bounds;
                 float candidateDepth = BoundsPenetrationDepth(wallBounds, candidatePlayerBounds);
-                if (candidateDepth <= 0.0001f) continue;
+                const float collisionTolerance = 0.002f; // 경계 계산의 2 mm 미만 오차는 충돌로 보지 않는다.
+                if (candidateDepth <= collisionTolerance) continue;
 
                 float currentDepth = BoundsPenetrationDepth(wallBounds, currentPlayerBounds);
-                // 이미 닿아 있는 벽을 따라 이동하는 것은 허용하고, 벽 안쪽으로 더 파고드는 이동만 막는다.
-                if (currentDepth <= 0.0001f || candidateDepth > currentDepth + 0.0005f)
+                // 벽 경계의 미세한 겹침 오차와 벽을 따라가는 이동은 허용하고, 안쪽으로 더 파고드는 이동만 막는다.
+                if (currentDepth <= collisionTolerance || candidateDepth > currentDepth + collisionTolerance)
                     return true;
             }
 
@@ -1036,7 +1037,8 @@ namespace CaseFileOmission.Playtest
                     out _,
                     out float candidateDepth);
 
-                if (!candidateOverlaps)
+                const float collisionTolerance = 0.002f; // 경계 계산의 2 mm 미만 오차는 충돌로 보지 않는다.
+                if (!candidateOverlaps || candidateDepth <= collisionTolerance)
                     continue;
 
                 bool currentlyOverlaps = Physics.ComputePenetration(
@@ -1050,8 +1052,8 @@ namespace CaseFileOmission.Playtest
                     out float currentDepth);
 
                 // 시작 위치에서 이미 겹친 가구 옆으로는 빠져나오거나 나란히 이동할 수 있다.
-                // 새로운 충돌이 생기거나 겹침 깊이가 커질 때만 이동을 막는다.
-                if (!currentlyOverlaps || candidateDepth > currentDepth + 0.0005f)
+                // 새 충돌 또는 겹침 깊이가 2 mm 이상 커지는 이동만 막는다.
+                if (!currentlyOverlaps || candidateDepth > currentDepth + collisionTolerance)
                     return true;
             }
 

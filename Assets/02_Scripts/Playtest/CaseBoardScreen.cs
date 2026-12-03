@@ -397,25 +397,16 @@ namespace CaseFileOmission.Playtest
                     photoFrameCenterX + halfFrameWidth,
                     photoFrameCenterY + halfFrameHeight);
 
-                if (art.ReportPhoto != null)
-                {
-                    var frameImage = photoFrame.gameObject.AddComponent<RawImage>();
-                    frameImage.texture = art.ReportPhoto;
-                    frameImage.uvRect = CluePhotoUv;
-                    frameImage.raycastTarget = false;
-                    photoFrame.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
-                }
-                else
-                {
-                    var frameImage = photoFrame.gameObject.AddComponent<Image>();
-                    frameImage.color = new Color(0.94f, 0.91f, 0.83f, 1f);
-                    frameImage.raycastTarget = false;
-                }
+                // 보고서 화면과 같은 표시 함수를 사용해 보고서_단서이미지 텍스처 프레임을 유지한다.
+                ReportScreen.Sheet(photoFrame, art.ReportPhoto, CluePhotoUv, ReportScreen.TabPaper);
+                var frameGraphic = photoFrame.GetComponent<Graphic>();
+                if (frameGraphic != null) frameGraphic.raycastTarget = false;
+                photoFrame.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
 
                 if (clueTexture != null)
                 {
-                    // ReportScreen의 PhotoUv 안쪽 사진 영역과 같은 앵커 좌표를 사용한다.
-                    var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
+                    // 사진은 텍스처 안쪽에 조금 더 여백을 두고 넣어, 바깥 프레임이 가려지지 않게 한다.
+                    var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.14f, 0.24f, 0.86f, 0.88f);
                     var raw = picture.gameObject.AddComponent<RawImage>();
                     raw.texture = clueTexture;
                     raw.raycastTarget = false;
