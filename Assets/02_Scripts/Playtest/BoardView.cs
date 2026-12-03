@@ -1553,8 +1553,11 @@ namespace CaseFileOmission.Playtest
                 // 사용자 제공 스프라이트(2026-12-01): 머리 자리에 카메라를 보는 그림을 띄우고 8프레임을 돌린다.
                 var go = new GameObject("FaceObject_" + face);
                 go.transform.SetParent(piece.transform.GetChild(0), false);
-                // 몸 위로 FaceSpriteGap만큼 띄운다(사용자 지정 2026-12-01: 몸에 너무 붙어 보임).
-                go.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.8f + FaceSpriteSize * 0.5f + FaceSpriteGap, 0);
+                // 머리 이미지를 기존 높이의 약 절반까지 낮추고, 말의 앞쪽으로 조금 이동한다.
+                go.transform.localPosition = new Vector3(
+                    0,
+                    PieceTargetHeight * 0.4f + FaceSpriteSize * 0.25f + FaceSpriteGap * 0.5f,
+                    FaceSpriteSize * 0.3f);
                 var sr = go.AddComponent<SpriteRenderer>();
                 var frames = FaceFrames(sheet);
                 sr.sprite = frames[0];
@@ -1569,7 +1572,8 @@ namespace CaseFileOmission.Playtest
             head.name = "FaceObject_" + face;
             Destroy(head.GetComponent<Collider>());
             head.transform.SetParent(piece.transform.GetChild(0), false);
-            head.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.8f + 0.12f, 0);
+            // 임시 도형 머리도 스프라이트와 같은 기준으로 절반 정도 낮추고 앞쪽으로 이동한다.
+            head.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.4f + 0.06f, 0.12f);
             head.transform.localScale = Vector3.one * 0.22f;
             head.GetComponent<Renderer>().material = MakeMaterial(FaceColor(face));
             // 오브젝트 이름은 판 위에 띄우지 않는다(좁은 방에서 인물 이름표와 겹침). 말을 클릭한 행동 아이콘 창에 표시한다.
