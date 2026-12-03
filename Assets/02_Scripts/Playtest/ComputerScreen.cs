@@ -6,6 +6,7 @@ using CaseFileOmission.MainCase;
 using CaseFileOmission.NPC;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CaseFileOmission.Playtest
@@ -270,7 +271,7 @@ namespace CaseFileOmission.Playtest
             return body;
         }
 
-        /// <summary>돋보기 검색창(9분할). Enter로 검색한다.</summary>
+        /// <summary>돋보기 검색창(9분할). 설정된 메뉴 확인 키로 검색한다.</summary>
         private TMP_InputField CSearch(RectTransform parent, string placeholder, System.Action<string> onSubmit)
         {
             var rt = Ui.Rect(parent, "Search");
