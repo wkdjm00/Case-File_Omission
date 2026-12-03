@@ -34,6 +34,9 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, (string occupation, string cause, string tool)> _personGuesses =
             new Dictionary<string, (string, string, string)>();
         private readonly List<string> _openDocIds = new List<string>();
+        private readonly List<(TMP_InputField field, System.Action<string> submit)> _searchInputs =
+            new List<(TMP_InputField, System.Action<string>)>();
+        private bool _submittingSearch;
         private int _selectedCase = -1;
         private string _selectedPerson;
         private string _message = "";
@@ -76,6 +79,7 @@ namespace CaseFileOmission.Playtest
         private void RebuildCore()
         {
             _g.CloseWindow();
+            _searchInputs.Clear();
             var screen = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Computer"));
             var bg = Ui.Stretch(Ui.Rect(screen, "Background"));
             if (Art.ComputerBackground != null) bg.gameObject.AddComponent<RawImage>().texture = Art.ComputerBackground;
@@ -282,13 +286,37 @@ namespace CaseFileOmission.Playtest
             var input = Ui.InputOn(rt, placeholder, "", false, 22, CText, CDim, new Vector4(48, 4, 14, 4));
             input.targetGraphic = img;
             input.transition = Selectable.Transition.None;
+            _searchInputs.Add((input, onSubmit));
             input.onEndEdit.AddListener(v =>
             {
+                if (_submittingSearch) return;
                 var kb = UnityEngine.InputSystem.Keyboard.current;
-                if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm))
                     onSubmit(v.Trim());
             });
             return input;
+        }
+
+        /// <summary>메뉴 확인 키로 현재 포커스된 컴퓨터 검색창을 제출한다(키 설정 변경에 대응).</summary>
+        public bool HandleKeyInput(Keyboard keyboard)
+        {
+            if (!GameKeyBindings.WasPressed(keyboard, GameKeyAction.MenuConfirm))
+                return false;
+
+            foreach (var entry in _searchInputs)
+            {
+                if (entry.field == null || !entry.field.isFocused)
+                    continue;
+
+                string value = entry.field.text;
+                _submittingSearch = true;
+                entry.field.DeactivateInputField();
+                _submittingSearch = false;
+                entry.submit?.Invoke(value.Trim());
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>목록 한 줄: 아이콘 + [이름]. 선택된 줄은 테두리와 옅은 바탕.</summary>
