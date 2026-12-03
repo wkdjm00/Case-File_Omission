@@ -693,7 +693,7 @@ namespace CaseFileOmission.Playtest
             var hazeImage = haze.gameObject.AddComponent<RawImage>();
             _entryHazeTexture = CreateDialogueHazeTexture();
             hazeImage.texture = _entryHazeTexture;
-            hazeImage.color = new Color(0.22f, 0.30f, 0.22f, 0.58f);
+            hazeImage.color = new Color(0f, 0f, 0f, 0.58f);
             hazeImage.raycastTarget = false;
 
             // 입력문과 밑줄은 기존 최종 보고서 디자인을 유지한다.
