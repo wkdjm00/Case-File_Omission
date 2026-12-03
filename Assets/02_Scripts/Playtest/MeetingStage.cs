@@ -5,6 +5,9 @@ using CaseFileOmission.Game;
 using CaseFileOmission.Meeting;
 using UnityEngine;
 using UnityEngine.EventSystems;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace CaseFileOmission.Playtest
 {
@@ -41,6 +44,22 @@ namespace CaseFileOmission.Playtest
 
         private void Update()
         {
+            // 배경 질감은 표시 중일 때만 빠르게 바꾼다.
+            if (IsShown && _background != null && Time.time >= _nextScratch)
+            {
+                _nextScratch = Time.time + UnityEngine.Random.Range(0.06f, 0.1f);
+                var m = _background.material;
+                var scale = new Vector2(UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f, UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f);
+                var offset = new Vector2(UnityEngine.Random.Range(0f, 0.2f) + (scale.x < 0 ? 0.8f : 0f), UnityEngine.Random.Range(0f, 0.2f) + (scale.y < 0 ? 0.8f : 0f));
+                m.mainTextureScale = scale;
+                m.mainTextureOffset = offset;
+                if (m.HasProperty("_BaseMap"))
+                {
+                    m.SetTextureScale("_BaseMap", scale);
+                    m.SetTextureOffset("_BaseMap", offset);
+                }
+            }
+
             if (_root == null || !_root.gameObject.activeInHierarchy || _cam == null || _cardsRoot == null)
                 return;
             if (!TryGetPointerClick(out var screenPosition))
@@ -218,23 +237,6 @@ namespace CaseFileOmission.Playtest
             }
             tex.Apply();
             return tex;
-        }
-
-        private void Update()
-        {
-            if (!IsShown || _background == null || Time.time < _nextScratch) return;
-            // 0.06~0.1초마다 무늬 자리·방향을 바꾼다(거친 자국이 빠르게 바뀌어 보임).
-            _nextScratch = Time.time + UnityEngine.Random.Range(0.06f, 0.1f);
-            var m = _background.material;
-            var scale = new Vector2(UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f, UnityEngine.Random.value < 0.5f ? 0.8f : -0.8f);
-            var offset = new Vector2(UnityEngine.Random.Range(0f, 0.2f) + (scale.x < 0 ? 0.8f : 0f), UnityEngine.Random.Range(0f, 0.2f) + (scale.y < 0 ? 0.8f : 0f));
-            m.mainTextureScale = scale;
-            m.mainTextureOffset = offset;
-            if (m.HasProperty("_BaseMap"))
-            {
-                m.SetTextureScale("_BaseMap", scale);
-                m.SetTextureOffset("_BaseMap", offset);
-            }
         }
 
         public void Hide()
