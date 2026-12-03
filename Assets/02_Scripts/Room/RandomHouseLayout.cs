@@ -13,14 +13,14 @@ namespace CaseFileOmission.Rooms
     /// </summary>
     public static class RandomHouseLayout
     {
-        /// <summary>랜덤 배치 통로 폭: 1.2 m 플레이어가 여유 있게 통과하도록 확장한 3.4 m.</summary>
-        public const float PassageWidth = 3.4f;
+        /// <summary>랜덤 배치 통로 폭: 1.0 m 플레이어가 여유 있게 통과할 수 있는 2.0 m.</summary>
+        public const float PassageWidth = 2.0f;
         /// <summary>격자 칸 크기: 가장 큰 방 + 통로 폭 + 벽 두께. 방 크기가 바뀌면 무작위 배치 간격도 자동으로 바뀐다.</summary>
         public static float CellSize => TempLayoutV1.CreateV1().Rooms.Max(r => Math.Max(r.Width, r.Depth)) + PassageWidth + TempLayoutV1.WallThickness;
         private const int GridSize = 4;
 
-        /// <summary>복도 노드는 세 방과 이어지므로 랜덤 배치에서는 6.3 m 정사각형 연결 홀로 쓴다.</summary>
-        private const float CorridorHallSize = 6.3f;
+        /// <summary>중앙 복도 노드는 세 방과 연결되는 4.5 m 정사각형 공간이다.</summary>
+        private const float CorridorHallSize = 4.5f;
 
         public static HouseLayout Generate(int seed)
         {
@@ -62,7 +62,7 @@ namespace CaseFileOmission.Rooms
         {
             var cells = new Dictionary<string, (int x, int z)>();
             var used = new HashSet<(int, int)>();
-            var root = HouseLayoutFactory.EntranceHall;
+            var root = HouseLayoutFactory.CorridorStairs;
             var start = (random.Next(GridSize), random.Next(GridSize));
             cells[root] = start;
             used.Add(start);
