@@ -3078,6 +3078,7 @@ namespace CaseFileOmission.Playtest
                         {
                             if (session.State.IsTimeBlockEnded || session.State.CurrentPhase != GamePhase.Investigation)
                                 break;
+                            if (stepRoom == session.PlayerRoom) continue;
                             var move = session.MovePlayer(stepRoom);
                             if (!move.Success) break;
                             AfterStateChange(true);
@@ -3176,6 +3177,7 @@ namespace CaseFileOmission.Playtest
                             {
                                 if (Session.State.CurrentPhase != GamePhase.Investigation || Session.State.IsTimeBlockEnded)
                                     break;
+                                if (stepRoom == Session.PlayerRoom) continue;
                                 var move = Session.MovePlayer(stepRoom);
                                 if (move.Success) AfterStateChange(_trailerRecordingMode);
                                 RecordAutoPlayAction("방 이동 " + stepRoom, move.Success,
