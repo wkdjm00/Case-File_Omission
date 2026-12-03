@@ -12,12 +12,11 @@ using UnityEngine.UI;
 namespace CaseFileOmission.Playtest
 {
     /// <summary>실제 사건보드 표면 위의 자료 카드 드래그. 드래그 중 압정과 붉은 실도 같이 이동한다.</summary>
-    public sealed class BoardCardDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler
+    public sealed class BoardCardDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         public string ItemId;
         public Action<BoardCardDrag, PointerEventData> Dragged;
         public Action<BoardCardDrag, PointerEventData> Dropped;
-        public Action<BoardCardDrag, PointerEventData> Clicked;
 
         public void OnBeginDrag(PointerEventData e)
         {
@@ -37,12 +36,6 @@ namespace CaseFileOmission.Playtest
         public void OnEndDrag(PointerEventData e)
         {
             Dropped?.Invoke(this, e);
-        }
-
-        public void OnPointerClick(PointerEventData e)
-        {
-            if (e.button == PointerEventData.InputButton.Left)
-                Clicked?.Invoke(this, e);
         }
 
     }
@@ -73,6 +66,7 @@ namespace CaseFileOmission.Playtest
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
         private string _threadFromItemId;
+        private bool _pinPrefabWarningLogged;
 
         public CaseBoardScreen(PlaytestGame g) => _g = g;
         private GameSession S => _g.Session;
@@ -213,8 +207,11 @@ namespace CaseFileOmission.Playtest
 
                 if (_g.Desk.CaseBoardPinPrefab != null)
                     CreateModelPin(item);
-                else
-                    CreateFallbackPin(item, art, card);
+                else if (!_pinPrefabWarningLogged)
+                {
+                    Debug.LogWarning("[CaseBoard] Pushpin.fbx 모델 프리팹이 지정되지 않아 압정을 생성하지 못했습니다. DeskView.CaseBoardPinPrefab을 확인하세요.");
+                    _pinPrefabWarningLogged = true;
+                }
             }
 
             UpdatePinsAndThreads();
@@ -290,7 +287,6 @@ namespace CaseFileOmission.Playtest
             drag.ItemId = item.ItemId;
             drag.Dragged = OnDragging;
             drag.Dropped = OnDropped;
-            drag.Clicked = OnCardClicked;
             return card;
         }
 
@@ -326,32 +322,13 @@ namespace CaseFileOmission.Playtest
             pin.name = "CaseBoardPin_" + item.ItemId;
             var scale = _surfaceWidth / CanvasPixelWidth;
             pin.transform.position = PinWorldPosition(item);
-            pin.transform.rotation = Quaternion.FromToRotation(pin.transform.up, _normal) * pin.transform.rotation;
+            var alignedRotation = Quaternion.FromToRotation(pin.transform.up, _normal) * pin.transform.rotation;
+            // 압정마다 보드의 가로·세로 축(X/Y)에 -20~+20도 기울기를 저장해 자연스럽게 꽂힌 모양을 만든다.
+            pin.transform.rotation = alignedRotation * Quaternion.Euler(item.PinTiltX, item.PinTiltY, 0f);
             pin.transform.localScale = Vector3.one * Mathf.Max(0.025f, PinScale * (scale / 0.002f));
             foreach (var collider in pin.GetComponentsInChildren<Collider>())
                 collider.enabled = false;
             _pins[item.ItemId] = pin;
-        }
-
-        private void CreateFallbackPin(CaseBoardItem item, FieldArt art, RectTransform card)
-        {
-            // 모델이 연결되지 않은 환경에서도 압정 표식은 종이의 상단에 붙어서 함께 이동한다.
-            var pin = Ui.Rect(card, "Pin_" + item.ItemId);
-            pin.anchorMin = pin.anchorMax = new Vector2(0.5f, 0.5f);
-            pin.sizeDelta = new Vector2(34, 34);
-            pin.anchoredPosition = new Vector2(0, NoteHeight * 0.5f - 15f);
-            if (art.CaseBoardPin != null)
-            {
-                var raw = pin.gameObject.AddComponent<RawImage>();
-                raw.texture = art.CaseBoardPin;
-                raw.raycastTarget = false;
-            }
-            else
-            {
-                var image = pin.gameObject.AddComponent<Image>();
-                image.color = new Color(0.72f, 0.05f, 0.04f, 1f);
-                image.raycastTarget = false;
-            }
         }
 
         private void CreateThread(CaseBoardLink link)
@@ -437,48 +414,154 @@ namespace CaseFileOmission.Playtest
                 ? name
                 : PlaytestTexts.MaterialTitle(session, itemId);
 
-        /// <summary>Shift를 누른 채 첫 번째 자료와 두 번째 자료를 클릭해 붉은 실을 연결하거나 해제한다.</summary>
-        private void OnCardClicked(BoardCardDrag card, PointerEventData e)
+        /// <summary>
+        /// 실제 3D 압정 모델과 붉은 실의 화면 투영 위치로 입력을 판정한다.
+        /// Shift+압정 두 개 클릭은 연결, Alt+붉은 실 클릭은 해당 연결 해제다.
+        /// 물리 콜라이더를 추가하지 않고 모델·선의 화면상 위치만 검사한다.
+        /// </summary>
+        public void HandlePointerInput()
         {
-            var keyboard = Keyboard.current;
-            bool shiftHeld = keyboard != null
-                && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            if (_state == null || card == null || e.button != PointerEventData.InputButton.Left || !shiftHeld)
+            if (!IsOpen || _state == null || _g.ActiveViewCamera == null)
+                return;
+            if (_g.Report != null && _g.Report.IsBoardTabOpen)
                 return;
 
-            var target = _state.Get(card.ItemId);
+            var mouse = Mouse.current;
+            if (mouse == null || !mouse.leftButton.wasPressedThisFrame)
+                return;
+
+            Vector2 pointer = mouse.position.ReadValue();
+            var keyboard = Keyboard.current;
+            bool altHeld = keyboard != null
+                && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
+            bool shiftHeld = keyboard != null
+                && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+
+            // Alt는 연결 해제 전용이다. 카드·압정을 눌러도 연결을 시작하지 않는다.
+            if (altHeld)
+            {
+                TryRemoveThreadAt(pointer);
+                return;
+            }
+
+            if (shiftHeld && TryFindPinAt(pointer, out var itemId))
+                SelectPinForThread(itemId);
+        }
+
+        private bool TryFindPinAt(Vector2 pointer, out string itemId)
+        {
+            itemId = null;
+            const float pinHitRadius = 30f;
+            float bestDistance = pinHitRadius * pinHitRadius;
+            var camera = _g.ActiveViewCamera;
+
+            foreach (var pair in _pins)
+            {
+                var item = _state.Get(pair.Key);
+                if (item == null || !item.OnBoard || item.BoardDecorationOnly || pair.Value == null)
+                    continue;
+
+                Vector3 screen = camera.WorldToScreenPoint(pair.Value.transform.position);
+                if (screen.z <= 0f)
+                    continue;
+
+                float distance = ((Vector2)screen - pointer).sqrMagnitude;
+                if (distance > bestDistance)
+                    continue;
+
+                bestDistance = distance;
+                itemId = pair.Key;
+            }
+
+            return !string.IsNullOrEmpty(itemId);
+        }
+
+        private void SelectPinForThread(string itemId)
+        {
+            var target = _state.Get(itemId);
             if (target == null || !target.OnBoard || target.BoardDecorationOnly)
                 return;
 
             if (string.IsNullOrEmpty(_threadFromItemId))
             {
-                _threadFromItemId = card.ItemId;
+                _threadFromItemId = itemId;
                 SetThreadSelectionOutline();
-                _g.Toast($"'{BoardItemTitle(S, card.ItemId)}'을(를) 선택했어요. Shift를 누른 채 연결할 단서를 클릭하세요.");
+                _g.Toast($"'{BoardItemTitle(S, itemId)}' 압정을 선택했어요. Shift를 누른 채 연결할 압정을 클릭하세요.");
                 return;
             }
 
             string firstId = _threadFromItemId;
-            if (firstId == card.ItemId)
+            if (firstId == itemId)
             {
                 ClearThreadSelection();
                 _g.Toast("붉은 실 연결 선택을 취소했어요.");
                 return;
             }
 
-            bool removed = _state.Disconnect(firstId, card.ItemId);
-            bool changed = removed || _state.Connect(firstId, card.ItemId);
+            bool connected = _state.Connect(firstId, itemId);
             ClearThreadSelection();
-
-            if (!changed)
+            if (!connected)
             {
-                _g.Toast("두 단서는 모두 보드 위에 있어야 연결할 수 있어요.");
+                _g.Toast("이미 붉은 실이 연결된 두 압정입니다.");
                 return;
             }
 
             RebuildItems();
             _g.SaveCheckpoint();
-            _g.Toast(removed ? "붉은 실을 해제했어요." : "선택한 두 단서를 붉은 실로 연결했어요.");
+            _g.Toast("선택한 두 압정 사이에 붉은 실을 연결했어요.");
+        }
+
+        private void TryRemoveThreadAt(Vector2 pointer)
+        {
+            const float threadHitRadius = 18f;
+            float bestDistance = threadHitRadius * threadHitRadius;
+            string selectedKey = null;
+            var camera = _g.ActiveViewCamera;
+
+            foreach (var pair in _threads)
+            {
+                var line = pair.Value;
+                if (line == null || !line.enabled || line.positionCount < 2)
+                    continue;
+
+                Vector3 a3 = camera.WorldToScreenPoint(line.GetPosition(0));
+                Vector3 b3 = camera.WorldToScreenPoint(line.GetPosition(1));
+                if (a3.z <= 0f || b3.z <= 0f)
+                    continue;
+
+                float distance = DistanceToSegmentSquared(pointer, a3, b3);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    selectedKey = pair.Key;
+                }
+            }
+
+            if (selectedKey == null)
+                return;
+
+            var parts = selectedKey.Split('\n');
+            if (parts.Length != 2 || !_state.Disconnect(parts[0], parts[1]))
+                return;
+
+            ClearThreadSelection();
+            RebuildItems();
+            _g.SaveCheckpoint();
+            _g.Toast("Alt 클릭한 붉은 실을 해제했어요.");
+        }
+
+        private static float DistanceToSegmentSquared(Vector2 point, Vector3 start, Vector3 end)
+        {
+            Vector2 a = start;
+            Vector2 b = end;
+            Vector2 segment = b - a;
+            float lengthSquared = segment.sqrMagnitude;
+            if (lengthSquared <= 0.001f)
+                return (point - a).sqrMagnitude;
+
+            float t = Mathf.Clamp01(Vector2.Dot(point - a, segment) / lengthSquared);
+            Vector2 closest = a + segment * t;
+            return (point - closest).sqrMagnitude;
         }
 
         private void SetThreadSelectionOutline()
