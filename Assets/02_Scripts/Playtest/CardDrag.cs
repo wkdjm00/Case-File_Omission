@@ -20,12 +20,13 @@ namespace CaseFileOmission.Playtest
         private Quaternion _startRotation;
         private float _scale = 1f;
         private bool _dragging;
+        private bool _flipAnimating;
 
         private void Awake() => _rt = (RectTransform)transform;
 
         public void OnBeginDrag(PointerEventData e)
         {
-            if (!Enabled) return;
+            if (!Enabled || _flipAnimating) return;
             _dragging = true;
             _start = _rt.anchoredPosition;
             _startRotation = _rt.localRotation;
@@ -54,6 +55,46 @@ namespace CaseFileOmission.Playtest
             else if (d.y < -ConcealDistance) OnConceal?.Invoke();
             else if (Mathf.Abs(d.x) > FlipDistance) OnFlip?.Invoke();
             else OnCancel?.Invoke();
+        }
+
+        /// <summary>카드를 옆으로 돌려 보이는 면을 전환한 뒤, 회의 UI를 다시 그린다.</summary>
+        public void PlayFlipAnimation(RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
+        {
+            if (_flipAnimating || card == null || front == null || back == null) return;
+            StartCoroutine(FlipRoutine(card, front, back, atHalfway, completed));
+        }
+
+        private System.Collections.IEnumerator FlipRoutine(
+            RectTransform card, GameObject front, GameObject back, Action atHalfway, Action completed)
+        {
+            _flipAnimating = true;
+            Vector3 startScale = card.localScale;
+            Quaternion startRotation = card.localRotation;
+            const float duration = 0.28f;
+            float elapsed = 0f;
+            bool switched = false;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                Vector3 scale = startScale;
+                scale.x = startScale.x * Mathf.Abs(Mathf.Cos(t * Mathf.PI));
+                card.localScale = scale;
+
+                if (!switched && t >= 0.5f)
+                {
+                    atHalfway?.Invoke();
+                    switched = true;
+                }
+
+                yield return null;
+            }
+
+            card.localScale = startScale;
+            card.localRotation = startRotation;
+            _flipAnimating = false;
+            completed?.Invoke();
         }
     }
 }
