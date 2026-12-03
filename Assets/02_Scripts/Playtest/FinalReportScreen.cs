@@ -359,6 +359,7 @@ namespace CaseFileOmission.Playtest
                     + pageUp * (maxUp - (maxUp - minUp) * 0.22f)
                     + towardCamera * platenDepth;
 
+                _paperSurfaceStartPosition = paperCenter;
                 _paperRiseAxis = pageUp;
                 _paperStartPosition = paperCenter;
                 _generatedPaperPlane = VisualOnlyMeshFactory.Create(PrimitiveType.Quad);
