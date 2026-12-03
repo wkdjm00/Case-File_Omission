@@ -49,6 +49,15 @@ namespace CaseFileOmission.Playtest
         public View Current { get; private set; } = View.Title;
         public RectTransform WindowLayer { get; private set; }
         public CaseBoardScreen CaseBoard => _caseBoard;
+        /// <summary>현재 월드 화면을 실제로 렌더링하는 카메라. 사건보드를 열면 씬의 '카메라'로 바뀐다.</summary>
+        public Camera ActiveViewCamera => Desk != null && Desk.IsCaseBoardFocusCameraActive
+            ? Desk.CaseBoardFocusCamera
+            : MainCamera;
+
+        public void RestoreCaseBoardCamera()
+        {
+            Desk?.RestoreMainCameraAfterCaseBoard(MainCamera);
+        }
         public ReportScreen Report => _report;
 
         private RectTransform _hudLayer, _modalLayer, _toastLayer, _debugLayer, _worldLayer, _dialogueLayer;
@@ -289,6 +298,7 @@ namespace CaseFileOmission.Playtest
         public void GoDesk()
         {
             _caseBoard?.CloseVisuals();
+            Desk?.RestoreMainCameraAfterCaseBoard(MainCamera);
             Desk?.SetCaseBoardFocusOcclusion(false);
             _deskFocused = false;
             CloseWindow();
@@ -307,6 +317,7 @@ namespace CaseFileOmission.Playtest
             if (Current != View.Board) _clueGainLog.Clear();
             // 책상에서 사건보드 탭이 열린 채 현장으로 전환되면 입력 차단 상태가 남는다.
             _caseBoard?.CloseVisuals();
+            Desk?.RestoreMainCameraAfterCaseBoard(MainCamera);
             Desk?.SetCaseBoardFocusOcclusion(false);
             CloseWindow();
             Current = View.Board;
@@ -720,6 +731,27 @@ namespace CaseFileOmission.Playtest
             if (kind == DeskObjectKind.CaseBoard)
                 Desk.SetCaseBoardFocusOcclusion(true);
 
+            // 사용자가 씬에서 직접 구도를 잡은 '카메라'가 있으면,
+            // 메인 카메라를 해당 위치까지 이동시킨 뒤 실제 카메라 렌더링으로 전환한다.
+            if (kind == DeskObjectKind.CaseBoard
+                && Desk.CaseBoardFocusCamera != null
+                && Desk.CaseBoardFocusCamera.gameObject.activeInHierarchy)
+            {
+                var boardCamera = Desk.CaseBoardFocusCamera;
+                _deskFocused = true;
+                StartCoroutine(MoveCameraTo(
+                    boardCamera.transform.position,
+                    boardCamera.transform.rotation,
+                    boardCamera.fieldOfView,
+                    () =>
+                    {
+                        if (!Desk.ActivateCaseBoardFocusCamera(MainCamera))
+                            Debug.LogWarning("[CaseBoard] 지정 카메라를 활성화하지 못했습니다. 메인 카메라 구도를 유지합니다.");
+                        open();
+                    }));
+                return;
+            }
+
             if (!Desk.TryGetFocus(kind, out var pos, out var rot, out var fov))
             {
                 if (kind == DeskObjectKind.CaseBoard) Desk.SetCaseBoardFocusOcclusion(false);
@@ -908,6 +940,7 @@ namespace CaseFileOmission.Playtest
             if ((_caseBoard != null && _caseBoard.IsOpen) || (_finalReport != null && _finalReport.IsOpen)) return;
             if (WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _phone.InCall) return;
             _deskFocused = false;
+            Desk.RestoreMainCameraAfterCaseBoard(MainCamera);
             StartCoroutine(MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null));
         }
 
