@@ -681,8 +681,12 @@ namespace CaseFileOmission.Playtest
         {
             if (_g.WindowLayer == null) return;
 
+            // 배경 번짐·입력·밑줄을 하나의 루트에 넣어 보고서 종료 시 함께 제거한다.
+            var entryLayer = Ui.Stretch(Ui.Rect(_g.WindowLayer, "FinalReportDialogueLayer"));
+            _entryPanelRoot = entryLayer;
+
             // Caller 대사 뒤의 녹회색 번짐과 같은 질감. 사각 카드 대신 부드럽게 사라지는 배경만 둔다.
-            var haze = Ui.Rect(_g.WindowLayer, "FinalReportDialogueHaze");
+            var haze = Ui.Rect(entryLayer, "FinalReportDialogueHaze");
             haze.anchorMin = haze.anchorMax = haze.pivot = new Vector2(0.5f, 0.5f);
             haze.sizeDelta = new Vector2(1260f, 210f);
             haze.anchoredPosition = new Vector2(0f, 105f);
@@ -691,10 +695,9 @@ namespace CaseFileOmission.Playtest
             hazeImage.texture = _entryHazeTexture;
             hazeImage.color = new Color(0.22f, 0.30f, 0.22f, 0.58f);
             hazeImage.raycastTarget = false;
-            _entryPanelRoot = haze;
 
             // 입력문과 밑줄은 기존 최종 보고서 디자인을 유지한다.
-            var inputRect = Ui.Anchor(Ui.Rect(_g.WindowLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
+            var inputRect = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryLine"), 0.24f, 0.065f, 0.76f, 0.125f);
             var transparentBackground = inputRect.gameObject.AddComponent<Image>();
             transparentBackground.color = new Color(0.86f, 0.80f, 0.66f, 0.10f);
             transparentBackground.raycastTarget = true;
@@ -714,7 +717,7 @@ namespace CaseFileOmission.Playtest
             _input.lineType = TMPro.TMP_InputField.LineType.SingleLine;
             _input.onSubmit.AddListener(_ => SubmitInput());
 
-            var underline = Ui.Anchor(Ui.Rect(_g.WindowLayer, "ClueEntryUnderline"), 0.24f, 0.059f, 0.76f, 0.061f);
+            var underline = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryUnderline"), 0.24f, 0.059f, 0.76f, 0.061f);
             underline.gameObject.AddComponent<Image>().color = new Color(0.86f, 0.85f, 0.76f, 0.78f);
 
             _input.Select();
