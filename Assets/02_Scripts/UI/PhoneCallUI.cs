@@ -100,11 +100,22 @@ namespace CaseFileOmission.UI
         private bool _choosing;
         private int _lineStartFrame;
         private int _choicesShownFrame = -1;
+        private int _autoChoiceIndex = -1;
+        private float _choiceElapsed;
+        private Action<int> _choiceCallback;
 
         /// <summary>통화 중 선택지를 눌러야 다음 단계로 진행할 수 있는 상태인지.</summary>
         public bool IsWaitingForChoice => _choosing;
 
         public bool IsShowingLine => _typing != null;
+
+        /// <summary>트레일러 녹화 등 자동 재생에서만 통화 대사·선택지를 자동 진행한다.</summary>
+        public void ConfigureAutoAdvance(float seconds, int choiceIndex = -1)
+        {
+            autoAdvanceSeconds = Mathf.Max(0f, seconds);
+            _autoChoiceIndex = choiceIndex;
+            _choiceElapsed = 0f;
+        }
 
         private void Awake()
         {
@@ -154,25 +165,34 @@ namespace CaseFileOmission.UI
             ClearChoices();
             _choosing = true;
             _choicesShownFrame = Time.frameCount;
+            _choiceElapsed = 0f;
+            _choiceCallback = onChosen;
             if (!string.IsNullOrEmpty(prompt)) _choiceButtons.Add(CreatePromptRow(prompt));
             for (int i = 0; i < choices.Count; i++)
             {
                 int index = i;
-                _choiceButtons.Add(CreateChoiceButton(choices[i], () =>
-                {
-                    // 직전 대사를 넘긴 클릭이 같은 프레임에 선택지로 전파되는 것을 막는다.
-                    if (!_choosing || Time.frameCount <= _choicesShownFrame) return;
-                    _choosing = false;
-                    ClearChoices();
-                    onChosen?.Invoke(index);
-                }));
+                _choiceButtons.Add(CreateChoiceButton(choices[i], () => CompleteChoice(index)));
             }
+        }
+
+        private void CompleteChoice(int index)
+        {
+            // 선택지가 나타난 같은 프레임에는 자동·수동 선택 모두 진행하지 않는다.
+            if (!_choosing || Time.frameCount <= _choicesShownFrame)
+                return;
+
+            _choosing = false;
+            ClearChoices();
+            var callback = _choiceCallback;
+            _choiceCallback = null;
+            callback?.Invoke(index);
         }
 
         public void HideAll()
         {
             _typing = null;
             _choosing = false;
+            _choiceCallback = null;
             ClearChoices();
             if (_callerGroup != null) _callerGroup.gameObject.SetActive(false);
             if (_playerGroup != null) _playerGroup.gameObject.SetActive(false);
@@ -199,6 +219,12 @@ namespace CaseFileOmission.UI
             // 선택지를 기다리는 동안 화면의 다른 곳을 클릭해도 통화 단계는 진행하지 않는다.
             if (_choosing)
             {
+                if (_autoChoiceIndex >= 0)
+                {
+                    _choiceElapsed += dt;
+                    if (_choiceElapsed >= Mathf.Max(0.45f, autoAdvanceSeconds))
+                        CompleteChoice(_autoChoiceIndex);
+                }
                 _wave.Update(dt);
                 UpdateWaveBars();
                 UpdateCallerPosition();
