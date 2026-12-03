@@ -304,7 +304,7 @@ namespace CaseFileOmission.Playtest
                 var back = Ui.Rect(slot, "CardBack_" + cid);
                 Ui.Stretch(back);
                 var backImage = CardImage(back, CardBackUvFor(cid));
-                backImage.raycastTarget = false;
+                backImage.raycastTarget = true;
                 var backButton = back.gameObject.AddComponent<Button>();
                 backButton.targetGraphic = backImage;
                 backButton.onClick.AddListener(() => HandleHandCardClick(cid));
