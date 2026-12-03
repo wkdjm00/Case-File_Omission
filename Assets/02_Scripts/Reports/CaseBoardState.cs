@@ -16,6 +16,8 @@ namespace CaseFileOmission.Reports
         /// <summary>보드 영역 기준 정규화 좌표(0~1). 왼쪽 아래가 (0, 0).</summary>
         public float X, Y;
         public float RotationDegrees;
+        /// <summary>압정 모델의 보드 가로·세로 축 기울기(각각 -20~+20도). 배치 최초 생성 시 결정하고 저장한다.</summary>
+        public float PinTiltX, PinTiltY;
         public bool OnBoard = true;
     }
 
@@ -175,6 +177,8 @@ namespace CaseFileOmission.Reports
             item.X = bestX;
             item.Y = bestY;
             item.RotationDegrees = (float)(random.NextDouble() * 16.0 - 8.0);
+            item.PinTiltX = (float)(random.NextDouble() * 40.0 - 20.0);
+            item.PinTiltY = (float)(random.NextDouble() * 40.0 - 20.0);
             return item;
         }
 
