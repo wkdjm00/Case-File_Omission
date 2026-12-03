@@ -774,18 +774,36 @@ namespace CaseFileOmission.Playtest
             Quaternion pulledRotation = Quaternion.LookRotation(boardTop - pulledPosition, Vector3.up);
             float pulledFov = Mathf.Clamp(deskFov * 0.48f, 18f, 27f);
 
-            const float pullDuration = 0.48f;
+            // 확대와 암전을 같은 구간에서 진행한다.
+            // Ease-In 곡선: 초반에는 거의 움직이지 않고, 후반으로 갈수록 급격하게 당겨진다.
+            const float pullDuration = 1.0f;
+            Color fadeColor = _transitionFade != null ? _transitionFade.color : Color.black;
+            if (_transitionFade != null)
+            {
+                fadeColor.a = 0f;
+                _transitionFade.color = fadeColor;
+                _transitionFade.gameObject.SetActive(true);
+            }
+
             for (float elapsed = 0f; elapsed < pullDuration; elapsed += Time.deltaTime)
             {
                 float progress = Mathf.Clamp01(elapsed / pullDuration);
-                float cameraBlend = 1f - Mathf.Pow(1f - progress, 3f);
+                float cameraBlend = progress * progress * progress;
+                float darknessBlend = progress * progress;
                 float mapBlend = Mathf.SmoothStep(0f, 1f, progress);
 
-                // 카메라는 보드 중심으로 빠르게 당기고, 맵은 같은 구간에 판 위로 올라온다.
+                // 카메라 위치·방향·화각은 초반에 천천히, 마지막에 급격하게 보드로 접근한다.
                 cam.SetPositionAndRotation(
                     Vector3.Lerp(deskPosition, pulledPosition, cameraBlend),
                     Quaternion.Slerp(deskRotation, pulledRotation, cameraBlend));
                 MainCamera.fieldOfView = Mathf.Lerp(deskFov, pulledFov, cameraBlend);
+
+                // 확대가 진행될수록 화면을 어둡게 하고, 확대가 끝나는 순간 완전히 검게 만든다.
+                if (_transitionFade != null)
+                {
+                    fadeColor.a = darknessBlend;
+                    _transitionFade.color = fadeColor;
+                }
 
                 for (int i = 0; i < riseRoots.Count; i++)
                 {
@@ -801,8 +819,13 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < riseRoots.Count; i++)
                 if (riseRoots[i] != null) riseRoots[i].localScale = originalScales[i];
 
-            // 3) 화면을 완전히 검게 덮은 뒤에만 카메라·책상 크기를 현장 시점으로 전환한다.
-            yield return FadeTransitionCover(true, 0.16f);
+            // 확대가 끝난 프레임에는 반드시 완전한 암전 상태가 되도록 고정한다.
+            if (_transitionFade != null)
+            {
+                fadeColor.a = 1f;
+                _transitionFade.color = fadeColor;
+                _transitionFade.gameObject.SetActive(true);
+            }
             yield return new WaitForSecondsRealtime(0.08f);
 
             Desk.RefreshBoardTop();
