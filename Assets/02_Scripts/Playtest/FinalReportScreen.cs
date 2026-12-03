@@ -405,7 +405,7 @@ namespace CaseFileOmission.Playtest
 
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
-            UpdatePaperRise(_shownLength, full.Length);
+            UpdatePaperRise(_shownLength, full);
 
             // 고정 높이의 텍스트 영역을 사용한다. 글자 하나 입력될 때마다 레이아웃 크기가 달라지지 않도록
             // ContentSizeFitter/자동 글꼴 크기 변경을 사용하지 않아 본문이 깜박이거나 옅어지지 않는다.
