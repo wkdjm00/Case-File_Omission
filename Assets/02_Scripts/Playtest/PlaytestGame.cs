@@ -53,12 +53,6 @@ namespace CaseFileOmission.Playtest
 
         private RectTransform _hudLayer, _modalLayer, _toastLayer, _debugLayer, _worldLayer, _dialogueLayer;
         private Image _transitionFade;
-        private Texture2D _transitionVignetteTexture;
-        private Sprite _transitionVignetteSprite;
-        private Color32[] _transitionVignettePixels;
-        private float[] _transitionVignetteDistances;
-        private const int TransitionVignetteResolution = 128;
-        private const float TransitionVignetteFeather = 0.075f;
         private FieldHud _field;
         private readonly List<GameObject> _hiddenDuringDialogue = new List<GameObject>();
         private PhoneController _phone;
@@ -189,8 +183,8 @@ namespace CaseFileOmission.Playtest
             // 화면 전환 순간에만 사용하는 최상단 검정 페이드 레이어.
             var transitionFadeRect = Ui.Stretch(Ui.Rect(root, "TransitionFade"));
             _transitionFade = transitionFadeRect.gameObject.AddComponent<Image>();
+            _transitionFade.color = new Color(0f, 0f, 0f, 0f);
             _transitionFade.raycastTarget = false;
-            CreateTransitionVignette();
             transitionFadeRect.gameObject.SetActive(false);
 
             if (FindAnyObjectByType<EventSystem>() == null)
@@ -200,90 +194,24 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        /// <summary>화면 가장자리에서 중심으로 조여드는 검정 비네트 텍스처를 만든다.</summary>
-        private void CreateTransitionVignette()
+        private void SetTransitionFadeAlpha(float alpha)
         {
-            int resolution = TransitionVignetteResolution;
-            _transitionVignetteTexture = new Texture2D(resolution, resolution, TextureFormat.RGBA32, false, true)
-            {
-                name = "TransitionVignetteTexture",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.DontSave
-            };
-
-            _transitionVignetteSprite = Sprite.Create(
-                _transitionVignetteTexture,
-                new Rect(0f, 0f, resolution, resolution),
-                new Vector2(0.5f, 0.5f),
-                100f);
-            _transitionVignetteSprite.name = "TransitionVignetteSprite";
-            _transitionVignetteSprite.hideFlags = HideFlags.DontSave;
-            _transitionFade.sprite = _transitionVignetteSprite;
-            _transitionFade.type = Image.Type.Simple;
-            _transitionFade.preserveAspect = false;
-            _transitionFade.color = Color.white;
-
-            int count = resolution * resolution;
-            _transitionVignettePixels = new Color32[count];
-            _transitionVignetteDistances = new float[count];
-            for (int y = 0; y < resolution; y++)
-            {
-                float ny = ((y + 0.5f) / resolution) * 2f - 1f;
-                for (int x = 0; x < resolution; x++)
-                {
-                    float nx = ((x + 0.5f) / resolution) * 2f - 1f;
-                    int index = y * resolution + x;
-
-                    // 모서리까지의 거리를 0~1로 정규화한다. 네 모서리가 가장 먼저 어두워진다.
-                    _transitionVignetteDistances[index] =
-                        Mathf.Clamp01(Mathf.Sqrt(nx * nx + ny * ny) * 0.70710678f);
-                    _transitionVignettePixels[index] = new Color32(0, 0, 0, 0);
-                }
-            }
-
-            _transitionVignetteTexture.SetPixels32(_transitionVignettePixels);
-            _transitionVignetteTexture.Apply(false, false);
+            if (_transitionFade == null) return;
+            _transitionFade.color = new Color(0f, 0f, 0f, Mathf.Clamp01(alpha));
         }
 
-        /// <summary>반경이 작아질수록 검정 영역이 화면 가장자리에서 중심으로 확장된다.</summary>
-        private void SetTransitionVignette(float innerRadius)
+        /// <summary>화면 전체를 같은 밝기로 검게 덮거나 천천히 밝힌다.</summary>
+        private System.Collections.IEnumerator FadeTransitionCover(bool cover, float duration)
         {
-            if (_transitionFade == null || _transitionVignetteTexture == null
-                || _transitionVignettePixels == null || _transitionVignetteDistances == null)
-                return;
-
-            float feather = TransitionVignetteFeather;
-            for (int i = 0; i < _transitionVignettePixels.Length; i++)
-            {
-                float alpha = Mathf.SmoothStep(
-                    innerRadius - feather,
-                    innerRadius + feather,
-                    _transitionVignetteDistances[i]);
-                _transitionVignettePixels[i] = new Color32(0, 0, 0, (byte)Mathf.RoundToInt(alpha * 255f));
-            }
-
-            _transitionVignetteTexture.SetPixels32(_transitionVignettePixels);
-            _transitionVignetteTexture.Apply(false, false);
-            _transitionFade.color = Color.white;
-        }
-
-        /// <summary>완전 암전에서 중심부터 가장자리 순서로 천천히 화면을 연다.</summary>
-        private System.Collections.IEnumerator FadeTransitionVignette(bool brighten, float duration)
-        {
-            if (_transitionFade == null || _transitionVignetteTexture == null) yield break;
-
-            const float clearRadius = 1.12f;
-            const float blackRadius = -0.12f;
-            float fromRadius = brighten ? blackRadius : clearRadius;
-            float toRadius = brighten ? clearRadius : blackRadius;
+            if (_transitionFade == null) yield break;
 
             _transitionFade.gameObject.SetActive(true);
-            SetTransitionVignette(fromRadius);
+            float startAlpha = _transitionFade.color.a;
+            float targetAlpha = cover ? 1f : 0f;
 
             if (duration <= 0f)
             {
-                SetTransitionVignette(toRadius);
+                SetTransitionFadeAlpha(targetAlpha);
             }
             else
             {
@@ -291,14 +219,14 @@ namespace CaseFileOmission.Playtest
                 {
                     float progress = Mathf.Clamp01(elapsed / duration);
                     float eased = Mathf.SmoothStep(0f, 1f, progress);
-                    SetTransitionVignette(Mathf.Lerp(fromRadius, toRadius, eased));
+                    SetTransitionFadeAlpha(Mathf.Lerp(startAlpha, targetAlpha, eased));
                     yield return null;
                 }
 
-                SetTransitionVignette(toRadius);
+                SetTransitionFadeAlpha(targetAlpha);
             }
 
-            if (brighten)
+            if (!cover)
                 _transitionFade.gameObject.SetActive(false);
         }
 
@@ -882,15 +810,12 @@ namespace CaseFileOmission.Playtest
             Quaternion pulledRotation = Quaternion.LookRotation(boardTop - pulledPosition, Vector3.up);
             float pulledFov = Mathf.Clamp(deskFov * 0.48f, 18f, 27f);
 
-            // 카메라가 빠르게 당겨지기 시작하는 후반 구간부터 모서리가 먼저 어두워진다.
-            // 검정 영역은 모서리 → 바깥 가장자리 → 화면 중앙 순서로 확장된다.
+            // 카메라가 후반에 급격히 당겨지는 동안 화면 전체가 균일하게 어두워진다.
             const float pullDuration = 1.0f;
-            const float vignetteStartProgress = 0.44f;
-            const float clearRadius = 1.12f;
-            const float blackRadius = -0.12f;
+            const float fadeStartProgress = 0.44f;
             if (_transitionFade != null)
             {
-                SetTransitionVignette(clearRadius);
+                SetTransitionFadeAlpha(0f);
                 _transitionFade.gameObject.SetActive(true);
             }
 
@@ -906,13 +831,13 @@ namespace CaseFileOmission.Playtest
                     Quaternion.Slerp(deskRotation, pulledRotation, cameraBlend));
                 MainCamera.fieldOfView = Mathf.Lerp(deskFov, pulledFov, cameraBlend);
 
-                // 급가속 구간에 진입한 뒤에만 모서리부터 암전을 시작한다.
+                // 가장자리 효과 없이 화면 전체의 검정 투명도만 동일하게 증가시킨다.
                 if (_transitionFade != null)
                 {
                     float darkProgress = Mathf.Clamp01(
-                        (progress - vignetteStartProgress) / (1f - vignetteStartProgress));
+                        (progress - fadeStartProgress) / (1f - fadeStartProgress));
                     darkProgress = Mathf.SmoothStep(0f, 1f, darkProgress);
-                    SetTransitionVignette(Mathf.Lerp(clearRadius, blackRadius, darkProgress));
+                    SetTransitionFadeAlpha(darkProgress);
                 }
 
                 for (int i = 0; i < riseRoots.Count; i++)
@@ -929,14 +854,14 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < riseRoots.Count; i++)
                 if (riseRoots[i] != null) riseRoots[i].localScale = originalScales[i];
 
-            // 화면 전체가 완전히 검게 된 상태를 먼저 확정한다.
+            // 확대가 끝난 시점에는 화면 전체가 완전히 검은색이어야 한다.
             if (_transitionFade != null)
             {
-                SetTransitionVignette(blackRadius);
+                SetTransitionFadeAlpha(1f);
                 _transitionFade.gameObject.SetActive(true);
             }
 
-            // 암전 상태에서 체스말 시점을 먼저 완성한다. 이후 밝아질 때는 이미 현장 시점이다.
+            // 체스말 시점을 검은 화면 아래에서 먼저 적용한다.
             Desk.RefreshBoardTop();
             GoBoard();
             if (Current == View.Board)
@@ -945,9 +870,9 @@ namespace CaseFileOmission.Playtest
                 MainCamera.fieldOfView = _defaultFov;
             }
 
-            // 완전 암전 상태를 잠시 유지한 다음, 중앙부터 가장자리로 천천히 밝힌다.
-            yield return new WaitForSecondsRealtime(0.38f);
-            yield return FadeTransitionVignette(true, 0.78f);
+            // 체스말 시점을 적용한 채 완전 암전을 약 3초 유지한 다음 천천히 밝힌다.
+            yield return new WaitForSecondsRealtime(3.0f);
+            yield return FadeTransitionCover(false, 1.2f);
 
             _cameraMoving = false;
             _unfoldTransition = false;
@@ -2318,9 +2243,6 @@ namespace CaseFileOmission.Playtest
         {
             if (_autoPlayDiagnosticsActive) EndAutoPlayDiagnostics("PlaytestGame 오브젝트 종료");
             else Application.logMessageReceived -= CaptureAutoPlayUnityLog;
-
-            if (_transitionVignetteSprite != null) Destroy(_transitionVignetteSprite);
-            if (_transitionVignetteTexture != null) Destroy(_transitionVignetteTexture);
         }
 
         private void HandleTemporaryAutoPlayHotkey()

@@ -393,6 +393,8 @@ namespace CaseFileOmission.Playtest
                 }
             // 원본 구조 충돌체는 끄고 가구 Col_* 충돌체는 유지한다.
             // 벽 충돌은 아래 BuildWalls에서 개구부를 반영해 생성한 벽 세그먼트가 담당한다.
+            if (floor != null && floor.GetComponent<Renderer>() != null)
+                FitRoomFloorToLayout(floor, room);
             return floor != null && floor.GetComponent<Renderer>() != null ? floor : null;
         }
 
@@ -574,6 +576,51 @@ namespace CaseFileOmission.Playtest
                 candle.transform.localRotation = Quaternion.identity;
                 candle.transform.localScale = new Vector3(0.4336f, 0.5511f, 0.4336f);
                 // 촛불 프리팹의 콜라이더 설정은 그대로 유지한다.
+            }
+        }
+
+        /// <summary>
+        /// 방 프리팹 바닥 메쉬를 현재 방 사각형에 맞춘다.
+        /// 벽은 RoomRect 기준으로 생성되므로, 예전 크기의 바닥 메쉬를 그대로 두면 벽과 바닥 사이에 틈이 생긴다.
+        /// 기존 재질과 텍스처 밀도는 유지하고 메쉬의 X/Z 크기만 맞춘다.
+        /// </summary>
+        private static void FitRoomFloorToLayout(Transform floor, RoomRect room)
+        {
+            if (floor == null || room == null) return;
+
+            var meshFilter = floor.GetComponent<MeshFilter>();
+            var renderer = floor.GetComponent<Renderer>();
+            if (meshFilter == null || meshFilter.sharedMesh == null || renderer == null)
+            {
+                Debug.LogWarning($"[BoardView] {room.RoomId}: 바닥 메쉬 또는 렌더러를 찾지 못했습니다.");
+                return;
+            }
+
+            Vector3 currentSize = MeshSize(floor);
+            float targetWidth = room.Width + TempLayoutV1.WallThickness;
+            float targetDepth = room.Depth + TempLayoutV1.WallThickness;
+            if (currentSize.x <= 0.0001f || currentSize.z <= 0.0001f)
+            {
+                Debug.LogWarning($"[BoardView] {room.RoomId}: 바닥 메쉬 크기가 0에 가깝습니다. ({currentSize.x:F3}, {currentSize.z:F3})");
+                return;
+            }
+
+            float scaleX = targetWidth / currentSize.x;
+            float scaleZ = targetDepth / currentSize.z;
+            var localScale = floor.localScale;
+            localScale.x *= scaleX;
+            localScale.z *= scaleZ;
+            floor.localScale = localScale;
+
+            // 방마다 프리팹의 원본 바닥 텍스처 반복 밀도가 달라지지 않도록 런타임 머티리얼만 복제해 타일링을 보정한다.
+            if (renderer.sharedMaterial != null)
+            {
+                var fittedMaterial = new Material(renderer.sharedMaterial);
+                Vector2 textureScale = fittedMaterial.mainTextureScale;
+                fittedMaterial.mainTextureScale = new Vector2(
+                    textureScale.x * scaleX,
+                    textureScale.y * scaleZ);
+                renderer.sharedMaterial = fittedMaterial;
             }
         }
 
