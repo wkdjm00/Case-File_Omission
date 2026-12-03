@@ -1698,6 +1698,7 @@ namespace CaseFileOmission.Playtest
 
         private void Update()
         {
+            _boardCameraInputAllowed = false;
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
             var kb = Keyboard.current;
             // 설정에서 키를 바꾸거나 컴퓨터 검색창에 입력 중인 키가 게임 조작으로 전달되지 않게 한다.
@@ -1871,7 +1872,7 @@ namespace CaseFileOmission.Playtest
                 UpdateFieldMarks(blocked);
                 // 대화창이 덮는 화면 아래쪽 HUD(기록·조사 메뉴 버튼)는 대화 중에 숨긴다.
                 foreach (var go in _hiddenDuringDialogue) if (go != null) go.SetActive(!_field.DialogueOpen);
-                if (!_phone.InCall && !_cameraMoving) UpdateBoardCamera(mouseLook);
+                _boardCameraInputAllowed = mouseLook;
             }
             // 대화창의 대사는 클릭뿐 아니라 E로도 넘긴다(사용자 지정, 현장·회의 공통). 대화를 연 E와 같은 프레임에는 넘기지 않는다.
             if (_field.DialogueOpen && GameKeyBindings.WasPressed(kb, GameKeyAction.Interact)
@@ -1899,6 +1900,19 @@ namespace CaseFileOmission.Playtest
             }
         }
 
+
+        /// <summary>
+        /// 현장 카메라는 모든 PieceView.Update가 끝난 뒤 한 번만 갱신한다.
+        /// Update와 F8 이동 대기 코루틴에서 중복 갱신하면 추적 위치가 프레임마다 달라져 흔들린다.
+        /// </summary>
+        private void LateUpdate()
+        {
+            if (Current != View.Board || Session == null || MainCamera == null
+                || (_phone != null && _phone.InCall) || _cameraMoving || _unfoldTransition)
+                return;
+
+            UpdateBoardCamera(_boardCameraInputAllowed);
+        }
 
         // ───────────────────────── 임시 자동 플레이(F8) ─────────────────────────
 
@@ -2580,26 +2594,80 @@ namespace CaseFileOmission.Playtest
                 }
                 yield return new WaitForSecondsRealtime(4.0f);
 
-                // 8. 마지막 최종 보고서: 메인 사건 최종 보고서를 정식 판정 API로 완성한 후 타자기로 출력한다.
+                // 8. 마지막 최종 보고서: 실제 종이·입력란을 먼저 열고, 플레이어 입력과 같은 UI 제출로 빈칸을 완성한다.
                 GoDesk();
                 yield return new WaitForSecondsRealtime(0.8f);
                 Session.PostReport.RestoreStages(PhoneCallStage.NotReached, RebelRecruitmentStage.NotOffered);
-                if (!AutoCompleteFinalReportForTest(out string finalReportFailure))
-                {
-                    AutoPlayTrace("TRAILER_FINAL_REPORT_AUTOCOMPLETE_FAILED",
-                        finalReportFailure ?? "최종 보고서 자동 완성 실패", true);
-                }
 
                 FocusDesk(DeskObjectKind.Typewriter, () => OpenWindow(_finalReport.Open));
-                float typewriterDeadline = Time.realtimeSinceStartup + 90f;
+                float typewriterDeadline = Time.realtimeSinceStartup + 240f;
                 while ((_cameraMoving || (_finalReport != null && !_finalReport.IsOpen))
                     && Time.realtimeSinceStartup < typewriterDeadline)
                     yield return null;
-                yield return null; // TypewriterText.Start()가 실행된 다음 타이핑 상태를 읽는다.
-                while (_finalReport != null && _finalReport.IsTyping
-                    && Time.realtimeSinceStartup < typewriterDeadline)
+
+                if (_finalReport == null || !_finalReport.IsOpen)
+                {
+                    AutoPlayTrace("TRAILER_FINAL_REPORT_OPEN_FAILED",
+                        "최종 보고서 화면을 열지 못해 타자기 입력을 시작할 수 없습니다.", true);
+                    yield break;
+                }
+
+                // 종이에 현재까지의 문장이 실제 타자기 애니메이션으로 인쇄될 때까지 기다린다.
+                yield return null;
+                while (_finalReport.IsTyping && Time.realtimeSinceStartup < typewriterDeadline)
                     yield return null;
-                yield return new WaitForSecondsRealtime(5.0f);
+
+                int typedAnswerCount = 0;
+                while (!Session.FinalReport.Report.IsComplete
+                    && typedAnswerCount < 64
+                    && Time.realtimeSinceStartup < typewriterDeadline)
+                {
+                    while (!_finalReport.CanEnterTrailerAnswer
+                        && !Session.FinalReport.Report.IsComplete
+                        && Time.realtimeSinceStartup < typewriterDeadline)
+                        yield return null;
+
+                    if (Session.FinalReport.Report.IsComplete) break;
+                    if (!_finalReport.CanEnterTrailerAnswer) break;
+
+                    string answer = _finalReport.NextTrailerAnswer;
+                    if (string.IsNullOrWhiteSpace(answer))
+                    {
+                        AutoPlayTrace("TRAILER_FINAL_REPORT_NO_ANSWER",
+                            "현재 보고서 빈칸에서 입력할 정답 단서를 찾지 못했습니다.", true);
+                        break;
+                    }
+
+                    // 실제 TMP_InputField에 한 글자씩 표시한 뒤, 그 입력란의 Enter 제출 이벤트를 호출한다.
+                    yield return _finalReport.TypeAnswerForTrailer(answer, 0.085f);
+                    typedAnswerCount++;
+
+                    // 오답·부분 입력·빈칸 완료에 대한 반응은 FinalReportScreen.SubmitInput이 처리한다.
+                    // 완료된 구간은 단서 글씨 퇴장 → 새 종이 본문 인쇄 → 다음 입력란 생성 순서를 기다린다.
+                    yield return null;
+                    float nextInputDeadline = Mathf.Min(typewriterDeadline, Time.realtimeSinceStartup + 30f);
+                    while (!Session.FinalReport.Report.IsComplete
+                        && (!_finalReport.CanEnterTrailerAnswer || _finalReport.IsTyping)
+                        && Time.realtimeSinceStartup < nextInputDeadline)
+                        yield return null;
+                    yield return new WaitForSecondsRealtime(0.25f);
+                    while (_finalReport.IsTyping && Time.realtimeSinceStartup < typewriterDeadline)
+                        yield return null;
+                }
+
+                if (!Session.FinalReport.Report.IsComplete)
+                {
+                    AutoPlayTrace("TRAILER_FINAL_REPORT_TYPING_FAILED",
+                        $"실제 입력 UI로 최종 보고서를 완성하지 못했습니다. 입력 시도={typedAnswerCount}; " +
+                        $"완료 빈칸={Session.FinalReport.Report.Blanks.Count(b => b.IsFilled)}/{Session.FinalReport.Report.Blanks.Count}.",
+                        true);
+                }
+                else
+                {
+                    AutoPlayTrace("TRAILER_FINAL_REPORT_TYPED",
+                        $"실제 입력란에 {typedAnswerCount}개 정답을 한 글자씩 입력하고 Enter 제출로 보고서를 완성했습니다.", true);
+                    yield return new WaitForSecondsRealtime(2.0f);
+                }
 
                 // 9. 암전 후 조직의 마지막 대사. 이 검은 화면을 유지한 채 영상 녹화를 마친다.
                 yield return ShowTrailerBlackText(
@@ -2813,8 +2881,6 @@ namespace CaseFileOmission.Playtest
             float deadline = Time.realtimeSinceStartup + timeoutSeconds;
             while (piece != null && piece.IsMoving && Time.realtimeSinceStartup < deadline)
             {
-                if (Current == View.Board && MainCamera != null)
-                    UpdateBoardCamera(false);
                 yield return null;
             }
 
@@ -2827,8 +2893,6 @@ namespace CaseFileOmission.Playtest
             float settleUntil = Time.realtimeSinceStartup + 0.22f;
             while (Time.realtimeSinceStartup < settleUntil)
             {
-                if (Current == View.Board && MainCamera != null)
-                    UpdateBoardCamera(false);
                 yield return null;
             }
         }
@@ -2839,8 +2903,6 @@ namespace CaseFileOmission.Playtest
             float deadline = Time.realtimeSinceStartup + timeoutSeconds;
             while (Board != null && Board.IsAnyPieceMoving && Time.realtimeSinceStartup < deadline)
             {
-                if (Current == View.Board && MainCamera != null)
-                    UpdateBoardCamera(false);
                 yield return null;
             }
 
@@ -3973,6 +4035,44 @@ namespace CaseFileOmission.Playtest
         /// 탐사 카메라(사용자 지정): 캐릭터를 중심으로 마우스를 움직이면 좌우·위아래로 돈다(커서 잠금 상태).
         /// 위아래는 18~32도 사이에서 조금만 조절한다. 휠로 거리를 조절한다. 시작은 캐릭터 뒤쪽.
         /// </summary>
+        /// <summary>
+        /// 벽이 플레이어 바로 뒤에 있을 때 벽 충돌 보정이 카메라를 플레이어 중심까지 밀어 넣지 않도록 한다.
+        /// 양쪽 어깨 방향으로 우회 위치를 검사하고, 가능한 위치 중 현재 카메라와 가까운 쪽을 유지한다.
+        /// 충돌체를 만들거나 프리팹 콜라이더 값을 바꾸지 않는다.
+        /// </summary>
+        private Vector3 ResolveBoardCameraPosition(Vector3 focus, Vector3 desired, Vector3 current)
+        {
+            if (Board == null) return desired;
+
+            Vector3 direct = Board.ResolveCameraPosition(focus, desired);
+            float minimumPlayerClearance = Mathf.Max(0.9f, PlayerRadius * 2.2f);
+            float minimumSqr = minimumPlayerClearance * minimumPlayerClearance;
+            if ((direct - focus).sqrMagnitude >= minimumSqr)
+                return direct;
+
+            Vector3 cameraRight = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.right;
+            const float shoulderOffset = 0.75f;
+            Vector3 left = Board.ResolveCameraPosition(focus, desired - cameraRight * shoulderOffset);
+            Vector3 right = Board.ResolveCameraPosition(focus, desired + cameraRight * shoulderOffset);
+            bool leftSafe = (left - focus).sqrMagnitude >= minimumSqr;
+            bool rightSafe = (right - focus).sqrMagnitude >= minimumSqr;
+
+            if (leftSafe && rightSafe)
+                return (left - current).sqrMagnitude <= (right - current).sqrMagnitude ? left : right;
+            if (leftSafe) return left;
+            if (rightSafe) return right;
+
+            Vector3 raised = Board.ResolveCameraPosition(focus, desired + Vector3.up * 0.85f);
+            if ((raised - focus).sqrMagnitude >= minimumSqr)
+                return raised;
+
+            // 좁은 벽 틈에서 우회 경로가 전부 막혀도 카메라가 플레이어 몸체 안에 머무르지 않게 한다.
+            Vector3 fallbackDirection = (direct - focus).normalized;
+            if (fallbackDirection.sqrMagnitude < 0.0001f)
+                fallbackDirection = (desired - focus).normalized;
+            return focus + fallbackDirection * minimumPlayerClearance;
+        }
+
         private void UpdateBoardCamera(bool allowInput)
         {
             var me = Board.PlayerPiece(Session);
@@ -3985,15 +4085,16 @@ namespace CaseFileOmission.Playtest
                 _camPitch = Mathf.Clamp(_camPitch - delta.y * MouseLookSensitivity, CamPitchMin, CamPitchMax);
                 float scroll = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(scroll) > 0.01f)
-                    _camDistance = Mathf.Clamp(_camDistance - Mathf.Sign(scroll) * 0.6f, 1.8f, 12f);
+                    _camDistance = Mathf.Clamp(_camDistance - Mathf.Sign(scroll) * 0.6f, 2.4f, 12f);
             }
             CameraPose(me, out var pos, out var rot);
             var focus = me.position + Vector3.up * (Rooms.TempLayoutV1.PlayerHeight * 0.6f);
             var t = MainCamera.transform;
             float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
-            var smoothedPosition = Vector3.Lerp(t.position, pos, k);
-            // 보간 중에도 벽을 통과하지 않도록 실제 카메라 위치를 한 번 더 제한한다.
-            if (Board != null) smoothedPosition = Board.ResolveCameraPosition(focus, smoothedPosition);
+            var safeDesiredPosition = ResolveBoardCameraPosition(focus, pos, t.position);
+            var smoothedPosition = Vector3.Lerp(t.position, safeDesiredPosition, k);
+            // 보간 중에도 벽과 플레이어 몸체 안으로 들어가지 않도록 최종 위치를 다시 확인한다.
+            smoothedPosition = ResolveBoardCameraPosition(focus, smoothedPosition, t.position);
             t.position = smoothedPosition;
             t.rotation = Quaternion.LookRotation(focus - t.position);
             _boardCamPos = t.position;
