@@ -232,7 +232,11 @@ namespace CaseFileOmission.Contracts
         /// </summary>
         public OrganizationConditionType PickFeasibleCondition(ContractInstance instance, OrganizationConditionType previousConditionType)
         {
-            var feasible = ExampleConditionTypes.Where(t => IsConditionFeasible(t, instance)).ToList();
+            var allowedTypes = _config.AllowedOrganizationConditionTypes;
+            var feasible = ExampleConditionTypes
+                .Where(t => (allowedTypes == null || allowedTypes.Count == 0 || allowedTypes.Contains(t))
+                            && IsConditionFeasible(t, instance))
+                .ToList();
             if (feasible.Count == 0)
                 return OrganizationConditionType.None;
 
