@@ -70,7 +70,11 @@ namespace CaseFileOmission.Playtest
         /// <summary>단계 목록 뒤에 단계를 더한다(선택지 콜백 안에서 다음 대사를 이어 붙일 때).</summary>
         public void Append(params CallStep[] steps) => _steps.AddRange(steps);
 
-        public void StartCall(IEnumerable<CallStep> steps, Action onFinished)
+        public void StartCall(
+            IEnumerable<CallStep> steps,
+            Action onFinished,
+            float autoAdvanceSeconds = 0f,
+            int autoChoiceIndex = -1)
         {
             if (InCall) return;
             InCall = true;
@@ -78,7 +82,38 @@ namespace CaseFileOmission.Playtest
             _steps.AddRange(steps);
             _index = -1;
             _onFinished = onFinished;
+            _ui?.ConfigureAutoAdvance(autoAdvanceSeconds, autoChoiceIndex);
             StartCoroutine(BeginRoutine());
+        }
+
+        /// <summary>F8 트레일러를 중단할 때 전화 UI·수화기·카메라를 정리한다.</summary>
+        public void CancelCall()
+        {
+            if (!InCall) return;
+            StopAllCoroutines();
+            InCall = false;
+            _steps.Clear();
+            _onFinished = null;
+            _ui?.HideAll();
+            _ui?.ConfigureAutoAdvance(0f, -1);
+            if (isActiveAndEnabled)
+                StartCoroutine(CancelReturnRoutine());
+        }
+
+        private IEnumerator CancelReturnRoutine()
+        {
+            while (_handset != null && _handset.IsBusy)
+                yield return null;
+
+            if (_handset != null && _handset.IsLifted)
+            {
+                _handset.HangUp();
+                while (_handset.IsBusy) yield return null;
+            }
+
+            if (_hasHomePose && _camera != null)
+                yield return MoveCamera(_homePos, _homeRot, _homeFov);
+            _hasHomePose = false;
         }
 
         private Vector3? _focusPos;
@@ -87,6 +122,7 @@ namespace CaseFileOmission.Playtest
         private Vector3? _returnPos;
         private Quaternion _returnRot;
         private float _returnFov;
+        private bool _hasHomePose;
 
         /// <summary>통화할 때 카메라가 갈 구도(메인화면 Blender 확인용 카메라 Check_Telephone). 지정하지 않으면 전화기 크기로 계산한다.</summary>
         public void SetFocus(Vector3 position, Quaternion rotation, float fov)
@@ -110,6 +146,7 @@ namespace CaseFileOmission.Playtest
             _homePos = _camera.transform.position;
             _homeRot = _camera.transform.rotation;
             _homeFov = _camera.fieldOfView;
+            _hasHomePose = true;
             if (_returnPos.HasValue)
             {
                 _homePos = _returnPos.Value;
@@ -176,6 +213,8 @@ namespace CaseFileOmission.Playtest
         {
             yield return MoveCamera(_homePos, _homeRot, _homeFov);
             InCall = false;
+            _hasHomePose = false;
+            _ui?.ConfigureAutoAdvance(0f, -1);
             var done = _onFinished;
             _onFinished = null;
             done?.Invoke();
