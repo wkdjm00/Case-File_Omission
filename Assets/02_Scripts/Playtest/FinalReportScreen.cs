@@ -69,6 +69,7 @@ namespace CaseFileOmission.Playtest
         public FinalReportScreen(PlaytestGame g) => _g = g;
         private GameSession S => _g.Session;
         public bool IsOpen => _paperCanvasObject != null;
+        public bool IsTyping => _typewriter != null && _typewriter.IsTyping;
 
         public void Open()
         {
