@@ -498,6 +498,9 @@ namespace CaseFileOmission.Playtest
 
                 Transform VisualObjectRoot(Transform item)
                 {
+                    if (item == null) return null;
+
+                    // 그룹(Furniture/Decor/Props)이 있는 프리팹은 해당 그룹 바로 아래의 가구 단위로 찾는다.
                     foreach (var section in visualSections)
                     {
                         if (item != section && !item.IsChildOf(section)) continue;
@@ -506,7 +509,15 @@ namespace CaseFileOmission.Playtest
                             top = top.parent;
                         return top.parent == section ? top : item;
                     }
-                    return null;
+
+                    // 일부 방 프리팹은 가구가 그룹 없이 roomRoot 바로 아래에 저장되어 있다.
+                    // 이 구조도 문 앞 영역과 겹치면 실제 가구 오브젝트 전체를 숨긴다.
+                    Transform rootItem = item;
+                    while (rootItem.parent != null && rootItem.parent != roomRoot)
+                        rootItem = rootItem.parent;
+                    if (rootItem.parent != roomRoot || IsStructuralRoomGroup(rootItem.name))
+                        return null;
+                    return rootItem;
                 }
 
                 var renderers = roomRoot.GetComponentsInChildren<Renderer>(true)
@@ -1979,10 +1990,10 @@ namespace CaseFileOmission.Playtest
                 // 사용자 제공 스프라이트(2026-12-01): 머리 자리에 카메라를 보는 그림을 띄우고 8프레임을 돌린다.
                 var go = new GameObject("FaceObject_" + face);
                 go.transform.SetParent(piece.transform.GetChild(0), false);
-                // 머리 이미지를 기존 높이의 약 절반까지 낮추고, 말의 앞쪽으로 조금 이동한다.
+                // NPC·경찰 몸체 높이(약 0.8 m)에 맞춰 얼굴을 머리 위치로 올린다.
                 go.transform.localPosition = new Vector3(
                     0,
-                    PieceTargetHeight * 0.4f + FaceSpriteSize * 0.25f + FaceSpriteGap * 0.5f,
+                    PieceTargetHeight * 0.65f + FaceSpriteSize * 0.25f + FaceSpriteGap * 0.5f,
                     FaceSpriteSize * 0.3f);
                 var sr = go.AddComponent<SpriteRenderer>();
                 var frames = FaceFrames(sheet);
@@ -1997,8 +2008,8 @@ namespace CaseFileOmission.Playtest
             var head = VisualOnlyMeshFactory.Create(FaceShape(face));
             head.name = "FaceObject_" + face;
             head.transform.SetParent(piece.transform.GetChild(0), false);
-            // 임시 도형 머리도 스프라이트와 같은 기준으로 절반 정도 낮추고 앞쪽으로 이동한다.
-            head.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.4f + 0.06f, 0.12f);
+            // 임시 도형 머리도 스프라이트와 같은 높이로 올려 몸체의 머리 위치에 맞춘다.
+            head.transform.localPosition = new Vector3(0, PieceTargetHeight * 0.65f + 0.06f, 0.12f);
             head.transform.localScale = Vector3.one * 0.22f;
             head.GetComponent<Renderer>().material = MakeMaterial(FaceColor(face));
             // 오브젝트 이름은 판 위에 띄우지 않는다(좁은 방에서 인물 이름표와 겹침). 말을 클릭한 행동 아이콘 창에 표시한다.
@@ -2099,18 +2110,14 @@ namespace CaseFileOmission.Playtest
 
         public void HighlightRooms(GameSession s)
         {
-            string here = s.PlayerRoom;
+            // 바닥에는 현재 방·이동 가능 구역을 구분하는 색을 덧씌우지 않는다.
+            // 방 프리팹의 원본 재질과 텍스처, 임시 바닥의 기본 색만 유지한다.
             foreach (var pair in _floors)
             {
-                // 프리팹 바닥은 색 보정도 하지 않는다. 저장된 텍스처·재질·UV를 그대로 둔다.
-                if (HasRoomPrefab(pair.Key)) continue;
-
-                var c = _floorColors[pair.Key];
-                if (here != null && pair.Key != here && s.Rooms.RoomExists(pair.Key) && s.Rooms.AreConnected(here, pair.Key))
-                    c = Color.Lerp(c, new Color(0.4f, 0.75f, 0.45f), 0.35f);
-                pair.Value.material.color = c;
+                if (pair.Value == null || HasRoomPrefab(pair.Key)) continue;
+                pair.Value.material.color = _floorColors[pair.Key];
             }
-            // 사건 현장 붉은 원판은 모델링하지 않은 표시라 두지 않는다(사용자 지정 2026-12-01).
+            // 사건 현장 붉은 원판과 이동 가능 구역 색상 표시는 사용하지 않는다.
         }
 
         private static Font _worldTextFont;
