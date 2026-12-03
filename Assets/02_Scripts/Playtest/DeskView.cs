@@ -534,6 +534,8 @@ namespace CaseFileOmission.Playtest
                     .ToArray();
                 if (activeExtras.Length == 1)
                     focusCamera = activeExtras[0];
+                else if (cameras.Length == 1)
+                    focusCamera = cameras[0];
             }
 
             if (focusCamera != null)
