@@ -827,11 +827,11 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>제출 도장: 오른쪽 끝의 붉은 잉크 테두리 글자(살짝 기울임). 마우스를 올리면 진해진다.</summary>
-        internal static void Stamp(RectTransform row, string label, UnityEngine.Events.UnityAction onClick)
+        internal static void Stamp(RectTransform row, string label, UnityEngine.Events.UnityAction onClick, float width = 96f)
         {
             var rt = Ui.Rect(row, "Stamp:" + label);
             rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
-            rt.sizeDelta = new Vector2(96, 34);
+            rt.sizeDelta = new Vector2(width, 34);
             rt.anchoredPosition = new Vector2(-6, 0);
             rt.localRotation = Quaternion.Euler(0, 0, 4f);
             var hit = rt.gameObject.AddComponent<Image>();
