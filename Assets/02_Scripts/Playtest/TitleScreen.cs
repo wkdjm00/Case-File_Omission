@@ -64,13 +64,13 @@ namespace CaseFileOmission.Playtest
             _layer = null;
         }
 
-        /// <summary>W/S·↑/↓로 고르고 Enter·Space로 실행한다.</summary>
+        /// <summary>설정 화면에서 변경한 메뉴 위·아래·확인 키를 사용한다.</summary>
         public void HandleKeys(Keyboard kb)
         {
             if (!IsOpen || kb == null || _items.Length == 0) return;
-            if (kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame) Move(-1);
-            if (kb.sKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame) Move(1);
-            if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) Activate(_selected);
+            if (GameKeyBindings.WasPressed(kb, GameKeyAction.MenuUp)) Move(-1);
+            if (GameKeyBindings.WasPressed(kb, GameKeyAction.MenuDown)) Move(1);
+            if (GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm)) Activate(_selected);
         }
 
         private void Move(int dir)
