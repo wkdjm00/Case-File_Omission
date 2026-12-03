@@ -449,18 +449,21 @@ namespace CaseFileOmission.Playtest
                 RoomRect room = TempLayoutV1.GetRoom(roomId);
                 if (roomRoot == null || room == null) continue;
 
-                var openings = new List<(Vector3 point, string neighbor)>();
+                var openings = new List<(Vector3 point, string neighbor, float width)>();
                 foreach (var door in TempLayoutV1.Doors)
                 {
                     if (door.RoomA == roomId)
-                        openings.Add((new Vector3(door.AX, 0f, door.AZ), door.RoomB));
+                        openings.Add((new Vector3(door.AX, 0f, door.AZ), door.RoomB, door.Width));
                     if (door.RoomB == roomId)
-                        openings.Add((new Vector3(door.BX, 0f, door.BZ), door.RoomA));
+                        openings.Add((new Vector3(door.BX, 0f, door.BZ), door.RoomA, door.Width));
                 }
                 if (openings.Count == 0) continue;
 
-                float playerWidth = TempLayoutV1.PlayerCollisionRadius * 2f;
-                float clearDepth = playerWidth;
+                // 예전의 플레이어 반경만큼만 비우던 좁은 영역 대신, 실제 문 폭에 여유를 더하고
+                // 방 안쪽으로도 충분한 깊이를 확보해 입구를 가리는 가구·소품을 통째로 치운다.
+                const float clearDepth = 1.35f;
+                const float edgeMargin = 0.2f;
+                float clearHeight = Mathf.Max(TempLayoutV1.DoorHeight, 2.0f);
                 var clearZones = new List<Bounds>();
                 foreach (var opening in openings)
                 {
@@ -471,11 +474,16 @@ namespace CaseFileOmission.Playtest
                     if (inward.sqrMagnitude < 0.0001f) continue;
                     inward.Normalize();
 
+                    float openingWidth = Mathf.Max(
+                        opening.width + edgeMargin * 2f,
+                        TempLayoutV1.PlayerCollisionRadius * 2f + edgeMargin);
                     bool joinedAlongX = Mathf.Abs(room.CenterX - neighbor.CenterX) > Mathf.Abs(room.CenterZ - neighbor.CenterZ);
                     Vector3 size = joinedAlongX
-                        ? new Vector3(clearDepth, 2.2f, playerWidth)
-                        : new Vector3(playerWidth, 2.2f, clearDepth);
-                    Vector3 center = opening.point + inward * (clearDepth * 0.5f + 0.05f) + Vector3.up;
+                        ? new Vector3(clearDepth, clearHeight, openingWidth)
+                        : new Vector3(openingWidth, clearHeight, clearDepth);
+                    Vector3 center = opening.point
+                        + inward * (clearDepth * 0.5f + 0.03f)
+                        + Vector3.up * (clearHeight * 0.5f);
                     clearZones.Add(new Bounds(center, size));
                 }
                 if (clearZones.Count == 0) continue;
@@ -520,10 +528,16 @@ namespace CaseFileOmission.Playtest
                 {
                     foreach (var collider in colliderRoot.GetComponentsInChildren<Collider>(true))
                     {
-                        if (collider == null || !collider.gameObject.name.StartsWith("Col_", StringComparison.Ordinal))
-                            continue;
+                        if (collider == null) continue;
+
+                        string colliderObjectName = collider.gameObject.name;
+                        bool structuralCollider = colliderObjectName == "Floor"
+                            || colliderObjectName == "Ceiling"
+                            || colliderObjectName.StartsWith("Wall_", StringComparison.Ordinal);
+                        if (structuralCollider) continue;
                         if (!clearZones.Any(zone => zone.Intersects(collider.bounds))) continue;
 
+                        // Collider 설정값은 수정하지 않는다. 입구를 가로막는 충돌체 오브젝트만 비활성화한다.
                         Bounds proxyBounds = collider.bounds;
                         collider.gameObject.SetActive(false);
 

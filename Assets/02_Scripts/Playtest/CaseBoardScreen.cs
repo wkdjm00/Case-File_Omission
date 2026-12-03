@@ -166,65 +166,65 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         private void CalculateCameraSafeBounds()
         {
+            // 시작값은 판의 안쪽 테두리다. 카메라가 실제로 볼 수 있는 범위와 교차해 최종 배치 범위를 얻는다.
             float minX = CaseBoardState.EdgeMargin;
             float maxX = 1f - CaseBoardState.EdgeMargin;
             float minY = CaseBoardState.EdgeMargin;
             float maxY = 1f - CaseBoardState.EdgeMargin;
 
             var camera = _g.ActiveViewCamera;
-            bool projected = camera != null && _surfaceWidth > 0.001f && _surfaceHeight > 0.001f;
-            if (projected)
+            bool hasCameraProjection = camera != null && _surfaceWidth > 0.001f && _surfaceHeight > 0.001f;
+            if (hasCameraProjection)
             {
                 const float viewportInset = 0.08f;
-                Vector2[] viewportCorners =
-                {
-                    new Vector2(viewportInset, viewportInset),
-                    new Vector2(1f - viewportInset, viewportInset),
-                    new Vector2(1f - viewportInset, 1f - viewportInset),
-                    new Vector2(viewportInset, 1f - viewportInset)
-                };
-
+                const int samplesPerAxis = 9;
                 var plane = new Plane(_normal, _surfaceCenter);
                 float viewMinX = float.PositiveInfinity;
                 float viewMaxX = float.NegativeInfinity;
                 float viewMinY = float.PositiveInfinity;
                 float viewMaxY = float.NegativeInfinity;
+                int validSamples = 0;
 
-                foreach (var viewportPoint in viewportCorners)
+                // 일부 화면 모서리는 기울어진 보드 평면 뒤에 놓일 수 있으므로,
+                // 화면 안쪽의 여러 지점을 샘플링해 실제로 보이는 보드 범위만 수집한다.
+                for (int yIndex = 0; yIndex < samplesPerAxis; yIndex++)
                 {
-                    Ray viewRay = camera.ViewportPointToRay(new Vector3(viewportPoint.x, viewportPoint.y, 0f));
-                    if (!plane.Raycast(viewRay, out float distance) || distance <= 0f)
+                    float viewportY = Mathf.Lerp(viewportInset, 1f - viewportInset,
+                        yIndex / (float)(samplesPerAxis - 1));
+                    for (int xIndex = 0; xIndex < samplesPerAxis; xIndex++)
                     {
-                        projected = false;
-                        break;
-                    }
+                        float viewportX = Mathf.Lerp(viewportInset, 1f - viewportInset,
+                            xIndex / (float)(samplesPerAxis - 1));
+                        Ray viewRay = camera.ViewportPointToRay(new Vector3(viewportX, viewportY, 0f));
+                        if (!plane.Raycast(viewRay, out float distance) || distance <= 0f)
+                            continue;
 
-                    Vector3 hit = viewRay.GetPoint(distance);
-                    Vector3 delta = hit - _surfaceCenter;
-                    float x = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
-                    float y = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
-                    viewMinX = Mathf.Min(viewMinX, x);
-                    viewMaxX = Mathf.Max(viewMaxX, x);
-                    viewMinY = Mathf.Min(viewMinY, y);
-                    viewMaxY = Mathf.Max(viewMaxY, y);
+                        Vector3 hit = viewRay.GetPoint(distance);
+                        Vector3 delta = hit - _surfaceCenter;
+                        float x = Vector3.Dot(delta, _right) / _surfaceWidth + 0.5f;
+                        float y = Vector3.Dot(delta, _up) / _surfaceHeight + 0.5f;
+                        viewMinX = Mathf.Min(viewMinX, x);
+                        viewMaxX = Mathf.Max(viewMaxX, x);
+                        viewMinY = Mathf.Min(viewMinY, y);
+                        viewMaxY = Mathf.Max(viewMaxY, y);
+                        validSamples++;
+                    }
                 }
 
-                if (projected)
+                if (validSamples > 0)
                 {
                     minX = Mathf.Max(minX, viewMinX);
                     maxX = Mathf.Min(maxX, viewMaxX);
                     minY = Mathf.Max(minY, viewMinY);
                     maxY = Mathf.Min(maxY, viewMaxY);
                 }
-            }
-
-            // 투영 계산이 안 되는 카메라에서도 판 테두리에 붙지 않는 중앙 배치를 유지한다.
-            if (!projected || maxX <= minX || maxY <= minY)
-            {
-                minX = 0.16f;
-                maxX = 0.84f;
-                minY = 0.18f;
-                maxY = 0.82f;
+                else
+                {
+                    // 카메라와 보드 면이 교차하지 않을 땐 화면 밖에 종이를 흩뿌리지 않도록 중앙에만 제한한다.
+                    minX = maxX = 0.5f;
+                    minY = maxY = 0.5f;
+                    Debug.LogWarning("[CaseBoard] 현재 메인 카메라의 화면 안쪽과 사건보드 표면이 교차하지 않습니다. 보드 카메라 구도를 확인하세요.");
+                }
             }
 
             float worldScale = _surfaceWidth / CanvasPixelWidth;
@@ -242,13 +242,16 @@ namespace CaseFileOmission.Playtest
             minY += cardHalfExtentY + boardFrameMargin;
             maxY -= cardHalfExtentY + boardFrameMargin;
 
-            // 보드가 화면에 매우 좁게 잡힌 경우에는 카드가 잘리지 않는 안전한 중앙 영역으로 제한한다.
-            if (maxX - minX < 0.12f || maxY - minY < 0.12f)
+            // 뷰포트가 좁아도 임의의 전체 판 범위로 확대하지 않는다. 범위가 교차했다면 그 범위를 그대로 유지한다.
+            if (maxX < minX)
             {
-                minX = 0.20f;
-                maxX = 0.80f;
-                minY = 0.22f;
-                maxY = 0.78f;
+                float centerX = Mathf.Clamp((minX + maxX) * 0.5f, CaseBoardState.EdgeMargin, 1f - CaseBoardState.EdgeMargin);
+                minX = maxX = centerX;
+            }
+            if (maxY < minY)
+            {
+                float centerY = Mathf.Clamp((minY + maxY) * 0.5f, CaseBoardState.EdgeMargin, 1f - CaseBoardState.EdgeMargin);
+                minY = maxY = centerY;
             }
 
             _cameraMinX = minX;
@@ -365,6 +368,8 @@ namespace CaseFileOmission.Playtest
 
             string title;
             Texture2D clueTexture = null;
+            RectTransform captionParent = card;
+            Vector4 captionAnchors = new Vector4(0.08f, 0.15f, 0.92f, 0.34f);
             bool mainCaseNameOnly = CaseBoardState.TryGetMainCaseClueName(item.ItemId, out var mainCaseClueName);
             if (item.BoardDecorationOnly)
             {
@@ -397,16 +402,16 @@ namespace CaseFileOmission.Playtest
                     photoFrameCenterX + halfFrameWidth,
                     photoFrameCenterY + halfFrameHeight);
 
-                // 보고서 화면과 같은 표시 함수를 사용해 보고서_단서이미지 텍스처 프레임을 유지한다.
+                // 프레임과 사진·이름은 ReportScreen의 실제 단서 사진 레이아웃을 그대로 따른다.
                 ReportScreen.Sheet(photoFrame, art.ReportPhoto, CluePhotoUv, ReportScreen.TabPaper);
                 var frameGraphic = photoFrame.GetComponent<Graphic>();
                 if (frameGraphic != null) frameGraphic.raycastTarget = false;
                 photoFrame.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
 
+                // 사진은 프레임 안의 사진 구멍에, 이름은 프레임 자체의 아래쪽 캡션 영역에 둔다.
                 if (clueTexture != null)
                 {
-                    // 사진은 텍스처 안쪽에 조금 더 여백을 두고 넣어, 바깥 프레임이 가려지지 않게 한다.
-                    var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.14f, 0.24f, 0.86f, 0.88f);
+                    var picture = Ui.Anchor(Ui.Rect(photoFrame, "ClueImage"), 0.09f, 0.20f, 0.88f, 0.915f);
                     var raw = picture.gameObject.AddComponent<RawImage>();
                     raw.texture = clueTexture;
                     raw.raycastTarget = false;
@@ -414,11 +419,14 @@ namespace CaseFileOmission.Playtest
                     fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
                     fit.aspectRatio = (float)clueTexture.width / Mathf.Max(1, clueTexture.height);
                 }
+
+                captionParent = photoFrame;
+                captionAnchors = new Vector4(0.08f, 0.04f, 0.92f, 0.18f);
             }
 
-            // 이름은 축소된 사진 프레임 바로 아래, 카드의 가로 중앙에만 표시한다.
-            var label = Ui.Label(card, title, 15, ReportScreen.Ink, TextAnchor.MiddleCenter);
-            Ui.Anchor(label.rectTransform, 0.08f, 0.15f, 0.92f, 0.34f);
+            // 일반 자료는 사진 프레임 맨 아래 캡션 칸에, 이미지 없는 메인사건 단서는 종이 중앙에 이름만 표시한다.
+            var label = Ui.Label(captionParent, title, 15, ReportScreen.Ink, TextAnchor.MiddleCenter);
+            Ui.Anchor(label.rectTransform, captionAnchors.x, captionAnchors.y, captionAnchors.z, captionAnchors.w);
             label.enableAutoSizing = true;
             label.fontSizeMin = 9;
             label.fontSizeMax = 15;
