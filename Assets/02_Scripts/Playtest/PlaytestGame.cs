@@ -3653,8 +3653,18 @@ namespace CaseFileOmission.Playtest
                                 participantRoundFinished = true;
                                 RecordAutoPlayAction("플레이어 차례 종료", true, "NPC와 경찰 반응 차례 진행");
                                 AfterStateChange(false);
-                                _meeting.RefreshAfterAutomatedAction();
-                                yield return new WaitForSeconds(0.08f);
+                                if (_trailerRecordingMode)
+                                {
+                                    // GameSession.EndPlayerTurn이 실제로 실행한 NPC·경찰 카드와 발언을 화면에 표시한다.
+                                    _meeting.ShowAutomatedParticipantTurn();
+                                    if (_field.DialogueOpen)
+                                        yield return AdvanceTrailerDialogue(1.25f);
+                                }
+                                else
+                                {
+                                    _meeting.RefreshAfterAutomatedAction();
+                                    yield return new WaitForSeconds(0.04f);
+                                }
                                 continue;
                             }
                             RecordAutoPlayAction("플레이어 차례 종료", false, PlaytestTexts.Failure(turnResult.Failure));
@@ -3663,6 +3673,12 @@ namespace CaseFileOmission.Playtest
                     }
 
                     string cardId = session.MeetingFlow.PlayerHand[0];
+                    if (_trailerRecordingMode)
+                    {
+                        _meeting.PreviewAutomatedCard(cardId);
+                        yield return new WaitForSecondsRealtime(0.42f);
+                    }
+
                     var cardResult = session.PresentCard(cardId, CaseFileOmission.Meeting.CardManipulation.None,
                         lying: false, hasSupportingEvidence: AutoPlayHasSupportingEvidence(cardId));
                     if (!cardResult.Success)
