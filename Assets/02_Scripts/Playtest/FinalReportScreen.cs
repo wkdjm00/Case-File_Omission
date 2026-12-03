@@ -56,6 +56,7 @@ namespace CaseFileOmission.Playtest
         private GameObject _generatedPaperPlane;
         private RectTransform _paper;
         private RectTransform _documentLayer;
+        private RectTransform _entryPanelRoot;
         private ScrollRect _scroll;
         private TMPro.TMP_InputField _input;
         private TMPro.TMP_Text _statusLabel;
@@ -117,6 +118,10 @@ namespace CaseFileOmission.Playtest
             _runtimePaperMaterial = null;
             _generatedPaperPlane = null;
             _hasOriginalPaperSurfacePosition = false;
+
+            if (_entryPanelRoot != null)
+                UnityEngine.Object.Destroy(_entryPanelRoot.gameObject);
+            _entryPanelRoot = null;
 
             _paper = null;
             _documentLayer = null;
@@ -561,6 +566,10 @@ namespace CaseFileOmission.Playtest
             _scroll = null;
             _typewriter = null;
             _words = null;
+            if (_entryPanelRoot != null)
+                UnityEngine.Object.Destroy(_entryPanelRoot.gameObject);
+            _entryPanelRoot = null;
+
             var report = s.FinalReport.Report;
             string full = report.GetTypedTextUntilCurrentStop();
             UpdatePaperRise(_shownLength, full);
@@ -625,6 +634,9 @@ namespace CaseFileOmission.Playtest
                 var wordsArea = Ui.Anchor(
                     Ui.Rect(_documentLayer, "FloatingWords"),
                     PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
+                // 단어는 실제 종이 인쇄 영역 안에서만 움직이고, 경계 밖으로 나간 부분은 표시하지 않는다.
+                wordsArea.gameObject.AddComponent<RectMask2D>();
+                Canvas.ForceUpdateCanvases();
                 _words = wordsArea.gameObject.AddComponent<FloatingWords>();
                 _words.Area = wordsArea;
                 _words.Paper = textViewport;
@@ -648,35 +660,63 @@ namespace CaseFileOmission.Playtest
                 ? "보고서 완성 — Esc를 누르면 전화가 연결된다."
                 : $"빈칸 {filled}/{report.Blanks.Count}  ·  {_message}";
 
-            _statusLabel = Ui.Label(_documentLayer, status, 22, ReportScreen.Ink, TextAnchor.MiddleLeft);
-            Ui.Anchor(_statusLabel.rectTransform, 0.09f, 0.165f, 0.91f, 0.215f);
+            // 입력은 3D 종이에서 분리해 카메라 화면 아래쪽의 종이색 대사 영역에서 받는다.
+            BuildCameraEntryPanel(status, report.IsComplete);
             if (report.IsComplete) return;
 
-            // 보고서 작성 화면처럼 배경 상자·확인 버튼 없이 종이 위에 글을 쓰는 밑줄만 둔다.
-            var inputRect = Ui.Anchor(Ui.Rect(_documentLayer, "ClueInputLine"), 0.115f, 0.075f, 0.885f, 0.135f);
-            var transparentBackground = inputRect.gameObject.AddComponent<Image>();
-            transparentBackground.color = new Color(1f, 1f, 1f, 0f);
-            transparentBackground.raycastTarget = true;
+            _scroll.verticalNormalizedPosition = 1f;
+        }
+
+        /// <summary>카메라 화면 아래에 종이색 대사칸을 만들어 단서 이름을 입력받는다.</summary>
+        private void BuildCameraEntryPanel(string status, bool completed)
+        {
+            if (_g.WindowLayer == null) return;
+
+            var panel = Ui.Anchor(
+                Ui.Panel(_g.WindowLayer, "FinalReportEntryPanel", new Color(0.86f, 0.80f, 0.66f, 0.97f)),
+                0.18f, 0.025f, 0.82f, 0.16f);
+            _entryPanelRoot = panel;
+
+            var background = panel.GetComponent<Image>();
+            if (background != null) background.raycastTarget = false;
+
+            var shadow = panel.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.08f, 0.055f, 0.035f, 0.28f);
+            shadow.effectDistance = new Vector2(0f, -3f);
+            ReportScreen.Border(panel, new Color(0.30f, 0.23f, 0.16f, 0.58f));
+
+            _statusLabel = Ui.Label(panel, status, 18, ReportScreen.Ink, TextAnchor.MiddleLeft);
+            Ui.Anchor(_statusLabel.rectTransform, 0.035f, 0.61f, 0.965f, 0.93f);
+            _statusLabel.enableAutoSizing = true;
+            _statusLabel.fontSizeMin = 14;
+            _statusLabel.fontSizeMax = 18;
+            _statusLabel.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+
+            if (completed) return;
+
+            var inputRect = Ui.Anchor(Ui.Rect(panel, "ClueEntryLine"), 0.035f, 0.16f, 0.965f, 0.59f);
+            var inputBackground = inputRect.gameObject.AddComponent<Image>();
+            inputBackground.color = new Color(0.97f, 0.94f, 0.86f, 0.42f);
+            inputBackground.raycastTarget = true;
 
             _input = Ui.InputOn(
                 inputRect,
-                "단서 이름을 종이에 입력",
+                "단서 이름 입력",
                 "",
                 false,
                 28,
                 ReportScreen.Ink,
                 new Color(0.36f, 0.29f, 0.22f, 1f),
-                new Vector4(8f, 4f, 8f, 4f));
-            _input.targetGraphic = transparentBackground;
+                new Vector4(10f, 3f, 10f, 3f));
+            _input.targetGraphic = inputBackground;
             _input.caretColor = ReportScreen.InkRed;
             _input.selectionColor = new Color(0.7f, 0.3f, 0.2f, 0.28f);
             _input.lineType = TMPro.TMP_InputField.LineType.SingleLine;
             _input.onSubmit.AddListener(_ => SubmitInput());
 
-            var underline = Ui.Anchor(Ui.Rect(_documentLayer, "ClueInputUnderline"), 0.115f, 0.071f, 0.885f, 0.073f);
-            underline.gameObject.AddComponent<Image>().color = ReportScreen.InkDim;
+            var underline = Ui.Anchor(Ui.Rect(panel, "ClueEntryUnderline"), 0.04f, 0.115f, 0.96f, 0.13f);
+            underline.gameObject.AddComponent<Image>().color = new Color(0.38f, 0.29f, 0.19f, 0.7f);
 
-            _scroll.verticalNormalizedPosition = 1f;
             _input.Select();
             _input.ActivateInputField();
         }
