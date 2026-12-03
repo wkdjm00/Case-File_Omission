@@ -77,7 +77,7 @@ namespace CaseFileOmission.Playtest
 
             // 프리팹이 없거나 로드에 실패한 경우에는 임시 책상 루트 자체를 종이 배치 기준으로 쓴다.
             _roomRoot = transform;
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var floor = VisualOnlyMeshFactory.Create(PrimitiveType.Cube);
             floor.name = "OfficeFloor";
             floor.transform.SetParent(transform, false);
             floor.transform.localScale = new Vector3(8, 0.1f, 6);
@@ -90,7 +90,6 @@ namespace CaseFileOmission.Playtest
                 float x = i % 2 == 0 ? -1.5f : 1.5f, z = i < 2 ? -0.7f : 0.7f;
                 Box("Leg" + i, new Vector3(x, 0.37f, z), new Vector3(0.08f, 0.74f, 0.08f), new Color(0.3f, 0.18f, 0.1f));
             }
-            Destroy(desk.GetComponent<Collider>());
 
             if (Telephone == null && TelephonePrefab != null)
             {
@@ -907,12 +906,11 @@ namespace CaseFileOmission.Playtest
             }
             else
             {
-                _ringIndicator = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _ringIndicator = VisualOnlyMeshFactory.Create(PrimitiveType.Sphere);
                 _ringIndicator.name = "RingIndicator";
                 _ringIndicator.transform.SetParent(transform, false);
                 _ringIndicator.transform.position = worldPos;
                 _ringIndicator.transform.localScale = Vector3.one * size * 0.6f;
-                Destroy(_ringIndicator.GetComponent<Collider>());
                 _ringIndicator.GetComponent<Renderer>().material = BoardView.MakeMaterial(new Color(1f, 0.25f, 0.2f));
             }
             _ringIndicator.SetActive(false);
@@ -994,7 +992,7 @@ namespace CaseFileOmission.Playtest
 
         private GameObject Box(string name, Vector3 local, Vector3 size, Color color)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var go = VisualOnlyMeshFactory.Create(PrimitiveType.Cube);
             go.name = name;
             go.transform.SetParent(transform, false);
             go.transform.localPosition = local;
