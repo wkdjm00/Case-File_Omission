@@ -960,8 +960,8 @@ namespace CaseFileOmission.Playtest
                         Toast("Tab 키로 의뢰 보고서를 열거나 닫습니다.");
                     break;
                 case DeskObjectKind.CaseBoard:
-                    if (Session.CurrentContract == null) Toast("진행 중인 의뢰가 없습니다.");
-                    else if (_caseBoard == null || !_caseBoard.IsOpen) FocusDesk(kind, () => _caseBoard.Open());
+                    if (_caseBoard == null || !_caseBoard.IsOpen)
+                        FocusDesk(kind, () => _caseBoard.Open());
                     break;
                 case DeskObjectKind.Typewriter: FocusDesk(kind, () => OpenWindow(_finalReport.Open)); break;
                 case DeskObjectKind.ToScene:
