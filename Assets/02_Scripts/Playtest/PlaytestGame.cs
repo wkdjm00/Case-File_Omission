@@ -992,7 +992,17 @@ namespace CaseFileOmission.Playtest
                     if (_caseBoard == null || !_caseBoard.IsOpen)
                         FocusDesk(kind, () => _caseBoard.Open());
                     break;
-                case DeskObjectKind.Typewriter: FocusDesk(kind, () => OpenWindow(_finalReport.Open)); break;
+                case DeskObjectKind.Typewriter:
+                    // 최종 보고서는 메인 사건이 '설계자의 진실' 단계에 도달해야 작성할 수 있다.
+                    // 잠금 상태에서는 카메라를 확대하지 않고 현재 책상 화면에서 안내만 표시한다.
+                    if (Session.FinalReport == null || !Session.FinalReport.CanWriteFinalReport)
+                    {
+                        Toast("아직 진실에 닿지 못했다.");
+                        break;
+                    }
+                    // 조건 충족 시 F10 테스트와 동일한 FocusDesk → FinalReportScreen 경로로 연다.
+                    FocusDesk(kind, () => OpenWindow(_finalReport.Open));
+                    break;
                 case DeskObjectKind.ToScene:
                     if (RebelVisitDue) ShowRebelVisit();
                     else if (Session.State.CurrentPhase != GamePhase.Investigation) GoBoard(); // 조사 없음 안내
@@ -1687,11 +1697,16 @@ namespace CaseFileOmission.Playtest
         private void Update()
         {
             if (_toastLayer.gameObject.activeSelf && Time.time > _toastUntil) _toastLayer.gameObject.SetActive(false);
+            var kb = Keyboard.current;
+            // 설정에서 키를 바꾸는 동안 입력이 게임 조작으로 전달되지 않게 한다.
+            if (_settings != null && _settings.HandleKeyCapture(kb)) return;
             MonitorAutoPlayWatchdog();
-            if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(Keyboard.current);
+            if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(kb);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
 
-            var kb = Keyboard.current;
+            // F8/F10은 Unity Editor 또는 Development Build에서만 활성화한다.
+            // 일반 배포 빌드에서는 테스트 세션을 시작하는 입력 경로 자체가 컴파일되지 않는다.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (kb != null && kb.f8Key.wasPressedThisFrame)
             {
                 HandleTemporaryAutoPlayHotkey();
@@ -1710,6 +1725,7 @@ namespace CaseFileOmission.Playtest
                 }
                 return;
             }
+#endif
             if (Session == null) return;
 
             // 보고서 형태의 결과지는 버튼 없이 Enter/Esc/Space 또는 종이 클릭으로 닫는다.
@@ -1718,9 +1734,9 @@ namespace CaseFileOmission.Playtest
                 if (Time.frameCount == _contractResultOpenedFrame)
                     return;
 
-                bool dismissContract = kb != null &&
-                    (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
-                     || kb.escapeKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
+                bool dismissContract = GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm)
+                    || GameKeyBindings.WasPressed(kb, GameKeyAction.Back)
+                    || (kb != null && (kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame));
                 var contractMouse = Mouse.current;
                 if (!dismissContract && contractMouse != null && contractMouse.leftButton.wasPressedThisFrame)
                     dismissContract = true;
@@ -1735,9 +1751,9 @@ namespace CaseFileOmission.Playtest
                 if (Time.frameCount == _meetingResultOpenedFrame)
                     return;
 
-                bool dismiss = kb != null &&
-                    (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
-                     || kb.escapeKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
+                bool dismiss = GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm)
+                    || GameKeyBindings.WasPressed(kb, GameKeyAction.Back)
+                    || (kb != null && (kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame));
                 var resultMouse = Mouse.current;
                 if (!dismiss && resultMouse != null && resultMouse.leftButton.wasPressedThisFrame)
                     dismiss = true;
@@ -1747,11 +1763,13 @@ namespace CaseFileOmission.Playtest
 
             if (kb != null)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if (kb.f1Key.wasPressedThisFrame) { _debugVisible = !_debugVisible; RefreshHud(); }
-                if (kb.f5Key.wasPressedThisFrame) SaveGame();
-                if (kb.f9Key.wasPressedThisFrame && !_autoPlaySession && AnySave) LoadGame();
+#endif
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.SaveGame)) SaveGame();
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.LoadGame) && !_autoPlaySession && AnySave) LoadGame();
 
-                if (kb.tabKey.wasPressedThisFrame)
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.ToggleContractReport))
                 {
                     // 확대된 책상 사건보드에서는 보고서 탭만 열고 닫는다.
                     if (_caseBoard != null && _caseBoard.IsOpen)
@@ -1788,7 +1806,7 @@ namespace CaseFileOmission.Playtest
                     }
                 }
 
-                if (kb.escapeKey.wasPressedThisFrame && Current == View.Desk && !_phone.InCall && !_cameraMoving && !_unfoldTransition)
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Back) && Current == View.Desk && !_phone.InCall && !_cameraMoving && !_unfoldTransition)
                 {
                     if (_report != null && _report.IsBoardTabOpen)
                     {
@@ -1853,15 +1871,16 @@ namespace CaseFileOmission.Playtest
                 if (!_phone.InCall && !_cameraMoving) UpdateBoardCamera(mouseLook);
             }
             // 대화창의 대사는 클릭뿐 아니라 E로도 넘긴다(사용자 지정, 현장·회의 공통). 대화를 연 E와 같은 프레임에는 넘기지 않는다.
-            if (_field.DialogueOpen && kb != null && kb.eKey.wasPressedThisFrame && Time.frameCount != _dialogueOpenedFrame)
+            if (_field.DialogueOpen && GameKeyBindings.WasPressed(kb, GameKeyAction.Interact)
+                && Time.frameCount != _dialogueOpenedFrame)
                 _field.TryAdvance();
             if (blocked) return;
 
             if (Current == View.Board)
             {
-                if (kb != null && kb.eKey.wasPressedThisFrame) InteractNearest();
-                if (kb != null && kb.fKey.wasPressedThisFrame) ConfirmShot();
-                if (kb != null && kb.rKey.wasPressedThisFrame) Act(Session.Reload(), "재장전했다.");
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Interact)) InteractNearest();
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Fire)) ConfirmShot();
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Reload)) Act(Session.Reload(), "재장전했다.");
                 return;
             }
 
@@ -3308,7 +3327,11 @@ namespace CaseFileOmission.Playtest
                 || s.State.CurrentPhase != GamePhase.Investigation || s.State.IsTimeBlockEnded)
                 return;
 
-            var input = new Vector2((kb.dKey.isPressed ? 1 : 0) - (kb.aKey.isPressed ? 1 : 0), (kb.wKey.isPressed ? 1 : 0) - (kb.sKey.isPressed ? 1 : 0));
+            var input = new Vector2(
+                (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveRight) ? 1 : 0)
+                - (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveLeft) ? 1 : 0),
+                (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveForward) ? 1 : 0)
+                - (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveBackward) ? 1 : 0));
             if (input == Vector2.zero) return;
             _lastMoveTime = Time.time;
 
