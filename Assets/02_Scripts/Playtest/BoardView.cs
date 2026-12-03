@@ -211,6 +211,7 @@ namespace CaseFileOmission.Playtest
             // 방 프리팹의 가구·장식·기존 가구 콜라이더가 문 앞을 막지 않도록 실제 입구 폭만큼 비운다.
             Physics.SyncTransforms();
             ClearDoorwayObstructions();
+            ClearCodePropsFromDoorways();
             Physics.SyncTransforms();
         }
 
@@ -415,6 +416,65 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
+        /// 방 프리팹이 없는 중앙 복도 등 _house 바로 아래에 배치한 PROP_* 소품도
+        /// 모든 방의 문 개구부를 기준으로 검사해 입구를 막으면 제거한다.
+        /// </summary>
+        private void ClearCodePropsFromDoorways()
+        {
+            if (_house == null) return;
+
+            foreach (var room in TempLayoutV1.Rooms)
+            {
+                var openings = new List<(Vector3 point, float width)>();
+                foreach (var door in TempLayoutV1.Doors)
+                {
+                    if (door.RoomA == room.RoomId)
+                        openings.Add((new Vector3(door.AX, 0f, door.AZ), door.Width));
+                    if (door.RoomB == room.RoomId)
+                        openings.Add((new Vector3(door.BX, 0f, door.BZ), door.Width));
+                }
+                if (openings.Count == 0) continue;
+
+                const float clearDepth = 1.35f;
+                const float sideMargin = 0.2f;
+                float clearHeight = Mathf.Max(TempLayoutV1.DoorHeight, 2.0f);
+                var clearZones = new List<Bounds>();
+
+                foreach (var opening in openings)
+                {
+                    Vector3 inward = new Vector3(room.CenterX - opening.point.x, 0f, room.CenterZ - opening.point.z);
+                    if (inward.sqrMagnitude < 0.0001f) continue;
+                    inward.Normalize();
+
+                    float width = Mathf.Max(opening.width + sideMargin * 2f,
+                        TempLayoutV1.PlayerCollisionRadius * 2f + sideMargin);
+                    bool alongX = Mathf.Abs(room.CenterX - opening.point.x) > Mathf.Abs(room.CenterZ - opening.point.z);
+                    Vector3 size = alongX
+                        ? new Vector3(clearDepth, clearHeight, width)
+                        : new Vector3(width, clearHeight, clearDepth);
+                    Vector3 center = opening.point + inward * (clearDepth * 0.5f + 0.03f)
+                        + Vector3.up * (clearHeight * 0.5f);
+                    clearZones.Add(new Bounds(center, size));
+                }
+
+                if (clearZones.Count == 0) continue;
+                string prefix = "PROP_" + room.RoomId + "_";
+
+                foreach (Transform prop in _house)
+                {
+                    if (prop == null || !prop.gameObject.activeSelf
+                        || !prop.name.StartsWith(prefix, StringComparison.Ordinal))
+                        continue;
+
+                    bool blocks = prop.GetComponentsInChildren<Renderer>(true)
+                        .Any(r => r != null && clearZones.Any(zone => zone.Intersects(r.bounds)));
+                    if (blocks)
+                        prop.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        /// <summary>
         /// 고정 방 배치의 구조 충돌체를 끈다. 통로에 대응하는 벽과 바닥은
         /// 현재 랜덤 레이아웃에서 다시 생성하므로, 원본의 전체 벽 콜라이더가 문을 막으면 안 된다.
         /// 가구용 Col_* 충돌체는 건드리지 않는다.
@@ -526,21 +586,6 @@ namespace CaseFileOmission.Playtest
                         && (shellRoot == null || (r.transform != shellRoot && !r.transform.IsChildOf(shellRoot))))
                     .ToArray();
                 var toHide = new HashSet<GameObject>();
-
-                // 방 프리팹과 별도로 _house 바로 아래에 생성한 PROP_* 소품도 입구를 막을 수 있다.
-                // 해당 방의 문 여유 공간과 렌더 경계가 겹치면 소품 전체를 비활성화한다.
-                string codePropPrefix = "PROP_" + roomId + "_";
-                foreach (Transform codeProp in _house)
-                {
-                    if (codeProp == null || !codeProp.gameObject.activeSelf
-                        || !codeProp.name.StartsWith(codePropPrefix, StringComparison.Ordinal))
-                        continue;
-
-                    bool blocksOpening = codeProp.GetComponentsInChildren<Renderer>(true)
-                        .Any(r => r != null && clearZones.Any(zone => zone.Intersects(r.bounds)));
-                    if (blocksOpening)
-                        toHide.Add(codeProp.gameObject);
-                }
 
                 foreach (var renderer in renderers)
                 {
