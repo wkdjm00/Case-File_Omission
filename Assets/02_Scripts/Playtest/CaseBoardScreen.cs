@@ -81,6 +81,7 @@ namespace CaseFileOmission.Playtest
         {
             if (S == null || S.CurrentContract == null)
             {
+                _g.RestoreCaseBoardCamera();
                 _g.Toast("진행 중인 의뢰가 없습니다.");
                 return;
             }
@@ -91,6 +92,7 @@ namespace CaseFileOmission.Playtest
                     out _surfaceCenter, out _right, out _up, out _normal,
                     out _surfaceWidth, out _surfaceHeight, out _surfaceThickness))
             {
+                _g.RestoreCaseBoardCamera();
                 _g.Desk.SetCaseBoardFocusOcclusion(false);
                 _g.Toast("사건보드 표면을 찾지 못했습니다. 메인화면 사건보드 오브젝트를 확인하세요.");
                 return;
@@ -119,10 +121,10 @@ namespace CaseFileOmission.Playtest
         /// <summary>보고서 탭에서 위쪽 보드로 끌어온 단서를 실제 보드 면의 해당 좌표에 놓는다.</summary>
         public bool TryAddFromReport(string itemId, Vector2 screenPosition)
         {
-            if (!IsOpen || string.IsNullOrEmpty(itemId) || _g.MainCamera == null || S == null)
+            if (!IsOpen || string.IsNullOrEmpty(itemId) || _g.ActiveViewCamera == null || S == null)
                 return false;
 
-            var ray = _g.MainCamera.ScreenPointToRay(screenPosition);
+            var ray = _g.ActiveViewCamera.ScreenPointToRay(screenPosition);
             var plane = new Plane(_normal, _surfaceCenter);
             if (!plane.Raycast(ray, out float distance) || distance <= 0f)
                 return false;
@@ -171,7 +173,7 @@ namespace CaseFileOmission.Playtest
 
             var canvas = _canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = _g.MainCamera;
+            canvas.worldCamera = _g.ActiveViewCamera;
             canvas.overrideSorting = true;
             canvas.sortingOrder = 20;
 
