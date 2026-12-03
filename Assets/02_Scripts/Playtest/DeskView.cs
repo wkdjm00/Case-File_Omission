@@ -394,16 +394,31 @@ namespace CaseFileOmission.Playtest
                 _foldingBoardGraph.Stop();
             }
 
-            if (_foldingBoardRoot != null)
-            {
-                _foldingBoardRoot.SetActive(true);
-                foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
-                    if (renderer != null) renderer.enabled = true;
-            }
+            RestoreGameBoardHierarchyVisibility();
 
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = false;
             RefreshBoardTop();
+        }
+
+        /// <summary>
+        /// FBX 클립에 하위 오브젝트의 m_IsActive/Renderer.enabled 키가 있어도
+        /// 게임보드의 모든 시각 파트를 표시 상태로 유지한다.
+        /// </summary>
+        private void RestoreGameBoardHierarchyVisibility()
+        {
+            if (_foldingBoardRoot == null) return;
+            if (!_foldingBoardRoot.activeSelf)
+                _foldingBoardRoot.SetActive(true);
+
+            // GetComponentsInChildren(true)는 비활성 자식도 반환한다. 부모부터 활성화해 보드 파츠가 계층째 사라지지 않게 한다.
+            foreach (var child in _foldingBoardRoot.GetComponentsInChildren<Transform>(true))
+                if (child != null && !child.gameObject.activeSelf)
+                    child.gameObject.SetActive(true);
+
+            foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
+                if (renderer != null && !renderer.enabled)
+                    renderer.enabled = true;
         }
 
         /// <summary>가져온 FBX의 GameBoard_Unfold 클립을 처음부터 재생한다.</summary>
@@ -412,6 +427,7 @@ namespace CaseFileOmission.Playtest
             if (!HasGameBoardUnfoldAnimation || !EnsureGameBoardAnimationGraph()) yield break;
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = true;
+            RestoreGameBoardHierarchyVisibility();
             _foldingBoardPlayable.SetTime(0d);
             _foldingBoardPlayable.SetSpeed(1d);
             _foldingBoardGraph.Play();
@@ -421,25 +437,17 @@ namespace CaseFileOmission.Playtest
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
-                // FBX 클립의 가시성 키가 보드 렌더러를 끄는 경우에도 펼치는 동안 보드를 유지한다.
-                if (_foldingBoardRoot != null)
-                {
-                    _foldingBoardRoot.SetActive(true);
-                    foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
-                        if (renderer != null) renderer.enabled = true;
-                }
+                // 클립의 가시성 키가 하위 오브젝트까지 끄더라도 전 계층을 다시 표시한다.
+                RestoreGameBoardHierarchyVisibility();
                 yield return null;
             }
 
             _foldingBoardPlayable.SetTime(duration);
             _foldingBoardPlayable.SetSpeed(0d);
             _foldingBoardGraph.Evaluate(0f);
-            if (_foldingBoardRoot != null)
-            {
-                _foldingBoardRoot.SetActive(true);
-                foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
-                    if (renderer != null) renderer.enabled = true;
-            }
+            // 그래프를 정지하지 않으면 끝 프레임의 숨김 키가 다음 프레임에도 계속 적용될 수 있다.
+            _foldingBoardGraph.Stop();
+            RestoreGameBoardHierarchyVisibility();
             _foldingBoardIsUnfolding = false;
             _foldingBoardIsUnfolded = true;
             RefreshBoardTop();
@@ -464,10 +472,8 @@ namespace CaseFileOmission.Playtest
         // 애니메이션 평가 뒤(LateUpdate)에 렌더러를 복구해 보드가 펼치는 중 사라지지 않게 한다.
         private void LateUpdate()
         {
-            if (!_foldingBoardIsUnfolding || _foldingBoardRoot == null) return;
-            if (!_foldingBoardRoot.activeSelf) _foldingBoardRoot.SetActive(true);
-            foreach (var renderer in _foldingBoardRoot.GetComponentsInChildren<Renderer>(true))
-                if (renderer != null && !renderer.enabled) renderer.enabled = true;
+            if (!_foldingBoardIsUnfolding) return;
+            RestoreGameBoardHierarchyVisibility();
         }
 
         private void OnDestroy()
