@@ -86,6 +86,35 @@ namespace CaseFileOmission.Playtest
                 Rebuild();
         }
 
+        /// <summary>자동 회의에서 낼 카드를 실제 손패 UI에서 먼저 선택된 상태로 보여 준다.</summary>
+        public void PreviewAutomatedCard(string clueId)
+        {
+            if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null
+                || S.MeetingFlow.CurrentTurnId != S.PlayerId
+                || string.IsNullOrEmpty(clueId) || !S.MeetingFlow.PlayerHand.Contains(clueId))
+                return;
+
+            _selectedCard = clueId;
+            Rebuild();
+        }
+
+        /// <summary>
+        /// 플레이어 차례 종료 후 GameSession이 실제 진행한 NPC·경찰 발언과 카드 제시를 회의 테이블·대화창에 표시한다.
+        /// </summary>
+        public void ShowAutomatedParticipantTurn()
+        {
+            if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null)
+                return;
+
+            foreach (var play in S.LastParticipantPlays.Where(p => !string.IsNullOrEmpty(p.MaterialId)))
+                _tableCards.Add((play.MaterialId, false));
+
+            Rebuild();
+            var pages = TurnStatements();
+            if (pages.Count > 0)
+                _g.ShowDialogue(pages, null);
+        }
+
         /// <summary>자동 카드 제시로 열린 실제 의문 대화창을 표시한다.</summary>
         public bool ShowQuestionForAutomatedAction(CardQuestion question)
         {
