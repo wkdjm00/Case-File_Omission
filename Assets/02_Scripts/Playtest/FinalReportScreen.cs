@@ -157,13 +157,36 @@ namespace CaseFileOmission.Playtest
             Vector3 up = Vector3.up;
             Transform paperAnchor = FindPaperAnchor();
             Vector3 facingPoint = paperAnchor != null ? paperAnchor.position : bounds.center;
-            Vector3 towardCamera = Vector3.ProjectOnPlane(
-                _g.MainCamera.transform.position - facingPoint, up);
+            Vector3 cameraOffset = _g.MainCamera.transform.position - facingPoint;
+            Vector3 towardCamera = Vector3.ProjectOnPlane(cameraOffset, up);
             if (towardCamera.sqrMagnitude < 0.001f)
                 towardCamera = Vector3.ProjectOnPlane(-_g.MainCamera.transform.forward, up);
             if (towardCamera.sqrMagnitude < 0.001f)
                 towardCamera = Vector3.forward;
             Vector3 normal = towardCamera.normalized;
+
+            // 사용자가 세워 둔 Plane이 종이 앵커라면 그 표면 방향을 우선한다.
+            // 앵커가 수평인 경우(수직 방향과 노멀이 거의 평행)는 기본 카메라 정렬을 유지한다.
+            if (paperAnchor != null)
+            {
+                Vector3 anchorNormal = paperAnchor.up.normalized;
+                if (Mathf.Abs(Vector3.Dot(anchorNormal, Vector3.up)) < 0.65f)
+                {
+                    if (Vector3.Dot(anchorNormal, cameraOffset) < 0f)
+                        anchorNormal = -anchorNormal;
+                    normal = anchorNormal;
+
+                    Vector3 anchorUp = Vector3.ProjectOnPlane(paperAnchor.forward, normal).normalized;
+                    if (anchorUp.sqrMagnitude > 0.001f)
+                    {
+                        if (Vector3.Dot(anchorUp, Vector3.up) < 0f)
+                            anchorUp = -anchorUp;
+                        if (Mathf.Abs(Vector3.Dot(anchorUp, Vector3.up)) > 0.5f)
+                            up = anchorUp;
+                    }
+                }
+            }
+
             Vector3 right = Vector3.Cross(up, normal).normalized;
             if (right.sqrMagnitude < 0.001f)
                 right = typewriter.right.normalized;
