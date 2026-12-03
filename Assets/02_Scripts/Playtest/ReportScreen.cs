@@ -69,6 +69,18 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
+        /// <summary>F8 트레일러: 실제 의뢰 보고서를 열고 확보한 첫 단서의 사진·설명도 함께 표시한다.</summary>
+        public void OpenForTrailer()
+        {
+            _boardMode = _g.CaseBoard != null && _g.CaseBoard.IsOpen;
+            var clues = S?.CurrentContract != null
+                ? S.Clues.GetAllClueIds(S.CurrentContract.ContractId)
+                : new List<string>();
+            if (string.IsNullOrEmpty(_selectedClue) || !clues.Contains(_selectedClue))
+                _selectedClue = clues.FirstOrDefault();
+            Rebuild();
+        }
+
         // 종이 위 글자색(밝은 종이라 어두운 잉크색을 쓴다).
         internal static readonly Color Ink = new Color(0.16f, 0.12f, 0.09f);
         internal static readonly Color InkDim = new Color(0.38f, 0.32f, 0.26f);
