@@ -1811,6 +1811,16 @@ namespace CaseFileOmission.Playtest
 
             bool blocked = _phone.InCall || _cameraMoving || _unfoldTransition || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen
                 || (_caseBoard != null && _caseBoard.IsOpen);
+
+            // 카메라 전환 플래그가 잘못 남아 있더라도 실제 조사 화면의 WASD까지 영구 차단하지 않는다.
+            // 단, 통화·창·모달·대화·사건보드가 실제로 열려 있으면 이동을 막는다.
+            bool movementUiBlocked = _phone.InCall || WindowLayer.childCount > 0 || _modalLayer.childCount > 0
+                || _field.DialogueOpen || (_caseBoard != null && _caseBoard.IsOpen);
+            bool hasMovementInput = kb != null
+                && (kb.wKey.isPressed || kb.aKey.isPressed || kb.sKey.isPressed || kb.dKey.isPressed);
+            if (Current == View.Board && hasMovementInput && !movementUiBlocked)
+                UpdatePlayerMovement(kb);
+
             // 마우스 시점(사용자 지정): 현장에서 창·대화·조사 메뉴가 없으면 커서를 잠그고 마우스 움직임으로 카메라를 돌린다.
             // 커서가 필요한 화면(창·대화창·모달·조사 메뉴)이나 Alt를 누르는 동안은 커서를 풀어 UI를 클릭할 수 있게 한다.
             bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
@@ -1837,7 +1847,6 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
-                UpdatePlayerMovement(kb);
                 if (kb != null && kb.eKey.wasPressedThisFrame) InteractNearest();
                 if (kb != null && kb.fKey.wasPressedThisFrame) ConfirmShot();
                 if (kb != null && kb.rKey.wasPressedThisFrame) Act(Session.Reload(), "재장전했다.");
