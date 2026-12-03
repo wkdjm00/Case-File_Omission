@@ -712,8 +712,8 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>
-        /// 클릭 당시 카메라를 고정한 채 접이식 보드를 펼치고 맵을 상승시킨다.
-        /// 맵이 완전히 나온 뒤에만 플레이어 말 뒤쪽 시점으로 카메라를 이동한다.
+        /// 실제 접이식 보드가 열리는 동안 맵 상승과 플레이어 말 시점으로의 카메라 전환을 함께 진행한다.
+        /// 보드가 모두 열린 뒤 별도의 카메라 확대·수평 이동 단계가 이어지지 않는다.
         /// </summary>
         private System.Collections.IEnumerator UnfoldBoard()
         {
@@ -725,69 +725,100 @@ namespace CaseFileOmission.Playtest
             if (_unfoldTransition) yield break;
 
             _unfoldTransition = true;
+            _cameraMoving = true;
+
             var cam = MainCamera.transform;
             Vector3 holdPosition = cam.position;
             Quaternion holdRotation = cam.rotation;
             float holdFov = MainCamera.fieldOfView;
 
-            // 카메라의 사전 이동은 하지 않는다. 현재 구도 그대로 실제 보드의 펼침을 보여 준다.
+            // 보드가 열리는 동안 보여 줄 실제 맵과 말 위치를 먼저 준비한다.
+            // Desk를 확대하는 GoBoard 호출은 접이식 보드 애니메이션이 끝난 뒤에만 한다.
             Desk.RefreshBoardTop();
-            if (Desk.HasGameBoardUnfoldAnimation)
-                yield return Desk.PlayGameBoardUnfold();
-            else
-                Debug.LogWarning("[P0] 접이식 게임보드 애니메이션이 연결되지 않아 맵 상승 연출만 진행합니다.");
-
-            // 펼침이 끝난 뒤에만 게임 맵을 준비한다. 이 구간에도 카메라는 움직이지 않는다.
-            Desk.RefreshBoardTop();
-            GoBoard();
-            if (Current != View.Board)
-            {
-                _unfoldTransition = false;
-                yield break;
-            }
+            Board.SyncPieces(Session, animate: false);
+            Board.SyncObjects(Session);
 
             Vector3 fieldPos = holdPosition;
             Quaternion fieldRot = holdRotation;
             var transitionPlayer = Board.PlayerPiece(Session);
             if (transitionPlayer != null)
+            {
+                var fwd = transitionPlayer.forward;
+                fwd.y = 0f;
+                _camYaw = fwd.sqrMagnitude < 0.01f ? 0f : Quaternion.LookRotation(fwd).eulerAngles.y;
                 CameraPose(transitionPlayer, out fieldPos, out fieldRot);
+            }
 
             var roots = Board.RiseRoots().Where(r => r != null).ToList();
-            _cameraMoving = true;
-
-            // 맵 상승과 카메라 이동을 하나의 연출로 묶는다.
-            // 맵이 올라오는 동안 카메라가 동시에 플레이어 말 뒤쪽 시점으로 접근하므로,
-            // "맵 확대 완료 → 카메라가 다시 이동"하는 두 번째 전환이 생기지 않는다.
-            const float transitionDuration = 1.6f;
+            var baseScales = roots.Select(r => r.localScale).ToList();
             const float riseStartScale = 0.01f;
-            float fieldFov = _defaultFov;
 
-            cam.SetPositionAndRotation(holdPosition, holdRotation);
-            MainCamera.fieldOfView = holdFov;
-            foreach (var r in roots)
-                r.localScale = new Vector3(1f, riseStartScale, 1f);
-
-            for (float t = 0f; t < transitionDuration; t += Time.deltaTime)
+            // 맵은 접힌 보드가 열리기 시작할 때까지 얇게 눌러 보이지 않게 둔다.
+            for (int i = 0; i < roots.Count; i++)
             {
-                float progress = Mathf.Clamp01(t / transitionDuration);
-                float blend = Mathf.SmoothStep(0f, 1f, progress);
-                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress / 0.82f));
+                var scale = baseScales[i];
+                roots[i].localScale = new Vector3(scale.x, scale.y * riseStartScale, scale.z);
+            }
 
-                foreach (var r in roots)
-                    r.localScale = new Vector3(1f, Mathf.Lerp(riseStartScale, 1f, rise), 1f);
+            float targetFov = _defaultFov;
 
-                // 카메라는 한 번만, 같은 진행률로 위치·시선·화각을 함께 바꾼다.
-                // Slerp는 시작/끝 시점 사이의 최단 회전 경로를 사용한다.
+            // FBX 애니메이션의 진행률 하나로 맵, 카메라 위치·방향·화각을 모두 보간한다.
+            // 카메라는 직선 보간으로 한 번에 이동하며, 별도의 확대 후 옆 이동 단계는 두지 않는다.
+            Action<float> applyProgress = progress =>
+            {
+                float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress));
+
+                for (int i = 0; i < roots.Count; i++)
+                {
+                    var scale = baseScales[i];
+                    float y = Mathf.Lerp(scale.y * riseStartScale, scale.y, blend);
+                    roots[i].localScale = new Vector3(scale.x, y, scale.z);
+                }
+
                 cam.SetPositionAndRotation(
                     Vector3.Lerp(holdPosition, fieldPos, blend),
                     Quaternion.Slerp(holdRotation, fieldRot, blend));
-                MainCamera.fieldOfView = Mathf.Lerp(holdFov, fieldFov, blend);
-                yield return null;
+                MainCamera.fieldOfView = Mathf.Lerp(holdFov, targetFov, blend);
+            };
+
+            if (Desk.HasGameBoardUnfoldAnimation)
+            {
+                yield return Desk.PlayGameBoardUnfold(applyProgress);
+            }
+            else
+            {
+                Debug.LogWarning("[P0] 접이식 게임보드 애니메이션이 연결되지 않아 맵 상승 연출만 진행합니다.");
+                const float fallbackDuration = 1.6f;
+                for (float elapsed = 0f; elapsed < fallbackDuration; elapsed += Time.deltaTime)
+                {
+                    applyProgress(elapsed / fallbackDuration);
+                    yield return null;
+                }
+                applyProgress(1f);
             }
 
-            foreach (var r in roots) r.localScale = Vector3.one;
+            // 접이식 보드가 완전히 열린 뒤에만 책상 모델을 맵 크기로 맞춘다.
+            Desk.RefreshBoardTop();
+            GoBoard();
+            if (Current != View.Board)
+            {
+                for (int i = 0; i < roots.Count; i++)
+                    if (roots[i] != null) roots[i].localScale = baseScales[i];
+                _cameraMoving = false;
+                _unfoldTransition = false;
+                yield break;
+            }
+
+            // GoBoard가 같은 플레이어 말 위치로 동기화한 뒤 최종 프레임을 고정한다.
+            transitionPlayer = Board.PlayerPiece(Session);
+            if (transitionPlayer != null)
+                CameraPose(transitionPlayer, out fieldPos, out fieldRot);
+
+            for (int i = 0; i < roots.Count; i++)
+                if (roots[i] != null) roots[i].localScale = baseScales[i];
+
             cam.SetPositionAndRotation(fieldPos, fieldRot);
-            MainCamera.fieldOfView = fieldFov;
+            MainCamera.fieldOfView = targetFov;
             _cameraMoving = false;
             _unfoldTransition = false;
         }
