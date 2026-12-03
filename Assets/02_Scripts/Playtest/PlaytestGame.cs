@@ -49,10 +49,8 @@ namespace CaseFileOmission.Playtest
         public View Current { get; private set; } = View.Title;
         public RectTransform WindowLayer { get; private set; }
         public CaseBoardScreen CaseBoard => _caseBoard;
-        /// <summary>현재 월드 화면을 실제로 렌더링하는 카메라. 사건보드를 열면 씬의 '카메라'로 바뀐다.</summary>
-        public Camera ActiveViewCamera => Desk != null && Desk.IsCaseBoardFocusCameraActive
-            ? Desk.CaseBoardFocusCamera
-            : MainCamera;
+        /// <summary>모든 화면은 메인 카메라 하나로 렌더링한다. 사건보드 구도도 메인 카메라에 복사한다.</summary>
+        public Camera ActiveViewCamera => MainCamera;
 
         public void RestoreCaseBoardCamera()
         {
@@ -732,8 +730,9 @@ namespace CaseFileOmission.Playtest
             if (kind == DeskObjectKind.CaseBoard)
                 Desk.SetCaseBoardFocusOcclusion(true);
 
-            // 사용자가 씬에서 직접 구도를 잡은 '카메라'가 있으면,
-            // 메인 카메라를 해당 위치까지 이동시킨 뒤 실제 카메라 렌더링으로 전환한다.
+            // 씬에서 구도를 잡은 'Camera'는 기준값으로만 읽는다.
+            // 메인 카메라가 그 위치·회전으로 이동한 뒤 Camera 컴포넌트 설정을 복사하며,
+            // 기준 카메라 자체는 끝까지 렌더링하지 않는다.
             if (kind == DeskObjectKind.CaseBoard
                 && Desk.CaseBoardFocusCamera != null
                 && Desk.CaseBoardFocusCamera.gameObject.activeInHierarchy)
@@ -746,8 +745,13 @@ namespace CaseFileOmission.Playtest
                     boardCamera.fieldOfView,
                     () =>
                     {
-                        if (!Desk.ActivateCaseBoardFocusCamera(MainCamera))
-                            Debug.LogWarning("[CaseBoard] 지정 카메라를 활성화하지 못했습니다. 메인 카메라 구도를 유지합니다.");
+                        if (!Desk.ApplyCaseBoardCameraToMain(MainCamera))
+                        {
+                            Desk.SetCaseBoardFocusOcclusion(false);
+                            _deskFocused = false;
+                            Debug.LogWarning("[CaseBoard] 메인 카메라에 사건보드 Camera 설정을 복사하지 못했습니다.");
+                            return;
+                        }
                         open();
                     }));
                 return;
