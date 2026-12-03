@@ -2786,16 +2786,18 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>그 자리에 서면 겹치는 고정 충돌체(벽·계단·가구). 바닥·인물 말·책상 물건은 뺀다.</summary>
-        private static List<Collider> Blockers(Vector3 p)
+        private List<Collider> Blockers(Vector3 p)
         {
             var list = new List<Collider>();
-            // PieceView의 실제 CapsuleCollider(높이 1.1 m, 중심 Y 0.55 m)와 같은 크기를 사용한다.
+            // 충돌 판정은 현재 사건보드 안의 집·가구만 대상으로 한다.
+            // 같은 씬에 있는 사무실 책상, 숨겨진 장식, 다른 UI 오브젝트의 콜라이더가 이동을 막지 않게 한다.
             float segmentHalf = Mathf.Max(0f, PlayerCapsuleHeight * 0.5f - PlayerRadius);
             Vector3 center = p + Vector3.up * PlayerCapsuleCenter;
             Vector3 bottom = center - Vector3.up * segmentHalf;
             Vector3 top = center + Vector3.up * segmentHalf;
             foreach (var c in Physics.OverlapCapsule(bottom, top, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
             {
+                if (c == null || Board == null || !Board.IsHouseCollision(c)) continue;
                 if (c.GetComponent<RoomFloorMarker>() != null || c.GetComponentInParent<PieceView>() != null) continue;
                 if (c.GetComponentInParent<DeskObjectMarker>() != null) continue;
                 list.Add(c);
