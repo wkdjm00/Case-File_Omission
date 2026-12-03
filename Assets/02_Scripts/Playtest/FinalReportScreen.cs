@@ -722,7 +722,7 @@ namespace CaseFileOmission.Playtest
             var gradientImage = gradient.gameObject.AddComponent<RawImage>();
             _entryGradientTexture = CreateEntryGradientTexture();
             gradientImage.texture = _entryGradientTexture;
-            gradientImage.color = new Color(0f, 0f, 0f, 0.92f);
+            gradientImage.color = new Color(0f, 0f, 0f, 0.98f);
             gradientImage.raycastTarget = false;
             gradient.SetAsFirstSibling();
             gradient.gameObject.SetActive(true);
@@ -759,7 +759,7 @@ namespace CaseFileOmission.Playtest
         {
             // 전화 대화창의 하단 그라데이션 높이와 비슷한 크기를 기본값으로 사용한다.
             // 본문 시작선 계산에 실패해도 1px짜리 그라데이션으로 줄어들지 않게 한다.
-            float preferredHeight = Mathf.Min(460f, entryLayer.rect.height * 0.44f);
+            float preferredHeight = Mathf.Min(620f, entryLayer.rect.height * 0.58f);
             if (_writtenTextViewport == null || _g.MainCamera == null)
             {
                 Debug.Log("[FinalReport] 입력 그라데이션: 기본 높이 사용");
@@ -783,7 +783,7 @@ namespace CaseFileOmission.Playtest
                 return preferredHeight;
             }
 
-            const float gapBelowTextStart = 24f;
+            const float gapBelowTextStart = 8f;
             float allowedHeight = localTop.y - entryLayer.rect.yMin - gapBelowTextStart;
 
             // 계산된 값이 거의 0이면 투영 좌표가 비정상적인 것으로 보고 기본 높이로 대체한다.
@@ -809,7 +809,7 @@ namespace CaseFileOmission.Playtest
                 name = "FinalReportEntryGradient"
             };
 
-            const float solidPortion = 0.42f;
+            const float solidPortion = 0.56f;
             for (int y = 0; y < height; y++)
             {
                 float t = y / (height - 1f);
