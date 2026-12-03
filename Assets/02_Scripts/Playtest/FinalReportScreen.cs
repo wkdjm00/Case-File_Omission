@@ -57,6 +57,7 @@ namespace CaseFileOmission.Playtest
         private RectTransform _paper;
         private RectTransform _documentLayer;
         private RectTransform _entryPanelRoot;
+        private RectTransform _floatingWordsCanvasRoot;
         private Texture2D _entryHazeTexture;
         private ScrollRect _scroll;
         private TMPro.TMP_InputField _input;
@@ -126,6 +127,10 @@ namespace CaseFileOmission.Playtest
             if (_entryHazeTexture != null)
                 UnityEngine.Object.Destroy(_entryHazeTexture);
             _entryHazeTexture = null;
+
+            if (_floatingWordsCanvasRoot != null)
+                UnityEngine.Object.Destroy(_floatingWordsCanvasRoot.gameObject);
+            _floatingWordsCanvasRoot = null;
 
             _paper = null;
             _documentLayer = null;
@@ -565,6 +570,10 @@ namespace CaseFileOmission.Playtest
             else
                 Ui.Clear(_documentLayer);
 
+            if (_floatingWordsCanvasRoot != null)
+                UnityEngine.Object.Destroy(_floatingWordsCanvasRoot.gameObject);
+            _floatingWordsCanvasRoot = null;
+
             _input = null;
             _statusLabel = null;
             _scroll = null;
@@ -638,16 +647,22 @@ namespace CaseFileOmission.Playtest
 
             if (!report.IsComplete)
             {
-                var wordsArea = Ui.Anchor(
-                    Ui.Rect(_documentLayer, "FloatingWords"),
-                    PrintableAreaLeft, PrintableAreaBottom, PrintableAreaRight, PrintableAreaTop);
-                // 단어는 실제 종이 인쇄 영역 안에서만 움직이고, 경계 밖으로 나간 부분은 표시하지 않는다.
-                wordsArea.gameObject.AddComponent<RectMask2D>();
+                // 붉은 단서는 종이 캔버스가 아니라 화면 전체의 별도 레이어에 둔다.
+                // 종이의 화면상 경계를 계산해 단어가 종이 바깥 주변 배경에서 움직이게 한다.
+                var wordsCanvasRoot = Ui.Stretch(Ui.Rect(_g.WindowLayer, "FinalReportFloatingWordsCanvas"));
+                _floatingWordsCanvasRoot = wordsCanvasRoot;
+                var wordsCanvas = wordsCanvasRoot.gameObject.AddComponent<Canvas>();
+                wordsCanvas.overrideSorting = true;
+                wordsCanvas.sortingOrder = 60;
+                wordsCanvasRoot.gameObject.AddComponent<GraphicRaycaster>();
+
+                var wordsArea = Ui.Stretch(Ui.Rect(wordsCanvasRoot, "FloatingWords"));
                 Canvas.ForceUpdateCanvases();
                 _words = wordsArea.gameObject.AddComponent<FloatingWords>();
                 _words.Area = wordsArea;
-                _words.Paper = textViewport;
+                _words.Paper = _paperCanvasObject.GetComponent<RectTransform>();
                 _words.PaperText = paperText;
+                _words.ProjectionCamera = _g.MainCamera;
                 _words.Font = Ui.Font;
                 _words.Build(
                     WordsForCurrentStop(report),
@@ -681,19 +696,23 @@ namespace CaseFileOmission.Playtest
         {
             if (_g.WindowLayer == null) return;
 
-            // 배경 번짐·입력·밑줄을 하나의 루트에 넣어 보고서 종료 시 함께 제거한다.
+            // 입력 배경은 종이·단서 레이어보다 위에 그려지도록 별도 정렬한다.
             var entryLayer = Ui.Stretch(Ui.Rect(_g.WindowLayer, "FinalReportDialogueLayer"));
             _entryPanelRoot = entryLayer;
+            var entryCanvas = entryLayer.gameObject.AddComponent<Canvas>();
+            entryCanvas.overrideSorting = true;
+            entryCanvas.sortingOrder = 70;
+            entryLayer.gameObject.AddComponent<GraphicRaycaster>();
 
-            // Caller 대사 뒤의 녹회색 번짐과 같은 질감. 사각 카드 대신 부드럽게 사라지는 배경만 둔다.
+            // 불투명한 사각 패널이 아니라 입력 영역 뒤에 넓게 퍼지는 검은 번짐을 표시한다.
             var haze = Ui.Rect(entryLayer, "FinalReportDialogueHaze");
             haze.anchorMin = haze.anchorMax = haze.pivot = new Vector2(0.5f, 0.5f);
-            haze.sizeDelta = new Vector2(1260f, 210f);
-            haze.anchoredPosition = new Vector2(0f, 105f);
+            haze.sizeDelta = new Vector2(1560f, 280f);
+            haze.anchoredPosition = new Vector2(0f, 140f);
             var hazeImage = haze.gameObject.AddComponent<RawImage>();
             _entryHazeTexture = CreateDialogueHazeTexture();
             hazeImage.texture = _entryHazeTexture;
-            hazeImage.color = new Color(0f, 0f, 0f, 0.66f);
+            hazeImage.color = new Color(0f, 0f, 0f, 0.82f);
             hazeImage.raycastTarget = false;
 
             // 입력문과 밑줄은 기존 최종 보고서 디자인을 유지한다.
