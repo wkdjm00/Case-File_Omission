@@ -1812,15 +1812,6 @@ namespace CaseFileOmission.Playtest
             bool blocked = _phone.InCall || _cameraMoving || _unfoldTransition || WindowLayer.childCount > 0 || _modalLayer.childCount > 0 || _field.DialogueOpen
                 || (_caseBoard != null && _caseBoard.IsOpen);
 
-            // 카메라 전환 플래그가 잘못 남아 있더라도 실제 조사 화면의 WASD까지 영구 차단하지 않는다.
-            // 단, 통화·창·모달·대화·사건보드가 실제로 열려 있으면 이동을 막는다.
-            bool movementUiBlocked = _phone.InCall || WindowLayer.childCount > 0 || _modalLayer.childCount > 0
-                || _field.DialogueOpen || (_caseBoard != null && _caseBoard.IsOpen);
-            bool hasMovementInput = kb != null
-                && (kb.wKey.isPressed || kb.aKey.isPressed || kb.sKey.isPressed || kb.dKey.isPressed);
-            if (Current == View.Board && hasMovementInput && !movementUiBlocked)
-                UpdatePlayerMovement(kb);
-
             // 마우스 시점(사용자 지정): 현장에서 창·대화·조사 메뉴가 없으면 커서를 잠그고 마우스 움직임으로 카메라를 돌린다.
             // 커서가 필요한 화면(창·대화창·모달·조사 메뉴)이나 Alt를 누르는 동안은 커서를 풀어 UI를 클릭할 수 있게 한다.
             bool mouseLook = Current == View.Board && !blocked && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
@@ -2908,6 +2899,10 @@ namespace CaseFileOmission.Playtest
         private float _camPitch = 25f;
         private const float CamPitchMin = 18f, CamPitchMax = 32f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
+        // CapsuleCollider 컴포넌트를 추가하지 않는다. 기존 이동 때 사용하던 OverlapCapsule 물리 질의의 크기다.
+        private const float PlayerRadius = Rooms.TempLayoutV1.PlayerCollisionRadius;
+        private const float PlayerCapsuleHeight = Rooms.TempLayoutV1.PlayerCollisionHeight;
+        private const float PlayerCapsuleCenter = PlayerCapsuleHeight * 0.5f;
         private bool _missingPlayerBoxColliderWarningLogged;
 
         /// <summary>
@@ -2917,10 +2912,14 @@ namespace CaseFileOmission.Playtest
         private void UpdatePlayerMovement(Keyboard kb)
         {
             var s = Session;
-            if (kb == null || s.State.CurrentPhase != GamePhase.Investigation || s.State.IsTimeBlockEnded) return;
+            if (kb == null || s == null || Board == null
+                || s.State.CurrentPhase != GamePhase.Investigation || s.State.IsTimeBlockEnded)
+                return;
+
             var input = new Vector2((kb.dKey.isPressed ? 1 : 0) - (kb.aKey.isPressed ? 1 : 0), (kb.wKey.isPressed ? 1 : 0) - (kb.sKey.isPressed ? 1 : 0));
             if (input == Vector2.zero) return;
             _lastMoveTime = Time.time;
+
             var me = Board.PlayerPiece(s);
             if (me == null) return;
             me.GetComponent<PieceView>()?.Stop();
@@ -2931,9 +2930,8 @@ namespace CaseFileOmission.Playtest
             var step = dir * Rooms.TempLayoutV1.PlayerMoveAnimationSpeed * Time.deltaTime;
             var to = from + step;
 
-            // Player.prefab에 이미 들어 있는 BoxCollider만 사용한다.
-            // BoxCollider의 size/center/isTrigger 등 설정값은 읽기만 하고 수정하지 않는다.
-            // 해당 콜라이더가 없거나 비활성화되어 있으면 대체 충돌체를 만들지 않고 이동을 중단한다.
+            // 기존 Player.prefab의 BoxCollider만 사용한다. 컴포넌트 추가·활성화 변경·치수 변경은 하지 않는다.
+            // 장애물의 넓은 탐색은 이전부터 이동에 사용하던 OverlapCapsule 질의로 되돌린다.
             var moveCollider = me.GetComponent<BoxCollider>()
                 ?? me.GetComponentInChildren<BoxCollider>(true);
             if (moveCollider == null || !moveCollider.enabled || !moveCollider.gameObject.activeInHierarchy)
@@ -2947,10 +2945,55 @@ namespace CaseFileOmission.Playtest
             }
             _missingPlayerBoxColliderWarningLogged = false;
 
-            // 기존 BoxCollider의 실제 크기·중심·방향으로 가구와 벽을 판정한다.
-            // 벽은 Collider가 아닌 기존 Renderer.bounds 검사로 유지한다.
-            bool Blocked(Vector3 candidate) =>
-                Board == null || Board.IsPositionBlockedByHouse(moveCollider, from, candidate);
+            var blockersAtStart = Blockers(from);
+            float currentWallDepth = Board.GeneratedWallPenetrationDepth(from, PlayerRadius, PlayerCapsuleHeight);
+
+            bool Blocked(Vector3 candidate)
+            {
+                // Capsule은 실제 Collider를 추가하는 것이 아니라, 예전과 동일한 Physics.OverlapCapsule 질의다.
+                foreach (var obstacle in Blockers(candidate))
+                {
+                    // 시작 위치에서 겹치지 않던 가구·벽 충돌체에 새로 들어가는 것은 금지한다.
+                    if (!blockersAtStart.Contains(obstacle))
+                        return true;
+
+                    // 시작부터 겹친 가구는 기존 BoxCollider의 실제 겹침이 더 깊어질 때만 막는다.
+                    bool currentlyOverlaps = Physics.ComputePenetration(
+                        moveCollider,
+                        moveCollider.transform.position,
+                        moveCollider.transform.rotation,
+                        obstacle,
+                        obstacle.transform.position,
+                        obstacle.transform.rotation,
+                        out _,
+                        out float currentDepth);
+
+                    Vector3 candidateColliderPosition = moveCollider.transform.position + (candidate - from);
+                    bool candidateOverlaps = Physics.ComputePenetration(
+                        moveCollider,
+                        candidateColliderPosition,
+                        moveCollider.transform.rotation,
+                        obstacle,
+                        obstacle.transform.position,
+                        obstacle.transform.rotation,
+                        out _,
+                        out float candidateDepth);
+
+                    const float collisionTolerance = 0.002f;
+                    if (candidateOverlaps
+                        && (!currentlyOverlaps || candidateDepth > currentDepth + collisionTolerance))
+                        return true;
+                }
+
+                // 코드로 만든 벽에는 Collider를 추가하지 않는다. 기존 벽 Renderer 경계로만 판정한다.
+                float candidateWallDepth = Board.GeneratedWallPenetrationDepth(candidate, PlayerRadius, PlayerCapsuleHeight);
+                const float wallTolerance = 0.002f;
+                if (candidateWallDepth > wallTolerance
+                    && (currentWallDepth <= wallTolerance || candidateWallDepth > currentWallDepth + wallTolerance))
+                    return true;
+
+                return false;
+            }
 
             if (Blocked(to))
             {
@@ -2975,6 +3018,34 @@ namespace CaseFileOmission.Playtest
                 return;
             }
             AfterStateChange();
+        }
+
+        /// <summary>
+        /// 기존 충돌체를 새로 만들지 않고 capsule 형태의 물리 질의로 장애물을 찾는다.
+        /// CapsuleCollider 컴포넌트는 생성하지 않으며, Floor·인물 말·책상 마커는 제외한다.
+        /// </summary>
+        private List<Collider> Blockers(Vector3 feetPosition)
+        {
+            var list = new List<Collider>();
+            float segmentHalf = Mathf.Max(0f, PlayerCapsuleHeight * 0.5f - PlayerRadius);
+            Vector3 center = feetPosition + Vector3.up * PlayerCapsuleCenter;
+            Vector3 bottom = center - Vector3.up * segmentHalf;
+            Vector3 top = center + Vector3.up * segmentHalf;
+
+            foreach (var collider in Physics.OverlapCapsule(
+                bottom, top, PlayerRadius, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (collider == null || !Board.IsHouseCollision(collider))
+                    continue;
+                if (collider.GetComponent<RoomFloorMarker>() != null
+                    || collider.GetComponentInParent<PieceView>() != null
+                    || collider.GetComponentInParent<DeskObjectMarker>() != null)
+                    continue;
+
+                list.Add(collider);
+            }
+
+            return list;
         }
 
         /// <summary>카메라 자세: 캐릭터 머리 쪽을 중심으로 yaw·pitch 궤도, 휠로 정한 거리.</summary>
