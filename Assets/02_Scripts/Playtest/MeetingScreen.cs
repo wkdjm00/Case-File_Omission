@@ -278,6 +278,15 @@ namespace CaseFileOmission.Playtest
 
             // 결론 제안·회의 마치기는 상시 패널이 아니라 차례가 돌아올 때 대화 선택지로만 나온다(사용자 지정 2026-12-01).
 
+            // 사용자 지정 2026-12-04: 내가 낸 카드에 대한 참가자 반응(받아들임 · 의문 제기 · 거짓을 눈치챔)을 오른쪽 종이에 보여 준다.
+            if (s.LastCardResolution != null || UniqueOpenQuestionRepresentatives(includeDeferred: true).Count > 0)
+            {
+                var reaction = Ui.Anchor(Ui.Panel(body, "Reactions", new Color(ReportScreen.TabPaper.r, ReportScreen.TabPaper.g, ReportScreen.TabPaper.b, 0.92f)),
+                    0.78f, 0.34f, 0.995f, 0.9f);
+                Ui.Vertical(reaction, 4f, 14);
+                BuildResolution(reaction);
+            }
+
             // 아래: 손패와 제시 조작
             var hand = Ui.Anchor(Ui.Rect(body, "Hand"), 0, 0, 1, 0.29f); // 바탕 없이 카드만 무대 위에 뜬다
             BuildHand(hand);

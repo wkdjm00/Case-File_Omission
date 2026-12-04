@@ -6,7 +6,9 @@
         "CaseFileOmission.Props",
         "CaseFileOmission.UI",
         "CaseFileOmission.Room",
-        "Unity.RenderPipelines.Core.Runtime"
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.Recorder.Editor",
+        "Unity.Recorder.Base"
     ],
     "includePlatforms": [
         "Editor"

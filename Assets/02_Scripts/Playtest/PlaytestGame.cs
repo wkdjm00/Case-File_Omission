@@ -208,6 +208,20 @@ namespace CaseFileOmission.Playtest
             _transitionFade.raycastTarget = false;
             transitionFadeRect.gameObject.SetActive(false);
 
+            // F8 소개 영상 자막: 게임 UI와 따로, 암전 위에도 보이도록 가장 위에 둔다. 영상 재생 중에만 쓴다.
+            var captionLayer = Ui.Stretch(Ui.Rect(root, "VideoCaption"));
+            _videoCaptionGroup = captionLayer.gameObject.AddComponent<CanvasGroup>();
+            _videoCaptionGroup.blocksRaycasts = false;
+            _videoCaptionGroup.interactable = false;
+            var captionBand = Ui.Anchor(Ui.Panel(captionLayer, "Band", new Color(0f, 0f, 0f, 0.62f)), 0.16f, 0.055f, 0.84f, 0.145f);
+            var bandImage = captionBand.GetComponent<Image>();
+            if (bandImage != null) bandImage.raycastTarget = false;
+            _videoCaptionText = Ui.Label(captionBand, "", 30, new Color(0.96f, 0.94f, 0.88f), TextAnchor.MiddleCenter);
+            _videoCaptionText.raycastTarget = false;
+            Ui.Stretch(_videoCaptionText.rectTransform, 24, 6, 24, 6);
+            _videoCaptionGroup.alpha = 0f;
+            captionLayer.gameObject.SetActive(false);
+
             if (FindAnyObjectByType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem", typeof(EventSystem));
@@ -251,9 +265,58 @@ namespace CaseFileOmission.Playtest
                 _transitionFade.gameObject.SetActive(false);
         }
 
+        private CanvasGroup _videoCaptionGroup;
+        private TMPro.TextMeshProUGUI _videoCaptionText;
+        private Coroutine _videoCaptionRoutine;
+
+        /// <summary>F8 소개 영상 자막을 서서히 띄웠다가 seconds 뒤 사라지게 한다. 영상 진행을 기다리게 하지 않는다.</summary>
+        private void ShowVideoCaption(string text, float seconds)
+        {
+            if (_videoCaptionGroup == null) return;
+            if (_videoCaptionRoutine != null) StopCoroutine(_videoCaptionRoutine);
+            _videoCaptionRoutine = StartCoroutine(VideoCaptionRoutine(text, seconds));
+        }
+
+        private void HideVideoCaption()
+        {
+            if (_videoCaptionRoutine != null) StopCoroutine(_videoCaptionRoutine);
+            _videoCaptionRoutine = null;
+            if (_videoCaptionGroup == null) return;
+            _videoCaptionGroup.alpha = 0f;
+            _videoCaptionGroup.gameObject.SetActive(false);
+        }
+
+        private System.Collections.IEnumerator VideoCaptionRoutine(string text, float seconds)
+        {
+            const float fade = 0.35f;
+            _videoCaptionText.text = text;
+            _videoCaptionGroup.gameObject.SetActive(true);
+            for (float t = _videoCaptionGroup.alpha * fade; t < fade; t += Time.unscaledDeltaTime)
+            {
+                _videoCaptionGroup.alpha = t / fade;
+                yield return null;
+            }
+            _videoCaptionGroup.alpha = 1f;
+            yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, seconds));
+            for (float t = fade; t > 0f; t -= Time.unscaledDeltaTime)
+            {
+                _videoCaptionGroup.alpha = t / fade;
+                yield return null;
+            }
+            _videoCaptionGroup.alpha = 0f;
+            _videoCaptionGroup.gameObject.SetActive(false);
+            _videoCaptionRoutine = null;
+        }
+
         public void Toast(string message)
         {
             if (string.IsNullOrEmpty(message)) return;
+            // 사용자 지정 2026-12-04: F8 영상 녹화 중에는 알림을 화면에 띄우지 않는다(기록에만 남긴다).
+            if (_trailerRecordingMode)
+            {
+                Log(message);
+                return;
+            }
             _toastText.text = message;
             _toastLayer.gameObject.SetActive(true);
             _toastUntil = Time.time + 3.5f;
@@ -2406,8 +2469,14 @@ namespace CaseFileOmission.Playtest
         /// F8 트레일러가 남긴 상태(자동 재생 코루틴·녹화 모드·고정 카메라·무음)를 지운다.
         /// 트레일러를 끝낸 뒤 새 게임·이어하기로 실제 플레이에 들어갈 때 호출한다.
         /// </summary>
+        /// <summary>F8 영상의 암전 중 증거 수집을 빠르게 돌리는 게임 시간 배율.</summary>
+        private const float TrailerHiddenTimeScale = 20f;
+
         private void ResetTrailerState()
         {
+            VideoRecordingHooks.RequestStop();
+            HideVideoCaption();
+            Time.timeScale = 1f;
             if (_autoPlayRoutine != null)
             {
                 StopCoroutine(_autoPlayRoutine);
@@ -2445,6 +2514,9 @@ namespace CaseFileOmission.Playtest
             if (_autoPlayRoutine != null)
             {
                 AutoPlayTrace("TRAILER_USER_STOP", AutoPlaySnapshot(), true);
+                VideoRecordingHooks.RequestStop(); // StopCoroutine은 finally를 실행하지 않으므로 여기서 녹화를 멈춘다.
+                HideVideoCaption();
+                Time.timeScale = 1f;
                 StopCoroutine(_autoPlayRoutine);
                 _autoPlayRoutine = null;
                 _phone?.CancelCall();
@@ -2462,9 +2534,10 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
-            // 카드게임 장면까지 재생을 마친 뒤 F8을 다시 누르면 녹화 모드만 종료한다.
+            // 영상 재생을 마친 뒤 F8을 다시 누르면 녹화 모드를 끝내고 마지막 제목 화면을 지운다.
             if (_trailerRecordingMode && _autoPlayRoutine == null)
             {
+                Ui.Clear(_modalLayer);
                 _trailerRecordingMode = false;
                 _trailerCameraPoseCaptured = false;
                 _autoPlaySession = false;
@@ -2534,6 +2607,8 @@ namespace CaseFileOmission.Playtest
                 BeginAutoPlayDiagnostics(_seed);
                 AutoPlayTrace("TRAILER_SESSION_READY",
                     $"seed={_seed}; 임시 세션 생성, 사용자 저장 슬롯 미사용; {AutoPlaySnapshot()}", true);
+                // 에디터에서는 Unity Recorder 녹화를 함께 시작한다(빌드에서는 아무 일도 하지 않음).
+                VideoRecordingHooks.RequestStart("소개영상");
                 _autoPlayRoutine = StartCoroutine(TrailerRecordingSequence());
             }
             catch (Exception ex)
@@ -2572,6 +2647,7 @@ namespace CaseFileOmission.Playtest
                     2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
                 // 조직 전화 장면: 실제 전화 UI와 수화기 연출을 보여 주고, 트레일러에서는 첫 번째 선택으로 의뢰를 수락한다.
+                ShowVideoCaption("조직의 전화. 의뢰와 함께, 반드시 지켜야 할 조건이 내려진다.", 4.5f);
                 Desk?.SetRinging(true);
                 yield return new WaitForSecondsRealtime(0.75f);
                 StartPhoneCall(autoAdvance: true);
@@ -2591,9 +2667,11 @@ namespace CaseFileOmission.Playtest
                     yield return null;
                 if (Current != View.Board) GoBoard();
                 yield return FadeTransitionCover(false, 0.45f);
+                ShowVideoCaption("사건 현장은 게임판 위의 집. 체스말이 되어 직접 걸어 다닌다.", 4f);
                 yield return new WaitForSecondsRealtime(0.4f);
 
                 // 컷 1: 플레이어가 실제 방 이동 규칙을 사용해 NPC가 있는 방까지 걸어간다.
+                ShowVideoCaption("인물에게 말을 걸어 그날의 일을 묻는다. 모두가 진실을 말하지는 않는다.", 5f);
                 yield return TrailerShowNpcDialogueShot();
 
                 // 컷 2: 암전 후 다른 조사 장소로 연결하고, 오브젝트에 다가가는 이동 장면을 보여 준다.
@@ -2625,6 +2703,7 @@ namespace CaseFileOmission.Playtest
                         yield return FadeTransitionCover(false, 0.35f);
 
                         // 컷 3: 실제 오브젝트 상호작용과 새로 획득한 자료의 기존 보고서 화면.
+                        ShowVideoCaption("물건을 조사해 단서를 얻는다. 조사에는 시간이 든다.", 4.5f);
                         var beforeClues = new HashSet<string>(
                             Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
                         ObjectInteraction(clueObjectId);
@@ -2640,14 +2719,25 @@ namespace CaseFileOmission.Playtest
                     }
                 }
 
+                // 의심도: 현장 HUD 가운데의 실제 의심도 표를 보여 준다(HUD는 현장 화면에서만 보인다).
+                if (Current == View.Board)
+                {
+                    RefreshHud();
+                    ShowVideoCaption("경찰과 인물들은 당신을 지켜본다. 의심도가 가득 차면 끝이다.", 4f);
+                    yield return new WaitForSecondsRealtime(4.2f);
+                }
+
                 // 남은 증거는 화면을 완전히 가린 상태에서 기존 조사·대화·증거 획득 규칙으로 준비한다.
                 // 보고서 답안은 자동 작성하지 않는다. 화면에 드러나는 플레이 장면은 위 컷들로만 구성한다.
                 yield return FadeTransitionCover(true, 0.45f);
                 _trailerCollectingEvidence = true;
+                // 화면이 완전히 가려진 동안에는 같은 규칙·이동을 게임 시간만 빠르게 돌려, 영상에 긴 암전이 남지 않게 한다.
+                Time.timeScale = TrailerHiddenTimeScale;
                 yield return TemporaryAutoPlayInvestigation(
                     nested: true,
                     cycle: 1,
                     prepareMeetingOnly: true);
+                Time.timeScale = 1f;
                 _trailerCollectingEvidence = false;
 
                 if (Current != View.Meeting || Session == null
@@ -2674,12 +2764,13 @@ namespace CaseFileOmission.Playtest
                 }
 
                 yield return FadeTransitionCover(false, 0.45f);
+                ShowVideoCaption("조사가 끝나면 회의. 진실이 담긴 단서 중 들고 갈 카드를 고른다.", 4.5f);
                 foreach (var clueId in selectedClues)
                 {
                     _meeting.PreviewAutomatedHandCard(clueId);
-                    yield return new WaitForSecondsRealtime(0.42f);
+                    yield return new WaitForSecondsRealtime(0.55f);
                 }
-                yield return new WaitForSecondsRealtime(1.0f);
+                yield return new WaitForSecondsRealtime(1.2f);
 
                 // 선택 화면의 실제 GameSession.StartMeeting 판정으로 카드게임 화면에 진입한다.
                 if (!_meeting.StartAutomatedMeeting(
@@ -2694,18 +2785,81 @@ namespace CaseFileOmission.Playtest
 
                 AutoPlayTrace("TRAILER_CARD_GAME_READY",
                     $"회의 준비 카드 {selectedCount}장 선택 완료 / 보유 자료 {availableCount}장. {AutoPlaySnapshot()}", true);
-                yield return new WaitForSecondsRealtime(4.5f);
-                completionStatus = "F8 트레일러 카드게임 화면 유지";
+                ShowVideoCaption("카드게임. 경찰과 인물들 앞에 단서를 내놓아 결론을 이끈다.", 4f);
+                yield return new WaitForSecondsRealtime(2.5f);
+
+                // 카드를 뒤집어 왜곡해서 낸다(실제 회의 판정). 참가자 반응은 회의 화면 오른쪽 종이에 보인다.
+                if (!_trailerLieShown)
+                {
+                    _trailerLieShown = true;
+                    string lieCard = _meeting.PrepareTrailerLieCard();
+                    if (!string.IsNullOrEmpty(lieCard))
+                    {
+                        ShowVideoCaption("진실이 담긴 카드를 뒤집어 왜곡한다. 의뢰인의 조건에 맞도록.", 4.5f);
+                        yield return new WaitForSecondsRealtime(2.2f);
+                        var lieResult = _meeting.PresentTrailerLieCard(lieCard);
+                        if (lieResult.Success) AfterStateChange(false);
+                        yield return new WaitForSecondsRealtime(0.8f);
+                        ShowVideoCaption("받아들일까, 눈치챌까. 들키면 의심도가 오른다.", 4f);
+                        yield return new WaitForSecondsRealtime(3.6f);
+                    }
+                }
+
+                // 나머지 회의(의문 대응·참가자 차례·결론 제안)는 기존 회의 규칙으로 진행한다. 결과를 강제로 정하지 않는다.
+                yield return TemporaryAutoPlayMeeting(true, forceConclusion: true);
+
+                if (Session == null || Session.IsGameOver)
+                {
+                    completionStatus = "트레일러 회의 중 게임 오버";
+                    yield break;
+                }
+
+                if (Session.CurrentContract == null && Session.LastContract != null)
+                {
+                    // 결과 종이 아래에 회의 화면이 남지 않게 암전 속에서 창을 정리하고 결과 종이만 다시 그린다.
+                    yield return FadeTransitionCover(true, 0.4f);
+                    _contractResultOpen = false;
+                    CloseWindow();
+                    ShowResult();
+                    yield return FadeTransitionCover(false, 0.45f);
+                    ShowVideoCaption("경찰의 공식 결론이 기록된다. 실제 진실과는 별개로.", 5f);
+                    yield return new WaitForSecondsRealtime(6.5f);
+                    CloseContractResult();
+                }
+                else
+                {
+                    // 이번 회의에서 결론이 나지 않으면 다음 조사로 이어진다. 그 화면을 잠시 보여 주고 마무리한다.
+                    ShowVideoCaption("결론이 나지 않으면 조사는 계속된다.", 3.5f);
+                    yield return new WaitForSecondsRealtime(3.8f);
+                }
+
+                // 사건보드: 메인 사건 단서 사이에 붉은 실을 잇는다(사건보드 상태의 실제 연결 기능).
+                yield return TrailerCaseBoardShot();
+
+                // 마무리: 검은 화면에 제목.
+                HideVideoCaption();
+                yield return FadeTransitionCover(true, 0.6f);
+                // 제목 카드는 자체 검은 배경을 가진다. 카드를 먼저 띄운 뒤(StartCoroutine은 첫 yield까지 바로 실행) 같은 프레임에
+                // 암전 덮개를 걷어, 덮개가 제목을 가리지도 않고 사이에 장면이 비치지도 않게 한다.
+                var titleCard = StartCoroutine(ShowTrailerBlackText("사건기록: 누락", 4f, 0f, 0f, true));
+                SetTransitionFadeAlpha(0f);
+                if (_transitionFade != null) _transitionFade.gameObject.SetActive(false);
+                yield return titleCard;
+                completionStatus = "F8 소개 영상 완료";
             }
             // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
             // 예외는 Unity Console에 기록되며 CaptureAutoPlayUnityLog가 자동 재생 진단 로그에도 남긴다.
             finally
             {
+                // 영상이 끝나거나 실패하면 녹화도 멈춘다.
+                VideoRecordingHooks.RequestStop();
+                HideVideoCaption();
+                Time.timeScale = 1f;
                 _autoPlayRoutine = null;
                 _trailerCollectingEvidence = false;
-                // 정상 완료 뒤에는 녹화 종료 시점까지 무음을 유지한다.
-                // 실패·예외로 끝난 경우에는 오디오를 원래 상태로 복구한다.
-                if (completionStatus != "F8 트레일러 카드게임 화면 유지")
+                // 정상 완료 뒤에는 F8을 다시 누를 때까지 마지막 화면(제목)을 유지한다.
+                // 실패·예외로 끝난 경우에는 녹화 모드와 오디오를 원래 상태로 복구한다.
+                if (completionStatus != "F8 소개 영상 완료")
                 {
                     _trailerRecordingMode = false;
                     _trailerCameraPoseCaptured = false;
@@ -2713,6 +2867,51 @@ namespace CaseFileOmission.Playtest
                 }
                 if (_autoPlayDiagnosticsActive)
                     EndAutoPlayDiagnostics(completionStatus);
+            }
+        }
+
+        /// <summary>
+        /// 사건보드 장면: 책상에서 실제 사건보드를 열고, 보드에 꽂힌 메인 사건 단서 두 장 사이에 붉은 실을 잇는다.
+        /// 연결은 사건보드 상태의 실제 Connect를 쓰며, 이을 단서가 두 장 미만이면 보드만 보여 준다.
+        /// </summary>
+        private System.Collections.IEnumerator TrailerCaseBoardShot()
+        {
+            if (Session == null) yield break;
+            if (Current != View.Desk)
+            {
+                yield return FadeTransitionCover(true, 0.4f);
+                GoDesk();
+                yield return FadeTransitionCover(false, 0.4f);
+            }
+
+            ShowVideoCaption("그리고 사건보드 위에서, 형의 가족에게 일어난 일을 쫓는다.", 5.5f);
+            Interact(DeskObjectKind.CaseBoard);
+            float deadline = Time.realtimeSinceStartup + 8f;
+            while ((_caseBoard == null || !_caseBoard.IsOpen) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            if (_caseBoard == null || !_caseBoard.IsOpen)
+            {
+                AutoPlayTrace("TRAILER_CASEBOARD_NOT_OPENED", AutoPlaySnapshot(), true);
+                yield break;
+            }
+            yield return new WaitForSecondsRealtime(2.0f);
+
+            var board = Session.GetCaseBoard();
+            var pins = board.Items.Where(i => i.OnBoard && !i.BoardDecorationOnly).Select(i => i.ItemId).ToList();
+            (string a, string b) pair = default;
+            for (int i = 0; i < pins.Count && pair.a == null; i++)
+                for (int j = i + 1; j < pins.Count; j++)
+                    if (!board.Links.Any(l => l.Connects(pins[i], pins[j]))) { pair = (pins[i], pins[j]); break; }
+
+            if (pair.a != null && board.Connect(pair.a, pair.b))
+            {
+                _caseBoard.RefreshForTrailer();
+                yield return new WaitForSecondsRealtime(3.5f);
+            }
+            else
+            {
+                AutoPlayTrace("TRAILER_CASEBOARD_NO_PAIR", $"보드 단서 {pins.Count}장 — 붉은 실을 이을 두 장이 없어 보드만 보여 줍니다.", true);
+                yield return new WaitForSecondsRealtime(2.5f);
             }
         }
 

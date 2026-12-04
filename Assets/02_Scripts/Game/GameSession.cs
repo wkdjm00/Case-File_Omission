@@ -1336,6 +1336,7 @@ namespace CaseFileOmission.Game
                 Pursuit.AdvanceToPlayerResponse();
             Meeting = new MeetingSession(CurrentContract.ContractId, Manipulation);
             _participantPresented.Clear();
+            LastCardResolution = null; // 지난 회의의 카드 반응이 새 회의 화면에 남지 않게 한다.
             MeetingResolver = new MeetingCardResolver(Meeting, PlayerId, _carriedOverQuestions);
             _carriedOverQuestions = new List<CardQuestion>();
 

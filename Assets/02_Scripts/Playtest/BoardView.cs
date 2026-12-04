@@ -150,6 +150,12 @@ namespace CaseFileOmission.Playtest
         [Tooltip("벽 촛대 가운데 높이(바닥에서, m)")]
         public float WallSconceHeight = 1.7f;
 
+        [Header("게임보드 실내 조명")]
+        [Tooltip("집 전체를 위에서 고르게 비추는 실내 조명 색")]
+        public Color IndoorLightColor = new Color(1f, 0.92f, 0.8f);
+        [Tooltip("집 전체를 비추는 실내 조명 세기")]
+        [Range(0f, 3f)] public float IndoorLightIntensity = 0.9f;
+
         [Tooltip("방마다 배치 프리팹. 같은 RoomId를 여러 번 등록하면 의뢰별로 하나를 무작위 선택한다.")]
         public List<RoomPrefab> RoomPrefabs = new List<RoomPrefab>();
 
@@ -214,6 +220,7 @@ namespace CaseFileOmission.Playtest
             foreach (var passage in TempLayoutV1.Passages)
                 BuildPassageFloor(_house, passage);
             BuildWalls(_house);
+            BuildIndoorLight(_house);
             foreach (var prop in Props)
                 if (prop.RoomId != HouseLayoutFactory.EntranceHall && !HasRoomPrefab(prop.RoomId))
                     PlaceProp(_house, prop);
@@ -968,6 +975,25 @@ namespace CaseFileOmission.Playtest
             }
 
             // 문턱 표시(갈색 판)는 사용자 지정 2026-12-01로 없앴다. 개구부는 벽을 비운 것만으로 표시한다.
+        }
+
+        /// <summary>
+        /// 사용자 지정 2026-12-04: 게임보드 집 전체를 은은하게 비추는 실내 조명. 위에서 거의 수직으로 내려와 벽 그림자가 방을 가리지 않게 한다.
+        /// 책상(DeskOnly 레이어)은 비추지 않아 메인화면 조명에는 영향이 없다.
+        /// </summary>
+        private void BuildIndoorLight(Transform parent)
+        {
+            var go = new GameObject("BoardIndoorLight");
+            go.transform.SetParent(parent, false);
+            go.transform.rotation = Quaternion.Euler(72f, 30f, 0f);
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = IndoorLightColor;
+            light.intensity = IndoorLightIntensity;
+            light.shadows = LightShadows.Soft;
+            light.shadowStrength = 0.45f;
+            int deskLayer = LayerMask.NameToLayer("DeskOnly");
+            light.cullingMask = deskLayer >= 0 ? ~(1 << deskLayer) : ~0;
         }
 
         private void WallPiece(Transform root, string name, char axis, float coord, float mid, float len, float bottom, float height, Material mat, float tilesX)
