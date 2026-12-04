@@ -450,6 +450,18 @@ namespace CaseFileOmission.Playtest.Editor
             Debug.Log("[P0] 메인화면 분위기를 씬에 놓았습니다: DeskMood(해·환경광 값), " + desk.name + "/DeskMoodLights(조명), DeskMoodVolume(후처리 " + profilePath + ")");
         }
 
+        [MenuItem("Case File/효과음 연결 (열린 씬)")]
+        public static void RelinkGameSounds()
+        {
+            var game = UnityEngine.Object.FindAnyObjectByType<PlaytestGame>();
+            if (game == null) { Debug.LogWarning("[P0] 열린 씬에 PlaytestGame이 없습니다."); return; }
+            Undo.RecordObject(game, "효과음 연결");
+            LoadGameSounds(game);
+            EditorUtility.SetDirty(game);
+            EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
+            Debug.Log("[P0] 효과음 참조를 연결했습니다. 씬을 저장하세요.");
+        }
+
         [MenuItem("Case File/현장 UI 이미지 연결 (열린 P0 씬)")]
         public static void RelinkFieldArt()
         {
