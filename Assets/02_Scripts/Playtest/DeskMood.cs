@@ -6,8 +6,8 @@ namespace CaseFileOmission.Playtest
 {
     /// <summary>
     /// 메인화면(책상 화면) 전용 분위기(사용자 지정 2026-12-01): 평소보다 살짝 어둡고, 위에서 오는 은은한 빛과 창으로 들어오는 빛으로 은은하게 밝은 느낌.
-    /// 씬의 DeskMood 오브젝트(메뉴 「Case File/메인화면 분위기 씬에 배치」로 만든다)에서 조명(Lights 아래)·볼륨 프로필·해/환경광 값을 직접 고친다.
-    /// 책상 화면일 때만 조명·볼륨을 켜고 해·환경광을 아래 값으로 바꾸며, 다른 화면에서는 원래 값으로 되돌린다.
+    /// 씬의 DeskMood 오브젝트(메뉴 「Case File/메인화면 분위기 씬에 배치」로 만든다)의 조명(Lights 아래)·볼륨 프로필을 책상 화면일 때만 켜고, 다른 화면에서는 끈다.
+    /// 사용자 지정 2026-12-04: 조명·해·환경광·후처리 값은 씬에서 맞춘 그대로 쓴다. 실행 중에 다른 값으로 덮어쓰지 않는다.
     /// 씬에 배치하지 않았으면 같은 기본값으로 실행 중에 만든다.
     /// </summary>
     public sealed class DeskMood : MonoBehaviour
@@ -18,77 +18,15 @@ namespace CaseFileOmission.Playtest
         public Volume Volume;
         public Transform Lights;
 
-        [Header("책상 화면일 때 해(Directional Light)")]
-        public float SunIntensity = 1.1f;
-        public Color SunColor = new Color(0.92f, 0.95f, 1f);
-        [Tooltip("해 방향(오일러). 기본은 씬 원래 해 방향")]
-        public Vector3 SunEuler = new Vector3(50f, 330f, 0f);
-
-        [Header("책상 화면일 때 환경광")]
-        [Range(0f, 3f)] public float AmbientIntensity = 1.2f;
-        [Range(0f, 2f)] public float ReflectionIntensity = 0.9f;
-
-        [Header("후처리: 밝기와 색")]
-        [Tooltip("전체 화면 노출. 낮추면 어두워지고 높이면 밝아집니다.")]
-        [Range(-3f, 3f)] public float PostExposure = 0.6f;
-        [Range(-100f, 100f)] public float Contrast = 6f;
-        [Range(-100f, 100f)] public float Saturation = -8f;
-        [Tooltip("메인화면 전체에 입히는 색감")]
-        public Color ColorFilter = new Color(0.93f, 0.95f, 1f);
-        [Tooltip("그림자 영역의 색감")]
-        [ColorUsage(true, true)] public Color ShadowTint = new Color(0.82f, 0.88f, 1.15f, 1f);
-
-        [Header("후처리: 효과 강도")]
-        [Range(0f, 1f)] public float VignetteIntensity = 0.1f;
-        [Range(0f, 1f)] public float VignetteSmoothness = 0.5f;
-        [Range(0f, 5f)] public float BloomIntensity = 0.65f;
-        [Range(0f, 5f)] public float BloomThreshold = 0.85f;
-        [Range(0f, 1f)] public float FilmGrainIntensity = 0.1f;
-
-        [Header("책상 위 조명: 위쪽 부드러운 빛")]
-        public Color TopSoftColor = new Color(1f, 0.94f, 0.85f);
-        [Range(0f, 10f)] public float TopSoftIntensity = 3.2f;
-        [Range(0f, 20f)] public float TopSoftRange = 7.2f;
-
-        [Header("책상 위 조명: 창문 자연광")]
-        public Color WindowLightColor = new Color(0.86f, 0.92f, 1f);
-        [Range(0f, 30f)] public float WindowLightIntensity = 14f;
-        [Range(0f, 30f)] public float WindowLightRange = 14f;
-        [Range(1f, 179f)] public float WindowLightAngle = 88f;
-
-        [Header("책상 위 조명: 스탠드")]
-        public Color LampLightColor = new Color(1f, 0.82f, 0.6f);
-        [Range(0f, 15f)] public float LampLightIntensity = 4.5f;
-        [Range(0f, 15f)] public float LampLightRange = 4f;
-        [Range(1f, 179f)] public float LampLightAngle = 120f;
-
-        [Header("책상 위 조명: 앞쪽 채움빛")]
-        public Color FrontFillColor = new Color(1f, 0.92f, 0.82f);
-        [Range(0f, 5f)] public float FrontFillIntensity = 1.55f;
-        [Range(0f, 15f)] public float FrontFillRange = 5.8f;
-
         private Camera _camera;
         private Light[] _roomLights = new Light[0];
         private bool[] _roomLightWasEnabled = new bool[0];
         private bool _on;
-        private Light _sun;
-        private float _sunIntensity, _ambientIntensity, _reflectionIntensity;
-        private Color _sunColor;
-        private Quaternion _sunRotation;
         private bool _cameraPost;
-        private bool _initialized;
-
-        private void OnValidate()
-        {
-            // 플레이 중 인스펙터에서 값을 바꾸면 메인화면에 즉시 반영한다.
-            if (!_initialized || !Application.isPlaying) return;
-            ApplyInspectorSettings();
-        }
 
         public void Init(DeskView desk, Camera camera)
         {
             _camera = camera;
-            _sun = RenderSettings.sun;
             if (Volume == null) Volume = CreateVolume(transform, CreateProfile());
             if (Lights == null && desk != null) Lights = CreateLights(desk.transform, desk.RoomRoot, desk.CameraPose != null ? desk.CameraPose.position : (Vector3?)null);
 
@@ -105,9 +43,6 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < _roomLights.Length; i++)
                 _roomLightWasEnabled[i] = _roomLights[i] != null && _roomLights[i].enabled;
 
-            _initialized = true;
-            ApplyInspectorSettings();
-
             _on = true; // 씬에 켜진 채 놓여 있어도 처음에 확실히 끄도록
             Set(false, force: true);
         }
@@ -118,30 +53,14 @@ namespace CaseFileOmission.Playtest
         {
             if (on == _on && !force) return;
             _on = on;
+            // 볼륨 후처리가 보이도록 책상 화면에서만 카메라 후처리를 켜고, 나갈 때 원래 설정으로 되돌린다.
             var data = _camera != null ? _camera.GetComponent<UniversalAdditionalCameraData>() : null;
             if (on)
             {
-                ApplyInspectorSettings();
-                if (_sun != null)
-                {
-                    _sunIntensity = _sun.intensity;
-                    _sunColor = _sun.color;
-                    _sunRotation = _sun.transform.rotation;
-                    _sun.intensity = SunIntensity;
-                    _sun.color = SunColor;
-                    _sun.transform.rotation = Quaternion.Euler(SunEuler);
-                }
-                _ambientIntensity = RenderSettings.ambientIntensity;
-                _reflectionIntensity = RenderSettings.reflectionIntensity;
-                RenderSettings.ambientIntensity = AmbientIntensity;
-                RenderSettings.reflectionIntensity = ReflectionIntensity;
                 if (data != null) { _cameraPost = data.renderPostProcessing; data.renderPostProcessing = true; }
             }
             else if (!force)
             {
-                if (_sun != null) { _sun.intensity = _sunIntensity; _sun.color = _sunColor; _sun.transform.rotation = _sunRotation; }
-                RenderSettings.ambientIntensity = _ambientIntensity;
-                RenderSettings.reflectionIntensity = _reflectionIntensity;
                 if (data != null) data.renderPostProcessing = _cameraPost;
             }
             if (Volume != null) Volume.gameObject.SetActive(on);
@@ -151,72 +70,6 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < _roomLights.Length; i++)
                 if (_roomLights[i] != null)
                     _roomLights[i].enabled = on && i < _roomLightWasEnabled.Length && _roomLightWasEnabled[i];
-        }
-
-        /// <summary>
-        /// 인스펙터의 밝기·색·조명 세기를 현재 메인화면 조명과 후처리에 적용한다.
-        /// Volume.profile은 런타임용 복제본이므로 프로젝트의 Volume Profile 에셋 원본은 변경하지 않는다.
-        /// </summary>
-        private void ApplyInspectorSettings()
-        {
-            ApplyLocalLightSettings();
-            ApplyVolumeSettings();
-        }
-
-        private void ApplyLocalLightSettings()
-        {
-            SetLight("TopSoft", TopSoftColor, TopSoftIntensity, TopSoftRange);
-            SetLight("WindowLight", WindowLightColor, WindowLightIntensity, WindowLightRange, WindowLightAngle);
-            SetLight("LampLight", LampLightColor, LampLightIntensity, LampLightRange, LampLightAngle);
-            SetLight("FrontFill", FrontFillColor, FrontFillIntensity, FrontFillRange);
-        }
-
-        private void SetLight(string childName, Color color, float intensity, float range, float spotAngle = 0f)
-        {
-            if (Lights == null) return;
-            var child = Lights.Find(childName);
-            if (child == null) return;
-            var light = child.GetComponent<Light>();
-            if (light == null) return;
-
-            light.color = color;
-            light.intensity = intensity;
-            light.range = range;
-            if (light.type == LightType.Spot && spotAngle > 0f)
-                light.spotAngle = spotAngle;
-        }
-
-        private void ApplyVolumeSettings()
-        {
-            if (Volume == null) return;
-            var profile = Volume.profile;
-            if (profile == null) return;
-
-            if (profile.TryGet<ColorAdjustments>(out var color))
-            {
-                color.postExposure.Override(PostExposure);
-                color.contrast.Override(Contrast);
-                color.saturation.Override(Saturation);
-                color.colorFilter.Override(ColorFilter);
-            }
-
-            if (profile.TryGet<ShadowsMidtonesHighlights>(out var shadows))
-                shadows.shadows.Override(new Vector4(ShadowTint.r, ShadowTint.g, ShadowTint.b, 0f));
-
-            if (profile.TryGet<Vignette>(out var vignette))
-            {
-                vignette.intensity.Override(VignetteIntensity);
-                vignette.smoothness.Override(VignetteSmoothness);
-            }
-
-            if (profile.TryGet<Bloom>(out var bloom))
-            {
-                bloom.intensity.Override(BloomIntensity);
-                bloom.threshold.Override(BloomThreshold);
-            }
-
-            if (profile.TryGet<FilmGrain>(out var grain))
-                grain.intensity.Override(FilmGrainIntensity);
         }
 
         /// <summary>
