@@ -521,6 +521,7 @@ namespace CaseFileOmission.Playtest
 
             _lastPreparationClick = clueId;
             if (!_chosen.Remove(clueId)) _chosen.Add(clueId);
+            _g.PlaySound(_g.CardHandlingSound);
             Rebuild();
         }
 
@@ -534,6 +535,7 @@ namespace CaseFileOmission.Playtest
             }
 
             _selectedCard = clueId;
+            _g.PlaySound(_g.CardHandlingSound);
             Rebuild();
         }
 
@@ -728,6 +730,8 @@ namespace CaseFileOmission.Playtest
             var result = s.PresentCard(card, manipulation, false, HasSupport(card));
             if (result.Success)
             {
+                if (manipulation == CardManipulation.Conceal)
+                    _g.PlaySound(_g.CardHandlingSound);
                 // 은폐(끌어오기)는 플레이어 쪽으로 가져가므로 가운데에 놓지 않는다.
                 if (manipulation != CardManipulation.Conceal) _tableCards.Add((card, manipulation == CardManipulation.Distort));
                 _g.Log($"카드 제시: {PlaytestTexts.MaterialTitle(s, card)} ({manipulation})");

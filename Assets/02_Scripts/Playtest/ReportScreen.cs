@@ -563,6 +563,7 @@ namespace CaseFileOmission.Playtest
             button.targetGraphic = g;
             button.onClick.AddListener(() =>
             {
+                if (_tab != tab) _g.PlaySound(_g.ReportPageTurnSound);
                 _tab = tab;
                 _clueListScrollPosition = 1f;
                 Rebuild();

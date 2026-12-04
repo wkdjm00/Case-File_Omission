@@ -90,6 +90,7 @@ namespace CaseFileOmission.Playtest.Editor
             game.UiFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/00_Art/04_Fonts/DXTypeB/DXTypeB-KSCpc-EUC-H.ttf");
             game.ComputerFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/00_Art/04_Fonts/Galmuri/Galmuri11.ttf");
             game.Art = LoadFieldArt();
+            LoadGameSounds(game);
 
             var board = new GameObject("Board").AddComponent<BoardView>();
             board.transform.SetParent(root.transform, false);
@@ -273,6 +274,21 @@ namespace CaseFileOmission.Playtest.Editor
         private const string TitleUi = "Assets/00_Art/02_Textures/UI/Title/";
 
         /// <summary>현장 HUD·상태 아이콘·접근 안내에 쓰는 임시 UI 이미지(09 시안). 메뉴 Case File > 현장 UI 이미지 연결로 열린 씬에도 다시 연결할 수 있다.</summary>
+        private const string SoundDirectory = "Assets/03_Sound/";
+
+        private static void LoadGameSounds(PlaytestGame game)
+        {
+            if (game == null) return;
+            AudioClip Clip(string fileName) => AssetDatabase.LoadAssetAtPath<AudioClip>(SoundDirectory + fileName);
+            game.NpcDialogueStartSound = Clip("npc_start_1.wav");
+            game.ComputerSearchCompleteSound = Clip("computer_beep_1.wav");
+            game.GunshotSound = Clip("handgun_shot_1.wav");
+            game.ReportPageTurnSound = Clip("page_turn_1.wav");
+            game.PoliceSuspicionAlertSound = Clip("police_alert_1.wav");
+            game.TypewriterLineBreakSound = Clip("typewriter_ding_1.wav");
+            game.CardHandlingSound = Clip("card_thump_1.wav");
+        }
+
         public static FieldArt LoadFieldArt()
         {
             Texture2D T(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path);
@@ -432,6 +448,7 @@ namespace CaseFileOmission.Playtest.Editor
             if (game == null) { Debug.LogWarning("[P0] 열린 씬에 PlaytestGame이 없습니다."); return; }
             Undo.RecordObject(game, "현장 UI 이미지 연결");
             game.Art = LoadFieldArt();
+            LoadGameSounds(game);
             EditorUtility.SetDirty(game);
             if (game.Board != null)
             {
