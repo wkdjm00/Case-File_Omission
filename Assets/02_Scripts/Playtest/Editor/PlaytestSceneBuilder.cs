@@ -282,11 +282,20 @@ namespace CaseFileOmission.Playtest.Editor
             AudioClip Clip(string fileName) => AssetDatabase.LoadAssetAtPath<AudioClip>(SoundDirectory + fileName);
             game.NpcDialogueStartSound = Clip("npc_start_1.wav");
             game.ComputerSearchCompleteSound = Clip("computer_beep_1.wav");
+            game.ComputerKeyboardInputSound = Clip("Keyboard_typing_1.wav");
+            game.ComputerAmbienceSound = Clip("Machine_hum_3.wav");
             game.GunshotSound = Clip("handgun_shot_1.wav");
-            game.ReportPageTurnSound = Clip("page_turn_1.wav");
+            game.ReportPageTurnSound = Clip("Page_flip_2.wav");
+            game.BoardClueMoveSound = Clip("사건보드_단서이동.wav");
             game.PoliceSuspicionAlertSound = Clip("police_alert_1.wav");
             game.TypewriterLineBreakSound = Clip("typewriter_ding_1.wav");
             game.CardHandlingSound = Clip("card_thump_1.wav");
+            game.PhoneChoiceSelectSound = Clip("전화_선택지선택.wav");
+            game.PhoneLineBaseSound = Clip("전화_상대방소리_베이스.wav");
+            game.PhoneCallerVoiceSound = Clip("전화_상대방소리_음파에맞춰사ㅓ.wav");
+            game.InvestigationEndSound = Clip("조사 종료 소리.wav");
+            game.MeetingResultTransitionSound = Clip("회의결과.wav");
+            game.InvestigationMusicSound = Clip("Mystery in elegance_1.mp3");
         }
 
         public static FieldArt LoadFieldArt()

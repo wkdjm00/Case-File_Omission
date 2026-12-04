@@ -79,7 +79,8 @@ namespace CaseFileOmission.Playtest
 
         private void RebuildCore()
         {
-            _g.CloseWindow();
+            _g.CloseWindow(keepComputerAmbience: true);
+            _g.StartComputerAmbience();
             _searchInputs.Clear();
             var screen = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Computer"));
             var bg = Ui.Stretch(Ui.Rect(screen, "Background"));
@@ -287,6 +288,7 @@ namespace CaseFileOmission.Playtest
             var input = Ui.InputOn(rt, placeholder, "", false, 22, CText, CDim, new Vector4(48, 4, 14, 4));
             input.targetGraphic = img;
             input.transition = Selectable.Transition.None;
+            input.onValueChanged.AddListener(_ => _g.PlayComputerTypingSound());
             _searchInputs.Add((input, onSubmit));
             input.onEndEdit.AddListener(v =>
             {
@@ -643,6 +645,7 @@ namespace CaseFileOmission.Playtest
 
         public void OpenPasswordPrompt()
         {
+            _g.StartComputerAmbience();
             var body = Ui.Window(_g.WindowLayer, "서재 컴퓨터 — 대상자 번호 파일", () => { _g.CloseWindow(); _g.RefreshHud(); }, out _, 0.3f, 0.3f, 0.7f, 0.7f);
             Ui.Vertical(body, 10, 16);
             Ui.Line(body, "고위 관계자 서신을 확보한 뒤 비밀번호를 입력하면 대상자 번호 파일을 열 수 있습니다.", 20, Ui.DimTextColor);

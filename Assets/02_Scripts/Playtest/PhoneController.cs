@@ -32,6 +32,7 @@ namespace CaseFileOmission.Playtest
         private TelephoneHandsetAnimator _handset;
         private PhoneCallUI _ui;
         private Camera _camera;
+        private PlaytestGame _game;
         private readonly List<CallStep> _steps = new List<CallStep>();
         private int _index;
         private Action _onFinished;
@@ -40,9 +41,10 @@ namespace CaseFileOmission.Playtest
 
         public bool InCall { get; private set; }
 
-        public void Bind(GameObject telephone, Camera camera)
+        public void Bind(GameObject telephone, Camera camera, PlaytestGame game)
         {
             _camera = camera;
+            _game = game;
             _handset = telephone.GetComponentInChildren<TelephoneHandsetAnimator>();
             _ui = telephone.GetComponentInChildren<PhoneCallUI>();
 
@@ -78,6 +80,7 @@ namespace CaseFileOmission.Playtest
         {
             if (InCall) return;
             InCall = true;
+            _game?.StartPhoneLineAmbience();
             _steps.Clear();
             _steps.AddRange(steps);
             _index = -1;
@@ -91,6 +94,8 @@ namespace CaseFileOmission.Playtest
         {
             if (!InCall) return;
             StopAllCoroutines();
+            _game?.StopPhoneCallerVoice();
+            _game?.StopPhoneLineAmbience();
             InCall = false;
             _steps.Clear();
             _onFinished = null;
@@ -192,16 +197,24 @@ namespace CaseFileOmission.Playtest
             var step = _steps[_index];
             if (step.Choices != null)
             {
+                _game?.StopPhoneCallerVoice();
                 _ui.ShowChoices(step.Choices, chosen =>
                 {
+                    _game?.PlaySound(_game.PhoneChoiceSelectSound);
                     step.OnChosen?.Invoke(chosen);
                     _ui.ShowPlayerLine(step.Choices[chosen], Next);
                 }, step.Text);
             }
             else if (step.IsPlayer)
+            {
+                _game?.StopPhoneCallerVoice();
                 _ui.ShowPlayerLine(step.Text, Next);
+            }
             else
+            {
+                _game?.PlayPhoneCallerVoice();
                 _ui.ShowCallerLine(step.Text, Next, step.Caller);
+            }
         }
 
         private void OnHungUp()
@@ -213,6 +226,8 @@ namespace CaseFileOmission.Playtest
         {
             yield return MoveCamera(_homePos, _homeRot, _homeFov);
             InCall = false;
+            _game?.StopPhoneCallerVoice();
+            _game?.StopPhoneLineAmbience();
             _hasHomePose = false;
             _ui?.ConfigureAutoAdvance(0f, -1);
             var done = _onFinished;

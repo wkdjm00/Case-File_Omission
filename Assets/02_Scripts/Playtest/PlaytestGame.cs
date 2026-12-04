@@ -44,14 +44,33 @@ namespace CaseFileOmission.Playtest
         [Header("효과음")]
         public AudioClip NpcDialogueStartSound;
         public AudioClip ComputerSearchCompleteSound;
+        public AudioClip ComputerKeyboardInputSound;
+        public AudioClip ComputerAmbienceSound;
         public AudioClip GunshotSound;
         public AudioClip ReportPageTurnSound;
+        public AudioClip BoardClueMoveSound;
         public AudioClip PoliceSuspicionAlertSound;
         public AudioClip TypewriterLineBreakSound;
         public AudioClip CardHandlingSound;
+        public AudioClip PhoneChoiceSelectSound;
+        public AudioClip PhoneLineBaseSound;
+        public AudioClip PhoneCallerVoiceSound;
+        public AudioClip InvestigationEndSound;
+        public AudioClip MeetingResultTransitionSound;
+
+        [Header("조사 배경음")]
+        public AudioClip InvestigationMusicSound;
 
         private AudioSource _soundEffects;
+        private AudioSource _computerTypingSource;
+        private AudioSource _computerAmbienceSource;
+        private AudioSource _phoneLineSource;
+        private AudioSource _phoneVoiceSource;
+        private AudioSource _backgroundMusicSource;
+        private AudioClip _activeBackgroundMusic;
         private GameSession _policeAlertTrackedSession;
+        private GameSession _investigationEndTrackedSession;
+        private string _investigationEndPlayedKey;
         private readonly HashSet<string> _policeHighAlertIds = new HashSet<string>();
 
         [Header("테스트")]
@@ -176,7 +195,7 @@ namespace CaseFileOmission.Playtest
             _mood = Mood != null ? Mood : gameObject.AddComponent<DeskMood>();
             _mood.Init(Desk, MainCamera);
             _phone = gameObject.AddComponent<PhoneController>();
-            if (Desk.Telephone != null) _phone.Bind(Desk.Telephone, MainCamera);
+            if (Desk.Telephone != null) _phone.Bind(Desk.Telephone, MainCamera, this);
             if (Desk.TryGetFocus(DeskObjectKind.Telephone, out var phonePos, out var phoneRot, out var phoneFov)) _phone.SetFocus(phonePos, phoneRot, phoneFov);
 
             _computer = new ComputerScreen(this);
@@ -334,7 +353,9 @@ namespace CaseFileOmission.Playtest
             _videoCaptionRoutine = null;
         }
 
-        public void PlaySound(AudioClip clip)
+        public void PlaySound(AudioClip clip) => PlaySound(clip, 1f);
+
+        public void PlaySound(AudioClip clip, float volumeScale)
         {
             if (clip == null) return;
             if (_soundEffects == null)
@@ -345,7 +366,149 @@ namespace CaseFileOmission.Playtest
                 _soundEffects.spatialBlend = 0f;
                 _soundEffects.volume = 0.75f;
             }
-            _soundEffects.PlayOneShot(clip);
+            _soundEffects.PlayOneShot(clip, Mathf.Clamp01(volumeScale));
+        }
+
+        /// <summary>컴퓨터 검색창의 타이핑 구간음을 중첩 재생하지 않는다.</summary>
+        public void PlayComputerTypingSound()
+        {
+            if (ComputerKeyboardInputSound == null) return;
+            if (_computerTypingSource == null)
+            {
+                _computerTypingSource = gameObject.AddComponent<AudioSource>();
+                _computerTypingSource.playOnAwake = false;
+                _computerTypingSource.loop = false;
+                _computerTypingSource.spatialBlend = 0f;
+                _computerTypingSource.volume = 0.45f;
+            }
+            if (_computerTypingSource.isPlaying) return;
+            _computerTypingSource.clip = ComputerKeyboardInputSound;
+            _computerTypingSource.Play();
+        }
+
+        /// <summary>컴퓨터 화면이 열려 있는 동안만 작동 환경음을 반복 재생한다.</summary>
+        public void StartComputerAmbience()
+        {
+            if (ComputerAmbienceSound == null) return;
+            if (_computerAmbienceSource == null)
+            {
+                _computerAmbienceSource = gameObject.AddComponent<AudioSource>();
+                _computerAmbienceSource.playOnAwake = false;
+                _computerAmbienceSource.loop = true;
+                _computerAmbienceSource.spatialBlend = 0f;
+                _computerAmbienceSource.volume = 0.22f;
+            }
+            if (_computerAmbienceSource.clip != ComputerAmbienceSound)
+            {
+                _computerAmbienceSource.Stop();
+                _computerAmbienceSource.clip = ComputerAmbienceSound;
+            }
+            if (!_computerAmbienceSource.isPlaying) _computerAmbienceSource.Play();
+        }
+
+        public void StopComputerAmbience()
+        {
+            if (_computerAmbienceSource != null && _computerAmbienceSource.isPlaying)
+                _computerAmbienceSource.Stop();
+        }
+
+        /// <summary>전화 통화 중에는 저음의 수화기 라인음을 반복하고, 통화가 끝나면 중단한다.</summary>
+        public void StartPhoneLineAmbience()
+        {
+            if (PhoneLineBaseSound == null) return;
+            if (_phoneLineSource == null)
+            {
+                _phoneLineSource = gameObject.AddComponent<AudioSource>();
+                _phoneLineSource.playOnAwake = false;
+                _phoneLineSource.loop = true;
+                _phoneLineSource.spatialBlend = 0f;
+                _phoneLineSource.volume = 0.18f;
+            }
+            if (_phoneLineSource.clip != PhoneLineBaseSound)
+            {
+                _phoneLineSource.Stop();
+                _phoneLineSource.clip = PhoneLineBaseSound;
+            }
+            if (!_phoneLineSource.isPlaying) _phoneLineSource.Play();
+        }
+
+        public void StopPhoneLineAmbience()
+        {
+            if (_phoneLineSource != null && _phoneLineSource.isPlaying)
+                _phoneLineSource.Stop();
+        }
+
+        /// <summary>전화 상대방 대사가 표시될 때 음성 효과를 재생하고, 다음 단계에서 이전 재생을 끊는다.</summary>
+        public void PlayPhoneCallerVoice()
+        {
+            if (PhoneCallerVoiceSound == null) return;
+            if (_phoneVoiceSource == null)
+            {
+                _phoneVoiceSource = gameObject.AddComponent<AudioSource>();
+                _phoneVoiceSource.playOnAwake = false;
+                _phoneVoiceSource.loop = false;
+                _phoneVoiceSource.spatialBlend = 0f;
+                _phoneVoiceSource.volume = 0.24f;
+            }
+            _phoneVoiceSource.Stop();
+            _phoneVoiceSource.clip = PhoneCallerVoiceSound;
+            _phoneVoiceSource.Play();
+        }
+
+        public void StopPhoneCallerVoice()
+        {
+            if (_phoneVoiceSource != null && _phoneVoiceSource.isPlaying)
+                _phoneVoiceSource.Stop();
+        }
+
+        private void SyncBackgroundMusic()
+        {
+            // 새 Mystery in elegance 트랙은 3D 현장 조사 중에만 반복한다.
+            AudioClip desired = Current == View.Board ? InvestigationMusicSound : null;
+            if (desired == _activeBackgroundMusic
+                && (desired == null || (_backgroundMusicSource != null && _backgroundMusicSource.isPlaying)))
+                return;
+
+            if (_backgroundMusicSource == null)
+            {
+                if (desired == null) return;
+                _backgroundMusicSource = gameObject.AddComponent<AudioSource>();
+                _backgroundMusicSource.playOnAwake = false;
+                _backgroundMusicSource.loop = true;
+                _backgroundMusicSource.spatialBlend = 0f;
+                _backgroundMusicSource.volume = 0.28f;
+            }
+
+            if (desired == null)
+            {
+                _backgroundMusicSource.Stop();
+                _backgroundMusicSource.clip = null;
+                _activeBackgroundMusic = null;
+                return;
+            }
+
+            _backgroundMusicSource.Stop();
+            _backgroundMusicSource.clip = desired;
+            _backgroundMusicSource.loop = true;
+            _backgroundMusicSource.Play();
+            _activeBackgroundMusic = desired;
+        }
+
+        private void UpdateInvestigationEndAudio()
+        {
+            if (Session == null || Session.State.CurrentPhase != GamePhase.Investigation || !Session.State.IsTimeBlockEnded)
+                return;
+
+            if (_investigationEndTrackedSession != Session)
+            {
+                _investigationEndTrackedSession = Session;
+                _investigationEndPlayedKey = null;
+            }
+
+            string key = $"{Session.State.CurrentDay}:{Session.State.CurrentTimeBlock}";
+            if (key == _investigationEndPlayedKey) return;
+            _investigationEndPlayedKey = key;
+            PlaySound(InvestigationEndSound);
         }
 
 #if UNITY_EDITOR
@@ -354,11 +517,20 @@ namespace CaseFileOmission.Playtest
             AudioClip Load(string fileName) => UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/03_Sound/" + fileName);
             if (NpcDialogueStartSound == null) NpcDialogueStartSound = Load("npc_start_1.wav");
             if (ComputerSearchCompleteSound == null) ComputerSearchCompleteSound = Load("computer_beep_1.wav");
+            if (ComputerKeyboardInputSound == null) ComputerKeyboardInputSound = Load("Keyboard_typing_1.wav");
+            if (ComputerAmbienceSound == null) ComputerAmbienceSound = Load("Machine_hum_3.wav");
             if (GunshotSound == null) GunshotSound = Load("handgun_shot_1.wav");
-            if (ReportPageTurnSound == null) ReportPageTurnSound = Load("page_turn_1.wav");
+            if (ReportPageTurnSound == null) ReportPageTurnSound = Load("Page_flip_2.wav");
+            if (BoardClueMoveSound == null) BoardClueMoveSound = Load("사건보드_단서이동.wav");
             if (PoliceSuspicionAlertSound == null) PoliceSuspicionAlertSound = Load("police_alert_1.wav");
             if (TypewriterLineBreakSound == null) TypewriterLineBreakSound = Load("typewriter_ding_1.wav");
             if (CardHandlingSound == null) CardHandlingSound = Load("card_thump_1.wav");
+            if (PhoneChoiceSelectSound == null) PhoneChoiceSelectSound = Load("전화_선택지선택.wav");
+            if (PhoneLineBaseSound == null) PhoneLineBaseSound = Load("전화_상대방소리_베이스.wav");
+            if (PhoneCallerVoiceSound == null) PhoneCallerVoiceSound = Load("전화_상대방소리_음파에맞춰사ㅓ.wav");
+            if (InvestigationEndSound == null) InvestigationEndSound = Load("조사 종료 소리.wav");
+            if (MeetingResultTransitionSound == null) MeetingResultTransitionSound = Load("회의결과.wav");
+            if (InvestigationMusicSound == null) InvestigationMusicSound = Load("Mystery in elegance_1.mp3");
         }
 #endif
 
@@ -503,8 +675,9 @@ namespace CaseFileOmission.Playtest
             _field.ShowPages(pages, choices);
         }
 
-        public void CloseWindow()
+        public void CloseWindow(bool keepComputerAmbience = false)
         {
+            if (!keepComputerAmbience) StopComputerAmbience();
             _finalReport?.DestroyVisual();
             _report?.DestroyVisual();
             Ui.Clear(WindowLayer);
@@ -1394,6 +1567,7 @@ namespace CaseFileOmission.Playtest
         /// <summary>회의 결론 판정을 회의장 위에 놓인 기록지처럼 표시한다.</summary>
         public void ShowMeetingResult(string title, string details)
         {
+            PlaySound(MeetingResultTransitionSound);
             Ui.Clear(_modalLayer);
             _meetingResultOpen = true;
             _meetingResultOpenedFrame = Time.frameCount;
@@ -1872,6 +2046,7 @@ namespace CaseFileOmission.Playtest
             MonitorAutoPlayWatchdog();
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(kb);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
+            SyncBackgroundMusic();
 
             // F8/F10은 Unity Editor 또는 Development Build에서만 활성화한다.
             // 일반 배포 빌드에서는 테스트 세션을 시작하는 입력 경로 자체가 컴파일되지 않는다.
@@ -1896,6 +2071,7 @@ namespace CaseFileOmission.Playtest
             }
 #endif
             if (Session == null) return;
+            UpdateInvestigationEndAudio();
 
             // 보고서 형태의 결과지는 버튼 없이 Enter/Esc/Space 또는 종이 클릭으로 닫는다.
             if (_contractResultOpen)
