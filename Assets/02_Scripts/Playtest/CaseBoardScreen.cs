@@ -84,7 +84,7 @@ namespace CaseFileOmission.Playtest
     /// <summary>
     /// UI-003 메인사건 공용 사건보드. 별도 UI 창 없이 책상 위 CaseBoard 모델에 월드 공간 Canvas를 겹쳐서 종이만 붙인다.
     /// 획득한 메인사건 단서는 이미지 없이 단서명만 자동 배치하고, 일반 조사 자료는 보고서에서 직접 끌어온다.
-    /// Shift를 누른 채 종이 두 장을 차례로 클릭하면 실제 압정 사이에 붉은 실을 연결하거나 해제한다.
+    /// Shift를 누른 채 단서의 압정 두 개를 차례로 클릭하면 압정 사이에 붉은 실을 연결하고, Alt+실 클릭으로 해제한다.
     /// </summary>
     public sealed class CaseBoardScreen
     {
@@ -142,7 +142,7 @@ namespace CaseFileOmission.Playtest
             BuildWorldCanvas();
             RebuildItems();
             if (itemsAdded) _g.SaveCheckpoint();
-            _g.Toast("Shift를 누른 채 단서 두 장을 차례로 클릭해 붉은 실을 연결하세요. 연결된 두 장을 다시 Shift+클릭하면 실을 풉니다. · Tab: 보고서 · Esc: 책상");
+            _g.Toast("Shift를 누른 채 단서에 꽂힌 압정 두 개를 차례로 클릭해 붉은 실을 연결하세요. Alt를 누른 채 실을 클릭하면 풉니다. · Tab: 보고서 · Esc: 책상");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>

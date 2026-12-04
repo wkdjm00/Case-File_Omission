@@ -248,7 +248,7 @@ namespace CaseFileOmission.Playtest
 
             // P0_Playtest 씬의 별도 루트 방향광은 DeskView 자식이 아니어서 기존 비활성화 처리에서 빠져 있었다.
             // 씬 루트 방향광을 책상 전용으로 제한한다. 방 프리팹 안의 게임보드 조명은 건드리지 않는다.
-            foreach (var light in FindObjectsOfType<Light>(true))
+            foreach (var light in FindObjectsByType<Light>(FindObjectsInactive.Include))
             {
                 if (light == null || light.type != LightType.Directional) continue;
                 if (light.gameObject.scene != gameObject.scene || light.transform.parent != null) continue;

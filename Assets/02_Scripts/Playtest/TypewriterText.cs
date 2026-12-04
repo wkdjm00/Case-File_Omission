@@ -15,7 +15,6 @@ namespace CaseFileOmission.Playtest
         public TMPro.TMP_Text Target;
         /// <summary>대상 TMP 텍스트에 지정된 색상을 유지한다. 보고서 본문 기본값은 기존 인쇄 잉크색이다.</summary>
         public bool PreserveTargetColor;
-        public RectTransform Carriage;
         public string FullText = "";
         public int StartLength;
         public float StageDelay = 0.03f;

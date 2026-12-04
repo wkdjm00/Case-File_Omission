@@ -141,6 +141,11 @@ namespace CaseFileOmission.Playtest
         /// <summary>PlaytestGame이 다른 화면으로 전환할 때 월드 공간 종이를 제거한다.</summary>
         public void DestroyVisual()
         {
+            if (_rebuildRoutine != null)
+            {
+                _g.StopCoroutine(_rebuildRoutine);
+                _rebuildRoutine = null;
+            }
             if (_paperCanvasObject != null)
                 UnityEngine.Object.Destroy(_paperCanvasObject);
             _paperCanvasObject = null;
@@ -222,6 +227,12 @@ namespace CaseFileOmission.Playtest
             BuildDocument(s);
         }
 
+        private static T SelfOrChild<T>(Transform t) where T : Component
+        {
+            var own = t.GetComponent<T>();
+            return own != null ? own : t.GetComponentInChildren<T>(true);
+        }
+
         private Transform FindPaperAnchor()
         {
             var root = _g.Desk != null ? _g.Desk.RoomRoot : null;
@@ -248,7 +259,7 @@ namespace CaseFileOmission.Playtest
             }
 
             // 우선 사용자가 배치한 종이 기준 Plane을 찾는다. 못 찾으면 타자기 모델에서 기본 크기·위치를 계산한다.
-            var sceneTransforms = UnityEngine.Object.FindObjectsOfType<Transform>(true)
+            var sceneTransforms = UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include)
                 .Where(t => t != null && t.gameObject.scene == root.gameObject.scene);
             return root.GetComponentsInChildren<Transform>(true)
                 .Concat(sceneTransforms)
@@ -283,14 +294,11 @@ namespace CaseFileOmission.Playtest
 
             var paperTexture = _g.Art != null ? _g.Art.ReportWriting : null;
             Transform paperAnchor = FindPaperAnchor();
-            MeshFilter anchorMeshFilter = paperAnchor != null
-                ? (paperAnchor.GetComponent<MeshFilter>() ?? paperAnchor.GetComponentInChildren<MeshFilter>(true))
-                : null;
+            // 에디터의 GetComponent는 없을 때 '가짜 null'을 돌려줘 ??가 동작하지 않으므로 Unity null 비교로 고른다.
+            MeshFilter anchorMeshFilter = paperAnchor != null ? SelfOrChild<MeshFilter>(paperAnchor) : null;
             Renderer anchorRenderer = anchorMeshFilter != null
-                ? (anchorMeshFilter.GetComponent<Renderer>() ?? anchorMeshFilter.GetComponentInChildren<Renderer>(true))
-                : paperAnchor != null
-                    ? (paperAnchor.GetComponent<Renderer>() ?? paperAnchor.GetComponentInChildren<Renderer>(true))
-                    : null;
+                ? SelfOrChild<Renderer>(anchorMeshFilter.transform)
+                : paperAnchor != null ? SelfOrChild<Renderer>(paperAnchor) : null;
 
             Vector3 pageRight = Vector3.right;
             Vector3 pageUp = Vector3.up;
@@ -938,7 +946,8 @@ namespace CaseFileOmission.Playtest
                     var oldWords = _words;
                     _words = null;
                     oldWords.FadeOutAndDestroy();
-                    _g.StartCoroutine(RebuildAfterWordFade());
+                    if (_rebuildRoutine != null) _g.StopCoroutine(_rebuildRoutine);
+                    _rebuildRoutine = _g.StartCoroutine(RebuildAfterWordFade(_paperCanvasObject));
                 }
                 else
                 {
@@ -954,10 +963,14 @@ namespace CaseFileOmission.Playtest
             _input.ActivateInputField();
         }
 
-        private IEnumerator RebuildAfterWordFade()
+        private Coroutine _rebuildRoutine;
+
+        /// <summary>단어가 사라진 뒤 종이를 다시 그린다. 그사이 창을 닫았다 열어 종이가 바뀌었으면 새 종이에 두 번 그리지 않는다.</summary>
+        private IEnumerator RebuildAfterWordFade(GameObject paperAtStart)
         {
             yield return new WaitForSeconds(0.85f);
-            if (_paperCanvasObject == null || _paper == null || S == null)
+            _rebuildRoutine = null;
+            if (_paperCanvasObject == null || _paperCanvasObject != paperAtStart || _paper == null || S == null)
                 yield break;
             BuildDocument(S);
         }

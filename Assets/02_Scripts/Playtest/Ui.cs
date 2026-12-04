@@ -207,7 +207,8 @@ namespace CaseFileOmission.Playtest
         /// <summary>세로 스크롤 영역. 반환값은 내용을 넣을 content(세로 레이아웃).</summary>
         public static RectTransform Scroll(RectTransform area, Color? background = null)
         {
-            var bg = area.gameObject.GetComponent<Image>() ?? area.gameObject.AddComponent<Image>();
+            var bg = area.gameObject.GetComponent<Image>();
+            if (bg == null) bg = area.gameObject.AddComponent<Image>(); // 에디터의 '가짜 null' 때문에 ?? 대신 명시적으로 비교
             bg.color = background ?? SubPanelColor;
             var scroll = area.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false;

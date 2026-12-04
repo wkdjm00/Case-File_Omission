@@ -720,7 +720,7 @@ namespace CaseFileOmission.Playtest
             _caseBoardFocusCamera = null;
             _caseBoardCameraActive = false;
 
-            var cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true)
+            var cameras = UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Include)
                 .Where(c => c != null
                     && c != mainCamera
                     && c.gameObject.scene.IsValid()
@@ -784,9 +784,11 @@ namespace CaseFileOmission.Playtest
             else
                 Debug.LogWarning("[CaseBoard] 사건보드용 카메라를 찾지 못했습니다. DeskView의 CaseBoardCameraOverride에 카메라를 지정하거나 이름을 '카메라' 또는 'Camera'로 설정하세요.");
 
-            // 시작 화면은 MainCamera가 렌더링한다. 보조 카메라는 필요할 때만 켠다.
+            // 시작 화면은 MainCamera가 렌더링한다. 화면을 덮어 그리는 보조 카메라는 필요할 때만 켠다.
+            // 렌더 텍스처로 그리는 카메라(모니터 화면 등)는 메인 화면을 덮지 않으므로 그대로 둔다.
             foreach (var extra in cameras)
             {
+                if (extra.targetTexture != null) continue;
                 extra.enabled = false;
                 var listener = extra.GetComponent<AudioListener>();
                 if (listener != null) listener.enabled = false;

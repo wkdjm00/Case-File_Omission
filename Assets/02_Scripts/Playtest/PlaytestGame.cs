@@ -4095,8 +4095,9 @@ namespace CaseFileOmission.Playtest
             // Player.prefab에 이미 있는 BoxCollider가 유효하면 그대로 사용한다.
             // 검색 실패·비활성 상태여도 Collider를 새로 만들거나 설정을 바꾸지 않고,
             // 기존 OverlapCapsule 물리 질의의 Bounds로 이동을 계속한다.
-            var moveCollider = me.GetComponent<BoxCollider>()
-                ?? me.GetComponentInChildren<BoxCollider>(true);
+            // 에디터의 GetComponent는 없을 때 '가짜 null'을 돌려줘 ??로는 자식 검색으로 넘어가지 않는다. 명시적으로 비교한다.
+            var moveCollider = me.GetComponent<BoxCollider>();
+            if (moveCollider == null) moveCollider = me.GetComponentInChildren<BoxCollider>(true);
             bool usePrefabBoxCollider = moveCollider != null
                 && moveCollider.enabled
                 && moveCollider.gameObject.activeInHierarchy
