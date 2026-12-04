@@ -1905,9 +1905,12 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
-                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Interact)) InteractNearest();
-                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Fire)) ConfirmShot();
-                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Reload)) Act(Session.Reload(), "재장전했다.");
+                if (GameKeyBindings.WasPressed(kb, GameKeyAction.Interact))
+                {
+                    bool shiftHeld = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+                    if (!shiftHeld || !TryOpenAssassinationPrompt())
+                        InteractNearest();
+                }
                 return;
             }
 
@@ -4080,7 +4083,6 @@ namespace CaseFileOmission.Playtest
                 (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveForward) ? 1 : 0)
                 - (GameKeyBindings.IsPressed(kb, GameKeyAction.MoveBackward) ? 1 : 0));
             if (input == Vector2.zero) return;
-            _lastMoveTime = Time.time;
 
             var me = Board.PlayerPiece(s);
             if (me == null) return;
@@ -4411,53 +4413,71 @@ namespace CaseFileOmission.Playtest
         };
 
         /// <summary>가까이 있는 대상과 상호작용(E): 조사 오브젝트는 조사(1시간), NPC는 대화(30분), 담당 경찰은 대화.</summary>
-        // ───────────────────────── 사격(06 2026-11-09 총기) ─────────────────────────
+        // ───────────────────────── 후방 접근 살해 ─────────────────────────
 
-        private float _lastMoveTime = -10f;
-
-        /// <summary>TEST_TEMP 판정 기준(노션에 없음): 근거리 3 m 이내, 0.4초 안에 걸었으면 조준 불안정, 표적이 걷는 중이면 빠른 표적, 사이에 다른 인물이 있으면 부분 가림.</summary>
-        public const float CloseRangeMeters = 3f;
-        private const float UnstableAimSeconds = 0.4f;
-
-        /// <summary>
-        /// F: 같은 방에서 보이는 가장 가까운 살아 있는 인물(NPC·경찰)을 겨눈다. 쏘기 전에 확인한다(1시간, 남은 탄 표시).
-        /// 판정·목격·사망·추적 발동은 GameSession.FireAt이 한다.
-        /// </summary>
-        private void ConfirmShot()
+        /// <summary>살아 있는 NPC·경찰의 뒤 2m 이내에 접근한 상태에서만 살해 선택지를 연다.</summary>
+        private bool TryOpenAssassinationPrompt()
         {
             var s = Session;
-            if (s.State.CurrentPhase != GamePhase.Investigation || s.State.IsTimeBlockEnded) return;
-            var target = Board.NearbyTargets(s, 30f)
-                .Where(n => n.Kind == BoardView.InteractableKind.Npc || n.Kind == BoardView.InteractableKind.Police)
-                .OrderBy(n => n.Distance).FirstOrDefault();
-            if (target.Kind == BoardView.InteractableKind.None) { Toast("이 방에 겨눌 사람이 없다."); return; }
+            if (s == null || s.State.CurrentPhase != GamePhase.Investigation || s.State.IsTimeBlockEnded || Board == null)
+                return false;
 
-            string name = target.Kind == BoardView.InteractableKind.Police ? PlaytestTexts.PoliceName(target.Id) : PlaytestTexts.TempName(s, target.Id);
-            bool close = target.Distance <= CloseRangeMeters;
-            bool unstable = Time.time - _lastMoveTime < UnstableAimSeconds;
-            bool moving = Board.IsPieceMoving(target.Id);
-            bool blocked = Board.IsLineBlocked(s.PlayerId, target.Id);
-            string id = target.Id;
-            _dialogueOpenedFrame = Time.frameCount;
-            _field.ShowDialogue("권총", new[]
+            var player = Board.PlayerPiece(s);
+            if (player == null) return false;
+
+            var candidates = Board.NearbyTargets(s, Rooms.TempLayoutV1.ConversationRange)
+                .Where(n => n.Kind == BoardView.InteractableKind.Npc || n.Kind == BoardView.InteractableKind.Police)
+                .OrderBy(n => n.Distance);
+
+            foreach (var target in candidates)
             {
-                $"{name}을(를) 겨눈다. (장전 {s.Firearm.CurrentAmmo}발 · 남은 탄 {s.Firearm.ReserveAmmo}발 · 1시간)\n" +
-                $"{(close ? "근거리 " : "")}{(unstable ? "조준 불안정 " : "")}{(moving ? "움직이는 표적 " : "")}{(blocked ? "사이에 가림 " : "")}"
-            }, new List<(string, Action)>
-            {
-                ("쏜다", () => Fire(id, close, unstable, moving, blocked)),
-                ("그만둔다", null)
-            });
+                var forwardValue = Board.PieceForward(target.Id);
+                if (!forwardValue.HasValue) continue;
+
+                Vector3 targetForward = forwardValue.Value;
+                targetForward.y = 0f;
+                Vector3 directionToPlayer = player.position - target.Position;
+                directionToPlayer.y = 0f;
+                if (targetForward.sqrMagnitude < 0.0001f || directionToPlayer.sqrMagnitude < 0.0001f)
+                    continue;
+
+                // 대상의 정면 반대쪽 120도 범위(내적 -0.5 이하)를 뒤쪽으로 판정한다.
+                float behindDot = Vector3.Dot(targetForward.normalized, directionToPlayer.normalized);
+                if (behindDot > -0.5f) continue;
+
+                string id = target.Id;
+                string name = target.Kind == BoardView.InteractableKind.Police
+                    ? PlaytestTexts.PoliceName(id)
+                    : PlaytestTexts.TempName(s, id);
+
+                _dialogueOpenedFrame = Time.frameCount;
+                _field.ShowDialogue("나", new[] { $"{name}을(를) 살해할까?" }, new List<(string, Action)>
+                {
+                    ("살해한다", () => AttemptAssassination(id)),
+                    ("그만둔다", null)
+                });
+                return true;
+            }
+
+            return false;
         }
 
-        private void Fire(string targetId, bool close, bool unstable, bool moving, bool blocked)
+        private void AttemptAssassination(string targetId)
         {
             var s = Session;
-            var result = s.FireAt(targetId, close, unstable, moving, blocked);
-            if (!result.Success) { Act(result); return; }
-            var shot = s.LastShot;
-            Act(result, shot == null ? null
-                : $"탕! {(shot.Hit ? "명중 — 쓰러졌다." : "빗나갔다.")}{(shot.WitnessNpcIds.Count > 0 ? $" (목격 {shot.WitnessNpcIds.Count}명)" : "")}");
+            if (s == null) return;
+            bool isPolice = PoliceRoster.AllPoliceIds.Contains(targetId);
+            string name = isPolice ? PlaytestTexts.PoliceName(targetId) : PlaytestTexts.TempName(s, targetId);
+
+            var result = s.AttemptAssassination(targetId);
+            if (!result.Success)
+            {
+                Act(result);
+                return;
+            }
+
+            bool stillAlive = isPolice ? s.PoliceLife.IsAlive(targetId) : s.Npcs.Get(targetId).IsAlive;
+            Act(result, stillAlive ? $"{name}을(를) 살해하지 못했다." : $"{name}을(를) 살해했다.");
         }
 
         private int _dialogueOpenedFrame = -1;
