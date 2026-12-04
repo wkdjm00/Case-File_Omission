@@ -92,8 +92,13 @@ namespace CaseFileOmission.Playtest
         private const float NoteWidth = 220f;
         private const float NoteHeight = 270f;
         private const float PaperPlaneOffset = 0.006f;
-        private const float PinPlaneOffset = 0.055f;
-        private const float PinScale = 0.10f;
+        // 압정 바늘 끝은 보드 면에, 붉은 실은 종이 바로 앞(압정 바늘)에 건다.
+        private const float PinPlaneOffset = 0f;
+        private const float ThreadPlaneOffset = PaperPlaneOffset + 0.003f;
+        // 압정 전체 길이(바늘 끝~머리) = 단서 종이 높이의 이 비율. 모델 파일의 단위·배율과 상관없이 같은 크기로 맞춘다.
+        private const float PinLengthOfNote = 0.16f;
+        // 단서 사진 프레임 위쪽 가장자리 바로 안쪽(종이 높이 기준 0~1). BuildPaper의 사진 프레임 배치(중심 0.62, 크기 0.28)와 맞춘다.
+        private const float PinAnchorOnNote = 0.73f;
         // 보고서 화면에서 쓰는 단서 사진 프레임(UI/Report/보고서_단서이미지.png)의 그림 영역.
         private static readonly Rect CluePhotoUv = new Rect(0.279f, 0.048f, 0.432f, 0.900f);
 
@@ -105,6 +110,8 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, RectTransform> _cards = new Dictionary<string, RectTransform>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _pins = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
+        /// <summary>압정 원점에서 바늘 끝까지의 월드 오프셋(종이를 끌 때 바늘 끝을 압정 자리에 계속 맞춘다).</summary>
+        private readonly Dictionary<string, Vector3> _pinTipOffsets = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private Material _threadMaterial;
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
@@ -379,7 +386,7 @@ namespace CaseFileOmission.Playtest
             _cards.Clear();
             Ui.Clear(_cardsLayer);
 
-            // 붉은 실은 종이 뒤, 3D 압정은 종이 앞에 둔다.
+            // 붉은 실은 종이 바로 앞에서 두 압정의 바늘을 잇고, 3D 압정은 바늘 끝을 보드에 꽂는다.
             foreach (var link in _state.Links)
                 CreateThread(link);
 
@@ -524,20 +531,19 @@ namespace CaseFileOmission.Playtest
                 + _normal * normalOffset;
         }
 
-        private Vector3 PinWorldPosition(CaseBoardItem item)
-        {
-            var basePosition = WorldAt(item.X, item.Y, PinPlaneOffset);
-            float halfHeight = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * 0.5f;
-            var rotatedTop = Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * (halfHeight - 0.025f));
-            return basePosition + rotatedTop;
-        }
+        private Vector3 PinWorldPosition(CaseBoardItem item) => NoteAnchorWorldPosition(item, PinPlaneOffset);
 
-        private Vector3 ThreadWorldPosition(CaseBoardItem item)
+        private Vector3 ThreadWorldPosition(CaseBoardItem item) => NoteAnchorWorldPosition(item, ThreadPlaneOffset);
+
+        /// <summary>압정·실을 거는 자리: 단서는 사진 프레임 위쪽 가장자리, 사진이 없는 메모는 종이 위쪽.</summary>
+        private Vector3 NoteAnchorWorldPosition(CaseBoardItem item, float normalOffset)
         {
-            var basePosition = WorldAt(item.X, item.Y, 0f);
-            float halfHeight = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * 0.5f;
-            var rotatedTop = Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * (halfHeight - 0.025f));
-            return basePosition + rotatedTop;
+            var basePosition = WorldAt(item.X, item.Y, normalOffset);
+            float worldScale = _surfaceWidth / CanvasPixelWidth;
+            float anchor = item.BoardDecorationOnly
+                ? NoteHeight * worldScale * 0.5f - 0.025f
+                : NoteHeight * worldScale * (PinAnchorOnNote - 0.5f);
+            return basePosition + Quaternion.AngleAxis(item.RotationDegrees, _normal) * (_up * anchor);
         }
 
         private void CreateModelPin(CaseBoardItem item)
@@ -545,15 +551,43 @@ namespace CaseFileOmission.Playtest
             var room = _g.Desk.RoomRoot != null ? _g.Desk.RoomRoot : _g.Desk.transform;
             var pin = UnityEngine.Object.Instantiate(_g.Desk.CaseBoardPinPrefab, room);
             pin.name = "CaseBoardPin_" + item.ItemId;
-            var scale = _surfaceWidth / CanvasPixelWidth;
-            pin.transform.position = PinWorldPosition(item);
-            var alignedRotation = Quaternion.FromToRotation(pin.transform.up, _normal) * pin.transform.rotation;
-            // 압정마다 보드의 가로·세로 축(X/Y)에 -20~+20도 기울기를 저장해 자연스럽게 꽂힌 모양을 만든다.
-            pin.transform.rotation = alignedRotation * Quaternion.Euler(item.PinTiltX, item.PinTiltY, 0f);
-            pin.transform.localScale = Vector3.one * Mathf.Max(0.025f, PinScale * (scale / 0.002f));
+            float worldScale = _surfaceWidth / CanvasPixelWidth;
+
+            // 압정 모델의 긴 축(바늘 끝 → 머리)을 메시 경계에서 찾는다. 원점에서 먼 쪽이 머리다.
+            var meshFilter = pin.GetComponentInChildren<MeshFilter>();
+            var mesh = meshFilter != null ? meshFilter.sharedMesh : null;
+            Transform meshTransform = meshFilter != null ? meshFilter.transform : pin.transform;
+            Vector3 axisLocal = Vector3.up;
+            float axisLength = 1f, tipLocal = 0f;
+            if (mesh != null)
+            {
+                var b = mesh.bounds;
+                int axis = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
+                float sign = b.center[axis] >= 0f ? 1f : -1f;
+                axisLocal = Vector3.zero;
+                axisLocal[axis] = sign;
+                axisLength = b.size[axis];
+                tipLocal = sign > 0f ? b.min[axis] : -b.max[axis];
+            }
+
+            // 머리가 보드 앞(카메라 쪽)을 향하게 세운 뒤, 압정마다 저장된 -20~+20도 기울기를 준다.
+            Vector3 headWorld = meshTransform.TransformDirection(axisLocal);
+            pin.transform.rotation = Quaternion.FromToRotation(headWorld, _normal) * pin.transform.rotation;
+            pin.transform.rotation = Quaternion.AngleAxis(item.PinTiltX, _right) * Quaternion.AngleAxis(item.PinTiltY, _up) * pin.transform.rotation;
+
+            // 모델 배율(FBX 단위 100 등)을 그대로 둔 채, 실제 길이가 종이 높이 비율이 되도록 비례로 키우거나 줄인다.
+            float currentLength = meshTransform.TransformVector(axisLocal * axisLength).magnitude;
+            float targetLength = NoteHeight * worldScale * PinLengthOfNote;
+            if (currentLength > 1e-6f)
+                pin.transform.localScale *= targetLength / currentLength;
+
+            // 바늘 끝이 압정 자리(보드 면)에 닿게 놓는다.
+            Vector3 tipOffset = meshTransform.TransformVector(axisLocal * tipLocal);
+            pin.transform.position = PinWorldPosition(item) - tipOffset;
             foreach (var collider in pin.GetComponentsInChildren<Collider>())
                 collider.enabled = false;
             _pins[item.ItemId] = pin;
+            _pinTipOffsets[item.ItemId] = tipOffset;
         }
 
         private void CreateThread(CaseBoardLink link)
@@ -811,7 +845,8 @@ namespace CaseFileOmission.Playtest
             {
                 var item = _state?.Get(pair.Key);
                 if (item != null && pair.Value != null)
-                    pair.Value.transform.position = PinWorldPosition(item);
+                    pair.Value.transform.position = PinWorldPosition(item)
+                        - (_pinTipOffsets.TryGetValue(pair.Key, out var tip) ? tip : Vector3.zero);
             }
 
             foreach (var pair in _threads)
@@ -831,6 +866,7 @@ namespace CaseFileOmission.Playtest
             foreach (var pin in _pins.Values)
                 if (pin != null) UnityEngine.Object.Destroy(pin);
             _pins.Clear();
+            _pinTipOffsets.Clear();
 
             foreach (var thread in _threads.Values)
                 if (thread != null) UnityEngine.Object.Destroy(thread.gameObject);

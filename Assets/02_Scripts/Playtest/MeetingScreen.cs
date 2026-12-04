@@ -94,6 +94,12 @@ namespace CaseFileOmission.Playtest
                 || string.IsNullOrEmpty(clueId) || !S.MeetingFlow.PlayerHand.Contains(clueId))
                 return;
 
+            // 다시 그리면 카드가 순간이동하므로, 그려진 카드가 있으면 부드럽게 올리기만 한다(F8 영상).
+            if (_handSlots.TryGetValue(clueId, out var h) && h.slot != null)
+            {
+                _g.StartCoroutine(AnimateTrailerSelect(clueId));
+                return;
+            }
             _selectedCard = clueId;
             Rebuild();
         }
@@ -363,6 +369,7 @@ namespace CaseFileOmission.Playtest
             const float cardW = 240f, cardH = 383f; // 카드 시트 앞면 비율(412×657)
             float step = n <= 1 ? 0 : Mathf.Min(cardW * 0.82f, 1000f / (n - 1)); // 겹쳐서 손패 폭 안에
             RectTransform selectedSlot = null;
+            _handSlots.Clear();
             for (int i = 0; i < n; i++)
             {
                 string cid = flow.PlayerHand[i];
@@ -403,6 +410,7 @@ namespace CaseFileOmission.Playtest
                     back.gameObject.SetActive(showBack);
                 }, Rebuild);
                 drag.OnCancel = Rebuild;
+                _handSlots[cid] = (slot, front.gameObject, back.gameObject);
                 if (selected) selectedSlot = slot;
             }
             if (selectedSlot != null) selectedSlot.SetAsLastSibling();
@@ -427,6 +435,83 @@ namespace CaseFileOmission.Playtest
         }
 
         private readonly HashSet<string> _flipped = new HashSet<string>();
+
+        /// <summary>지금 그려진 손패 카드 자리(F8 영상이 카드를 올리고·뒤집고·내는 동작을 이어서 보여 줄 때 쓴다).</summary>
+        private readonly Dictionary<string, (RectTransform slot, GameObject front, GameObject back)> _handSlots =
+            new Dictionary<string, (RectTransform, GameObject, GameObject)>();
+
+        private static float SmoothStep01(float t) => t * t * (3f - 2f * t);
+
+        /// <summary>F8 영상: 손패 카드를 다시 그리지 않고 부드럽게 위로 올려 고른 모습으로 만든다.</summary>
+        public System.Collections.IEnumerator AnimateTrailerSelect(string clueId, float duration = 0.35f)
+        {
+            if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            h.slot.SetAsLastSibling();
+            Vector2 p0 = h.slot.anchoredPosition;
+            Vector2 p1 = p0 + new Vector2(0f, 46f); // BuildHand의 고른 카드 높이와 같다.
+            Quaternion r0 = h.slot.localRotation;
+            float s0 = h.slot.localScale.y;
+            for (float t = 0f; t < 1f && h.slot != null; t += Time.unscaledDeltaTime / duration)
+            {
+                float k = SmoothStep01(Mathf.Clamp01(t));
+                h.slot.anchoredPosition = Vector2.Lerp(p0, p1, k);
+                h.slot.localRotation = Quaternion.Slerp(r0, Quaternion.identity, k);
+                h.slot.localScale = Vector3.one * Mathf.Lerp(s0, 1.08f, k);
+                yield return null;
+            }
+            if (h.slot == null) yield break;
+            h.slot.anchoredPosition = p1;
+            h.slot.localRotation = Quaternion.identity;
+            h.slot.localScale = Vector3.one * 1.08f;
+            _selectedCard = clueId;
+        }
+
+        /// <summary>F8 영상: 고른 카드를 옆으로 돌려 뒷면(왜곡)으로 뒤집는다. 다시 그리지 않는다.</summary>
+        public System.Collections.IEnumerator AnimateTrailerFlip(string clueId, float duration = 0.5f)
+        {
+            if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            Vector3 baseScale = h.slot.localScale;
+            bool switched = false;
+            for (float t = 0f; t < 1f && h.slot != null; t += Time.unscaledDeltaTime / duration)
+            {
+                float k = Mathf.Clamp01(t);
+                var scale = baseScale;
+                scale.x = baseScale.x * Mathf.Abs(Mathf.Cos(k * Mathf.PI));
+                h.slot.localScale = scale;
+                if (!switched && k >= 0.5f)
+                {
+                    switched = true;
+                    _flipped.Add(clueId);
+                    if (h.front != null) h.front.SetActive(false);
+                    if (h.back != null) h.back.SetActive(true);
+                }
+                yield return null;
+            }
+            if (h.slot != null) h.slot.localScale = baseScale;
+            if (!switched)
+            {
+                _flipped.Add(clueId);
+                if (h.front != null) h.front.SetActive(false);
+                if (h.back != null) h.back.SetActive(true);
+            }
+        }
+
+        /// <summary>F8 영상: 카드를 손패에서 테이블 가운데 쪽으로 밀어 올리며 작아지게 한다. 실제 제시는 호출한 쪽이 한다.</summary>
+        public System.Collections.IEnumerator AnimateTrailerPresent(string clueId, float duration = 0.45f)
+        {
+            if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            h.slot.SetAsLastSibling();
+            Vector2 p0 = h.slot.anchoredPosition;
+            Vector2 p1 = new Vector2(p0.x * 0.3f, p0.y + 330f);
+            float s0 = h.slot.localScale.y;
+            for (float t = 0f; t < 1f && h.slot != null; t += Time.unscaledDeltaTime / duration)
+            {
+                float k = SmoothStep01(Mathf.Clamp01(t));
+                h.slot.anchoredPosition = Vector2.Lerp(p0, p1, k);
+                h.slot.localScale = Vector3.one * Mathf.Lerp(s0, 0.62f, k);
+                yield return null;
+            }
+        }
 
         /// <summary>
         /// 차례를 넘기면 다음 참가자(NPC·경찰)가 차례대로 발언한다: 카드를 낸 사람은 그 자료를 가운데에 놓으며 말하고, 아니면 의견을 말한다.
@@ -669,7 +754,7 @@ namespace CaseFileOmission.Playtest
             return card;
         }
 
-        /// <summary>F8 트레일러: 손패 첫 카드를 뒤집어 거짓말 장면을 준비한다.</summary>
+        /// <summary>F8 트레일러: 거짓말 장면에 쓸 손패 첫 카드를 고른다. 올리기·뒤집기는 AnimateTrailerSelect·AnimateTrailerFlip이 이어서 보여 준다.</summary>
         public string PrepareTrailerLieCard()
         {
             if (S?.State.CurrentPhase != GamePhase.Meeting || S.MeetingFlow == null
@@ -677,9 +762,8 @@ namespace CaseFileOmission.Playtest
                 return null;
 
             string clueId = S.MeetingFlow.PlayerHand[0];
-            _selectedCard = clueId;
-            _flipped.Add(clueId);
-            Rebuild();
+            // 손패가 아직 그려지지 않았으면 한 번 그린다(카드 자리를 찾을 수 있게).
+            if (!_handSlots.ContainsKey(clueId)) Rebuild();
             return clueId;
         }
 

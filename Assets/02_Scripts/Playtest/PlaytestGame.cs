@@ -672,8 +672,17 @@ namespace CaseFileOmission.Playtest
             _field.BuildHud(_hudLayer, s, OpenTimeChoices);
             // F8 영상은 조사 메모의 선택지를 직접 진행하므로, 메모 창이 시간 경과·보고서 장면을 가리지 않게 띄우지 않는다.
             if (s.State.IsTimeBlockEnded && !_trailerRecordingMode)
+            {
+                // 조사 메모가 뜨면 보고서는 만질 수 없다(사용자 확정 2026-12-04). 열려 있던 보고서는 닫고 메모의 선택지로만 진행한다.
+                if (_report != null && _report.IsOpen) CloseWindow();
                 BuildBlockEndedModal();
+            }
         }
+
+        /// <summary>현장에서 조사 시간대가 끝나 조사 메모가 떠 있는 상태 — 이때는 의뢰 보고서를 열 수 없다.</summary>
+        private bool InvestigationMemoShown =>
+            Current == View.Board && Session != null && !_trailerRecordingMode
+            && Session.State.CurrentPhase == GamePhase.Investigation && Session.State.IsTimeBlockEnded;
 
         /// <summary>
         /// 사용자 지정 2026-11-20: 모래시계(시계 패널)를 누르면 시간 보내기·조사 일찍 끝내기를 고른다. 이민 자격이 있으면 이민도 여기서 고른다.
@@ -1959,6 +1968,7 @@ namespace CaseFileOmission.Playtest
                         && !_cameraMoving
                         && !_unfoldTransition
                         && !_field.DialogueOpen
+                        && !InvestigationMemoShown
                         && WindowLayer.childCount == 0
                         && _modalLayer.childCount == 0;
 
@@ -2976,7 +2986,12 @@ namespace CaseFileOmission.Playtest
                     if (!string.IsNullOrEmpty(lieCard))
                     {
                         ShowVideoCaption("진실이 담긴 카드를 뒤집어 왜곡한다. 의뢰인의 조건에 맞도록.", 4.5f);
-                        yield return new WaitForSecondsRealtime(2.2f);
+                        // 고르기 → 뒤집기 → 테이블로 내기를 한 동작처럼 이어서 보여 준다.
+                        yield return _meeting.AnimateTrailerSelect(lieCard);
+                        yield return new WaitForSecondsRealtime(0.5f);
+                        yield return _meeting.AnimateTrailerFlip(lieCard);
+                        yield return new WaitForSecondsRealtime(0.9f);
+                        yield return _meeting.AnimateTrailerPresent(lieCard);
                         var lieResult = _meeting.PresentTrailerLieCard(lieCard);
                         if (lieResult.Success) AfterStateChange(false);
                         yield return new WaitForSecondsRealtime(0.8f);
@@ -3016,15 +3031,8 @@ namespace CaseFileOmission.Playtest
                 // 사건보드: 메인 사건 단서 사이에 붉은 실을 잇는다(사건보드 상태의 실제 연결 기능).
                 yield return TrailerCaseBoardShot();
 
-                // 마무리: 검은 화면에 제목.
-                HideVideoCaption();
-                yield return FadeTransitionCover(true, 0.6f);
-                // 제목 카드는 자체 검은 배경을 가진다. 카드를 먼저 띄운 뒤(StartCoroutine은 첫 yield까지 바로 실행) 같은 프레임에
-                // 암전 덮개를 걷어, 덮개가 제목을 가리지도 않고 사이에 장면이 비치지도 않게 한다.
-                var titleCard = StartCoroutine(ShowTrailerBlackText("사건기록: 누락", 4f, 0f, 0f, true));
-                SetTransitionFadeAlpha(0f);
-                if (_transitionFade != null) _transitionFade.gameObject.SetActive(false);
-                yield return titleCard;
+                // 마무리(영상 전용): 타자기로 최종 보고서를 쓰려 하면 화면이 지직거리며 꺼지고, 조직의 말 뒤에 타이틀 배경으로 끝난다.
+                yield return TrailerTypewriterEnding();
                 completionStatus = "F8 소개 영상 완료";
             }
             // 반복자 코루틴에는 yield return이 있으므로 try/catch를 둘 수 없다.
@@ -3225,6 +3233,186 @@ namespace CaseFileOmission.Playtest
             if (material == null) return null;
             objectId = material.ObjectId;
             return material.RoomId;
+        }
+
+        private const string TrailerEndingLine =
+            "아직 단서를 다 모으지 못하지 않았나?\n\n그렇게 성급하게 굴지 않아도,\n우리의 의뢰를 성공하다 보면 끝에 닿을 수 있을 거야.";
+
+        /// <summary>
+        /// F8 영상 전용 마무리(사용자 지정 2026-12-04): 사건보드를 닫고 타자기를 눌러 최종 보고서를 쓰려는 순간
+        /// 화면이 지직거리며 꺼지고, 검은 화면에 조직의 말이 뜬 뒤 타이틀 배경 이미지로 끝난다.
+        /// 실제 게임의 타자기 잠금 규칙·최종 보고서 화면은 건드리지 않는다.
+        /// </summary>
+        private System.Collections.IEnumerator TrailerTypewriterEnding()
+        {
+            HideVideoCaption();
+            SetTransitionFadeAlpha(0f);
+            if (_transitionFade != null) _transitionFade.gameObject.SetActive(false);
+
+            // 사건보드 확대 화면에서 책상 구도로 돌아온다(Esc와 같은 경로).
+            if (_caseBoard != null && _caseBoard.IsOpen && Desk != null)
+            {
+                _caseBoard.CloseVisuals();
+                Desk.RestoreMainCameraAfterCaseBoard(MainCamera);
+                Desk.SetCaseBoardFocusOcclusion(false);
+                _deskFocused = false;
+                if (Desk.CameraPose != null)
+                    yield return MoveCameraTo(Desk.CameraPose.position, Desk.CameraPose.rotation, Desk.CameraFov ?? _defaultFov, null);
+            }
+            yield return new WaitForSecondsRealtime(0.7f);
+
+            // 타자기를 누르고 타자기 구도로 다가간다. 최종 보고서 창은 열지 않는다.
+            if (Desk != null && Desk.Typewriter != null)
+            {
+                Vector3 clickPoint = Desk.Typewriter.position;
+                var renderers = Desk.Typewriter.GetComponentsInChildren<Renderer>();
+                if (renderers.Length > 0)
+                {
+                    var bounds = renderers[0].bounds;
+                    foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+                    clickPoint = bounds.center + Vector3.up * bounds.extents.y;
+                }
+                yield return ShowTrailerClick(clickPoint);
+            }
+            if (Desk != null && Desk.TryGetFocus(DeskObjectKind.Typewriter, out var focusPos, out var focusRot, out var focusFov))
+            {
+                _deskFocused = true;
+                yield return MoveCameraTo(focusPos, focusRot, focusFov, null);
+            }
+            yield return new WaitForSecondsRealtime(0.45f);
+
+            Ui.Clear(_modalLayer);
+            var root = Ui.Stretch(Ui.Rect(_modalLayer, "TrailerEnding"));
+            var black = root.gameObject.AddComponent<Image>();
+            black.color = new Color(0f, 0f, 0f, 0f);
+            black.raycastTarget = false;
+
+            var noiseRect = Ui.Stretch(Ui.Rect(root, "Static"));
+            var noise = noiseRect.gameObject.AddComponent<RawImage>();
+            noise.raycastTarget = false;
+            var noiseTexture = new Texture2D(192, 108, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
+            var pixels = new Color32[noiseTexture.width * noiseTexture.height];
+            noise.texture = noiseTexture;
+            noise.color = new Color(1f, 1f, 1f, 0f);
+            var rng = new System.Random();
+
+            void RefreshNoise(float bandChance)
+            {
+                int w = noiseTexture.width;
+                for (int y = 0; y < noiseTexture.height; y++)
+                {
+                    // 가로로 찢어진 줄: 몇몇 줄은 통째로 밝거나 어둡게.
+                    int band = rng.NextDouble() < bandChance ? (rng.Next(2) == 0 ? 40 : 220) : -1;
+                    for (int x = 0; x < w; x++)
+                    {
+                        byte v = band >= 0 ? (byte)Mathf.Clamp(band + rng.Next(-30, 30), 0, 255) : (byte)rng.Next(256);
+                        pixels[y * w + x] = new Color32(v, v, v, 255);
+                    }
+                }
+                noiseTexture.SetPixels32(pixels);
+                noiseTexture.Apply(false);
+            }
+
+            void Shift(float x)
+            {
+                noiseRect.offsetMin = new Vector2(x, 0f);
+                noiseRect.offsetMax = new Vector2(x, 0f);
+            }
+
+            // 1) 화면이 깜빡이며 끊긴다.
+            for (float t = 0f; t < 0.55f; t += 0.06f)
+            {
+                RefreshNoise(0.05f);
+                black.color = new Color(0f, 0f, 0f, rng.NextDouble() < 0.45 ? 0.9f : 0f);
+                noise.color = new Color(1f, 1f, 1f, (float)rng.NextDouble() * 0.45f);
+                Shift((float)(rng.NextDouble() * 40 - 20));
+                yield return new WaitForSecondsRealtime(0.06f);
+            }
+
+            // 2) 지직거리는 잡음이 화면을 덮는다.
+            black.color = Color.black;
+            for (float t = 0f; t < 1.3f; t += Time.unscaledDeltaTime)
+            {
+                RefreshNoise(0.12f);
+                noise.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.7f, 1f, (float)rng.NextDouble()));
+                Shift((float)(rng.NextDouble() * 30 - 15));
+                yield return null;
+            }
+
+            // 3) 브라운관이 꺼지듯 가운데 한 줄로 접혔다가 점으로 사라진다.
+            Shift(0f);
+            noiseRect.pivot = new Vector2(0.5f, 0.5f);
+            for (float t = 0f; t < 0.22f; t += Time.unscaledDeltaTime)
+            {
+                RefreshNoise(0.2f);
+                noiseRect.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.006f, t / 0.22f), 1f);
+                yield return null;
+            }
+            for (float t = 0f; t < 0.18f; t += Time.unscaledDeltaTime)
+            {
+                noiseRect.localScale = new Vector3(Mathf.Lerp(1f, 0f, t / 0.18f), 0.006f, 1f);
+                noise.color = new Color(1f, 1f, 1f, 1f - t / 0.18f);
+                yield return null;
+            }
+            noiseRect.gameObject.SetActive(false);
+            Destroy(noiseTexture);
+            yield return new WaitForSecondsRealtime(0.9f);
+
+            // 4) 검은 화면에 조직의 말. 가끔 글자가 흔들려 통신이 끊기는 느낌을 준다.
+            var line = Ui.Label(root, TrailerEndingLine, 34, new Color(0.92f, 0.90f, 0.86f), TextAnchor.MiddleCenter);
+            Ui.Anchor(line.rectTransform, 0.10f, 0.20f, 0.90f, 0.80f);
+            line.lineSpacing = 18f;
+            line.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            line.raycastTarget = false;
+            line.maxVisibleCharacters = 0;
+            var typewriter = line.gameObject.AddComponent<TypewriterText>();
+            typewriter.Target = line;
+            typewriter.PreserveTargetColor = true;
+            typewriter.FullText = TrailerEndingLine;
+            typewriter.StartLength = 0;
+            yield return null;
+            Vector2 lineMin = line.rectTransform.offsetMin, lineMax = line.rectTransform.offsetMax;
+            float typingDeadline = Time.realtimeSinceStartup + 40f;
+            while (typewriter != null && typewriter.IsTyping && Time.realtimeSinceStartup < typingDeadline)
+            {
+                bool glitch = rng.NextDouble() < 0.04;
+                var jitter = glitch ? new Vector2((float)(rng.NextDouble() * 10 - 5), (float)(rng.NextDouble() * 4 - 2)) : Vector2.zero;
+                line.rectTransform.offsetMin = lineMin + jitter;
+                line.rectTransform.offsetMax = lineMax + jitter;
+                yield return null;
+            }
+            line.rectTransform.offsetMin = lineMin;
+            line.rectTransform.offsetMax = lineMax;
+            yield return new WaitForSecondsRealtime(3.2f);
+
+            var lineGroup = line.gameObject.AddComponent<CanvasGroup>();
+            for (float t = 0f; t < 0.9f; t += Time.unscaledDeltaTime)
+            {
+                lineGroup.alpha = 1f - Mathf.SmoothStep(0f, 1f, t / 0.9f);
+                yield return null;
+            }
+            lineGroup.alpha = 0f;
+            yield return new WaitForSecondsRealtime(0.5f);
+
+            // 5) 타이틀 배경 이미지가 서서히 떠오르며 끝난다(F8을 다시 누를 때까지 유지).
+            var art = Art;
+            if (art != null && art.TitleBackground != null)
+            {
+                var bg = Ui.Stretch(Ui.Rect(root, "TitleBackground")).gameObject.AddComponent<RawImage>();
+                bg.texture = art.TitleBackground;
+                bg.raycastTarget = false;
+                var fit = bg.gameObject.AddComponent<AspectRatioFitter>();
+                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                fit.aspectRatio = (float)art.TitleBackground.width / art.TitleBackground.height;
+                bg.color = new Color(1f, 1f, 1f, 0f);
+                for (float t = 0f; t < 1.8f; t += Time.unscaledDeltaTime)
+                {
+                    bg.color = new Color(1f, 1f, 1f, Mathf.SmoothStep(0f, 1f, t / 1.8f));
+                    yield return null;
+                }
+                bg.color = Color.white;
+            }
+            yield return new WaitForSecondsRealtime(4f);
         }
 
         /// <summary>검은 화면에 타자기 글자 연출을 띄운다. 도입부에서는 글자와 배경을 분리해 순차적으로 페이드한다.</summary>
@@ -4250,7 +4438,11 @@ namespace CaseFileOmission.Playtest
                     string lieCard = _meeting.PrepareTrailerLieCard();
                     if (!string.IsNullOrEmpty(lieCard))
                     {
-                        yield return new WaitForSecondsRealtime(1.8f);
+                        yield return _meeting.AnimateTrailerSelect(lieCard);
+                        yield return new WaitForSecondsRealtime(0.5f);
+                        yield return _meeting.AnimateTrailerFlip(lieCard);
+                        yield return new WaitForSecondsRealtime(0.9f);
+                        yield return _meeting.AnimateTrailerPresent(lieCard);
                         var lieResult = _meeting.PresentTrailerLieCard(lieCard);
                         RecordAutoPlayAction("뒤집은 카드로 거짓말 제시", lieResult.Success,
                             lieResult.Success
@@ -4418,8 +4610,10 @@ namespace CaseFileOmission.Playtest
                     string cardId = session.MeetingFlow.PlayerHand[0];
                     if (_trailerRecordingMode)
                     {
-                        _meeting.PreviewAutomatedCard(cardId);
-                        yield return new WaitForSecondsRealtime(0.42f);
+                        // 카드를 올렸다가 테이블 쪽으로 밀어 내는 동작을 끊김 없이 이어 보여 준 뒤 실제로 제시한다.
+                        yield return _meeting.AnimateTrailerSelect(cardId);
+                        yield return new WaitForSecondsRealtime(0.35f);
+                        yield return _meeting.AnimateTrailerPresent(cardId);
                     }
 
                     var cardResult = session.PresentCard(cardId, CaseFileOmission.Meeting.CardManipulation.None,
