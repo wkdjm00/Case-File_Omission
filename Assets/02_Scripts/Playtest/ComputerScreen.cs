@@ -513,6 +513,7 @@ namespace CaseFileOmission.Playtest
             query = (query ?? "").Trim();
             if (query.Length == 0) return;
             var personId = cases.SelectMany(c => c.PersonIds).FirstOrDefault(p => PlaytestTexts.PersonCode(p) == query);
+            _g.PlaySound(_g.ComputerSearchCompleteSound);
             if (personId != null)
             {
                 _unlockedPersonCodes.Add(query);

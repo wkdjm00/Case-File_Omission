@@ -703,6 +703,7 @@ namespace CaseFileOmission.Playtest
 
             _typewriter = paperText.gameObject.AddComponent<TypewriterText>();
             _typewriter.Target = paperText;
+            _typewriter.LineBreakSound = _g.TypewriterLineBreakSound;
             _typewriter.FullText = full;
             _typewriter.StartLength = Mathf.Min(_shownLength, full.Length);
             _typewriter.OnProgress = n =>

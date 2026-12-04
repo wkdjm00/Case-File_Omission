@@ -21,6 +21,8 @@ namespace CaseFileOmission.Playtest
         public float ReturnDelay = 0.18f;
         public Action<int> OnProgress;
         public Action OnFinished;
+        [Tooltip("최종 보고서 타자기 줄바꿈 복귀음")]
+        public AudioClip LineBreakSound;
 
         public bool IsTyping { get; private set; }
 
@@ -79,7 +81,7 @@ namespace CaseFileOmission.Playtest
                     Target.maxVisibleCharacters = visible;
                     Target.ForceMeshUpdate();
                     UpdateCaret(visible);
-                    Play(_return);
+                    Play(LineBreakSound != null ? LineBreakSound : _return);
                     OnProgress?.Invoke(visible);
                     if (!_skip) yield return Wait(ReturnDelay);
                     continue;

@@ -41,6 +41,19 @@ namespace CaseFileOmission.Playtest
         [Tooltip("메인화면 전용 분위기(씬의 DeskMood). 비우면 실행 중 기본값으로 만든다.")]
         public DeskMood Mood;
 
+        [Header("효과음")]
+        public AudioClip NpcDialogueStartSound;
+        public AudioClip ComputerSearchCompleteSound;
+        public AudioClip GunshotSound;
+        public AudioClip ReportPageTurnSound;
+        public AudioClip PoliceSuspicionAlertSound;
+        public AudioClip TypewriterLineBreakSound;
+        public AudioClip CardHandlingSound;
+
+        private AudioSource _soundEffects;
+        private GameSession _policeAlertTrackedSession;
+        private readonly HashSet<string> _policeHighAlertIds = new HashSet<string>();
+
         [Header("테스트")]
         [Tooltip("P0 테스트 씬에서만 F1·F8·F10 개발용 단축키를 사용한다. 정식 Game_Main 씬에서는 끈다.")]
         public bool EnableDeveloperHotkeys = true;
@@ -132,6 +145,15 @@ namespace CaseFileOmission.Playtest
 
         private void Awake()
         {
+            _soundEffects = GetComponent<AudioSource>();
+            if (_soundEffects == null) _soundEffects = gameObject.AddComponent<AudioSource>();
+            _soundEffects.playOnAwake = false;
+            _soundEffects.loop = false;
+            _soundEffects.spatialBlend = 0f;
+            _soundEffects.volume = 0.75f;
+#if UNITY_EDITOR
+            LoadMissingSoundAssetsInEditor();
+#endif
             Ui.Font = UiFont != null ? UiFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             Ui.ComputerFont = ComputerFont;
             if (MainCamera == null) MainCamera = Camera.main;
@@ -310,6 +332,34 @@ namespace CaseFileOmission.Playtest
             _videoCaptionGroup.gameObject.SetActive(false);
             _videoCaptionRoutine = null;
         }
+
+        public void PlaySound(AudioClip clip)
+        {
+            if (clip == null) return;
+            if (_soundEffects == null)
+            {
+                _soundEffects = GetComponent<AudioSource>();
+                if (_soundEffects == null) _soundEffects = gameObject.AddComponent<AudioSource>();
+                _soundEffects.playOnAwake = false;
+                _soundEffects.spatialBlend = 0f;
+                _soundEffects.volume = 0.75f;
+            }
+            _soundEffects.PlayOneShot(clip);
+        }
+
+#if UNITY_EDITOR
+        private void LoadMissingSoundAssetsInEditor()
+        {
+            AudioClip Load(string fileName) => UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/03_Sound/" + fileName);
+            if (NpcDialogueStartSound == null) NpcDialogueStartSound = Load("npc_start_1.wav");
+            if (ComputerSearchCompleteSound == null) ComputerSearchCompleteSound = Load("computer_beep_1.wav");
+            if (GunshotSound == null) GunshotSound = Load("handgun_shot_1.wav");
+            if (ReportPageTurnSound == null) ReportPageTurnSound = Load("page_turn_1.wav");
+            if (PoliceSuspicionAlertSound == null) PoliceSuspicionAlertSound = Load("police_alert_1.wav");
+            if (TypewriterLineBreakSound == null) TypewriterLineBreakSound = Load("typewriter_ding_1.wav");
+            if (CardHandlingSound == null) CardHandlingSound = Load("card_thump_1.wav");
+        }
+#endif
 
         public void Toast(string message)
         {
@@ -521,6 +571,7 @@ namespace CaseFileOmission.Playtest
         public void AfterStateChange(bool animatePieces = true)
         {
             if (Session == null) return;
+            UpdatePoliceSuspicionAudio();
             // 행동·시간·NPC 갱신, 회의 반응·의문 처리, 의뢰 결과, 메인 서사 선택·엔딩이 확정된 직후 자동 저장(06).
             AutoSave();
             if (Session.Endings.ExecutedEnding.HasValue && Current != View.Ending && ShouldShowEnding())
@@ -554,6 +605,30 @@ namespace CaseFileOmission.Playtest
             if (Current == View.Meeting && Session.State.CurrentPhase == GamePhase.Investigation)
                 GoBoard();
             RefreshHud();
+        }
+
+        private void UpdatePoliceSuspicionAudio()
+        {
+            if (Session == null) return;
+            if (_policeAlertTrackedSession != Session)
+            {
+                _policeAlertTrackedSession = Session;
+                _policeHighAlertIds.Clear();
+                foreach (var id in PoliceRoster.AllPoliceIds)
+                {
+                    if (!Session.PoliceLife.IsAlive(id)) continue;
+                    if (Session.PoliceSuspicion.GetSuspicion(id, Session.PlayerId) >= PolicePursuitController.HighSuspicionThreshold)
+                        _policeHighAlertIds.Add(id);
+                }
+                return;
+            }
+            foreach (var id in PoliceRoster.AllPoliceIds)
+            {
+                if (!Session.PoliceLife.IsAlive(id)) { _policeHighAlertIds.Remove(id); continue; }
+                bool isHigh = Session.PoliceSuspicion.GetSuspicion(id, Session.PlayerId) >= PolicePursuitController.HighSuspicionThreshold;
+                if (!isHigh) { _policeHighAlertIds.Remove(id); continue; }
+                if (_policeHighAlertIds.Add(id)) PlaySound(PoliceSuspicionAlertSound);
+            }
         }
 
         private GameEndingType? _endingShown;
@@ -4702,6 +4777,7 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
+            PlaySound(GunshotSound);
             bool stillAlive = isPolice ? s.PoliceLife.IsAlive(targetId) : s.Npcs.Get(targetId).IsAlive;
             Act(result, stillAlive ? $"{name}을(를) 살해하지 못했다." : $"{name}을(를) 살해했다.");
         }
@@ -4768,6 +4844,7 @@ namespace CaseFileOmission.Playtest
             var s = Session;
             var result = s.TalkTo(npcId);
             if (!result.Success) { Act(result); return; }
+            PlaySound(NpcDialogueStartSound);
             string name = PlaytestTexts.TempName(s, npcId);
             var heard = HeardTestimonies(npcId);
             var lines = new List<string> { OpeningLine(npcId) };
@@ -4837,6 +4914,7 @@ namespace CaseFileOmission.Playtest
 
         private void PoliceDialogue(string policeId)
         {
+            PlaySound(NpcDialogueStartSound);
             var lines = new List<string> { "\"현장은 우리가 넘긴 개요 그대로요. 필요한 건 직접 확인하시오.\"" };
             var choices = new List<(string, Action)>
             {
