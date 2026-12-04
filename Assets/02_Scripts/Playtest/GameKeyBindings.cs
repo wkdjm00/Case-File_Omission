@@ -16,8 +16,6 @@ namespace CaseFileOmission.Playtest
         MoveLeft,
         MoveRight,
         Interact,
-        Fire,
-        Reload,
         ToggleContractReport,
         Back,
         SaveGame,
@@ -37,8 +35,6 @@ namespace CaseFileOmission.Playtest
             GameKeyAction.MoveLeft,
             GameKeyAction.MoveRight,
             GameKeyAction.Interact,
-            GameKeyAction.Fire,
-            GameKeyAction.Reload,
             GameKeyAction.ToggleContractReport,
             GameKeyAction.Back,
             GameKeyAction.SaveGame,
@@ -162,8 +158,6 @@ namespace CaseFileOmission.Playtest
                 case GameKeyAction.MoveLeft: return Key.A;
                 case GameKeyAction.MoveRight: return Key.D;
                 case GameKeyAction.Interact: return Key.E;
-                case GameKeyAction.Fire: return Key.F;
-                case GameKeyAction.Reload: return Key.R;
                 case GameKeyAction.ToggleContractReport: return Key.Tab;
                 case GameKeyAction.Back: return Key.Escape;
                 case GameKeyAction.SaveGame: return Key.F5;
