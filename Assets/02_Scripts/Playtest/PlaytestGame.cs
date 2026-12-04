@@ -598,7 +598,9 @@ namespace CaseFileOmission.Playtest
 
             if (Current == View.Board)
             {
-                Board.SyncPieces(Session, animatePieces);
+                // 대화 중에는 말을 걷게 하지 않는다 — 말하던 NPC가 대사 도중 떠나 버리지 않게, 대화창이 닫힌 뒤에 옮긴다.
+                if (_holdPiecesForDialogue || _field.DialogueOpen) _pieceSyncPending = true;
+                else Board.SyncPieces(Session, animatePieces);
                 Board.SyncObjects(Session);
                 Board.HighlightRooms(Session);
                 Board.ShowExchanges(Session);
@@ -668,7 +670,8 @@ namespace CaseFileOmission.Playtest
         {
             var s = Session;
             _field.BuildHud(_hudLayer, s, OpenTimeChoices);
-            if (s.State.IsTimeBlockEnded)
+            // F8 영상은 조사 메모의 선택지를 직접 진행하므로, 메모 창이 시간 경과·보고서 장면을 가리지 않게 띄우지 않는다.
+            if (s.State.IsTimeBlockEnded && !_trailerRecordingMode)
                 BuildBlockEndedModal();
         }
 
@@ -2037,6 +2040,12 @@ namespace CaseFileOmission.Playtest
                 UpdateFieldMarks(blocked);
                 // 대화창이 덮는 화면 아래쪽 HUD(기록·조사 메뉴 버튼)는 대화 중에 숨긴다.
                 foreach (var go in _hiddenDuringDialogue) if (go != null) go.SetActive(!_field.DialogueOpen);
+                Board.SetNpcPiecesPaused(Session, _field.DialogueOpen);
+                if (_pieceSyncPending && !_field.DialogueOpen && !_holdPiecesForDialogue)
+                {
+                    _pieceSyncPending = false;
+                    Board.SyncPieces(Session, animate: true);
+                }
                 _boardCameraInputAllowed = mouseLook;
             }
             // 대화창의 대사는 클릭뿐 아니라 E로도 넘긴다(사용자 지정, 현장·회의 공통). 대화를 연 E와 같은 프레임에는 넘기지 않는다.
@@ -2225,6 +2234,21 @@ namespace CaseFileOmission.Playtest
         /// 테스트 전용 봇은 기존 의뢰 보고서 판정기로 작성 가능한 문단을 제출한다.
         /// 근거가 부족한 문단은 미완료 상태로 남겨 조사 필요 여부를 진단한다.
         /// </summary>
+        /// <summary>보고서 문단의 핵심 개념마다 대표 낱말 하나씩 모은 답(자동 진행용). 개념이 없으면 null.</summary>
+        private static string AutoPlayReportAnswer(CaseFileOmission.Reports.ReportTarget target)
+        {
+            var words = target.Concepts
+                .Select(c => c.Synonyms.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w)))
+                .Where(w => !string.IsNullOrWhiteSpace(w))
+                .ToList();
+            if (words.Count == 0) return null;
+            string answer = string.Join(" ", words);
+            // 판정기는 공백을 빼고 글자 수를 세므로, 짧은 답(예: 낱말 하나)은 의미 불명확으로 떨어지지 않게 앞말을 붙인다.
+            if (answer.Replace(" ", "").Length < CaseFileOmission.Reports.NarrativeReportJudge.MinimumAnswerLength + 2)
+                answer = "확인된 사실은 " + answer;
+            return answer;
+        }
+
         private void AutoPlayTryWriteContractReport()
         {
             if (_trailerCollectingEvidence) return;
@@ -2241,19 +2265,11 @@ namespace CaseFileOmission.Playtest
                     if (!slot.Unlocked || slot.Status == CaseFileOmission.Reports.ReportSlotStatus.Completed)
                         continue;
 
-                    // 미제로 끝내는 조직 조건은 범인 지목 문단을 자동 완성하지 않는다.
-                    if (session.CurrentContract.OrgCondition.Type == CaseFileOmission.Contracts.OrganizationConditionType.KeepUnsolved
-                        && target.Key == CaseFileOmission.ContractContent.ReportTargetBuilder.CulpritKey)
-                        continue;
+                    // 보고서는 실제 사건의 전말을 정리하는 곳이다. 조직 조건(미제·지정 범인 등)은 회의 카드게임에서 맞추므로
+                    // 여기서는 조건과 상관없이 모든 문단을 진실대로 채운다(사용자 확정 2026-12-04).
 
-                    var words = target.Concepts
-                        .Select(c => c.Synonyms.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w)))
-                        .Where(w => !string.IsNullOrWhiteSpace(w))
-                        .ToList();
-                    if (words.Count == 0) continue;
-
-                    string answer = string.Join(" ", words);
-                    if (answer.Length < 4) answer = "사건 " + answer;
+                    string answer = AutoPlayReportAnswer(target);
+                    if (answer == null) continue;
                     var before = slot.Status;
                     var outcome = session.SubmitReportAnswer(target.Index, answer);
                     var after = session.Report.GetOrAddSlot(target.Index).Status;
@@ -2553,6 +2569,50 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         /// <summary>F8 영상의 암전 중 증거 수집을 빠르게 돌리는 게임 시간 배율.</summary>
         private const float TrailerHiddenTimeScale = 20f;
+        /// <summary>F8 암전 중 증거 수집을 멈춰도 되는 최소 보유 단서 수(회의 카드로 쓸 만큼).</summary>
+        private const int TrailerMinimumHandForMeeting = 3;
+
+        /// <summary>
+        /// F8 임시 세션 전용: 이 의뢰에서 방 조사·대화로 얻을 수 있는 자료를 아직 없는 것만 모두 확보하고, 조사 시간대를 끝낸다.
+        /// 영상의 암전 구간을 짧게 하려는 연출이며 일반 플레이·저장 데이터에는 쓰지 않는다(F8 세션은 저장하지 않는다).
+        /// </summary>
+        private void TrailerGrantRemainingEvidence()
+        {
+            var s = Session;
+            if (s?.CurrentContract == null || !_trailerRecordingMode) return;
+            string contractId = s.CurrentContract.ContractId;
+            foreach (var m in s.Materials.Where(m => m.ContractId == contractId
+                         && (m.Acquisition == ContractContent.MaterialAcquisition.InvestigateRoom
+                             || m.Acquisition == ContractContent.MaterialAcquisition.TalkToNpc)
+                         && !s.Clues.Exists(m.MaterialId)).ToList())
+                s.Clues.Discover(m.ToClueDefinition());
+            s.RefreshReportUnlocks();
+            if (s.State.CurrentPhase == GamePhase.Investigation && !s.State.IsTimeBlockEnded)
+            {
+                var end = s.EndInvestigationEarly();
+                RecordAutoPlayAction("영상용 단서 일괄 확보 후 조사 시간대 종료", end.Success,
+                    $"보유 단서={s.Clues.GetHeldByPlayerClueIds(contractId).Count}");
+            }
+        }
+
+        private bool TrailerAllReportParagraphsCompleted()
+        {
+            var s = Session;
+            if (s?.CurrentContract == null || s.Report == null) return false;
+            var targets = s.GetReportTargets();
+            return targets.Count > 0 && targets.All(t =>
+                s.Report.GetOrAddSlot(t.Index).Status == CaseFileOmission.Reports.ReportSlotStatus.Completed);
+        }
+
+        /// <summary>보고서의 모든 문단에 근거 자료 묶음 하나 이상이 다 모였는가(보고서를 끝까지 맞출 수 있는가).</summary>
+        private bool TrailerReportEvidenceReady()
+        {
+            var s = Session;
+            if (s?.CurrentContract == null) return false;
+            var held = new HashSet<string>(s.Clues.GetAllClueIds(s.CurrentContract.ContractId), StringComparer.Ordinal);
+            return s.GetReportTargets().All(t =>
+                t.EvidenceGroups.Count == 0 || t.EvidenceGroups.Any(group => group.All(held.Contains)));
+        }
 
         /// <summary>
         /// F8 영상의 연출용 대기. 화면이 보일 때는 실제 시간만큼 기다리고, 암전 중 증거 수집 동안에는 한 프레임만 쉰다
@@ -2808,20 +2868,13 @@ namespace CaseFileOmission.Playtest
                     yield return new WaitForSecondsRealtime(4.2f);
                 }
 
-                // 남은 증거는 화면을 완전히 가린 상태에서 기존 조사·대화·증거 획득 규칙으로 준비한다.
-                // 보고서 답안은 자동 작성하지 않는다. 화면에 드러나는 플레이 장면은 위 컷들로만 구성한다.
+                // 남은 증거: 사용자 지정 2026-12-04 — 화면이 가려진 순간 이 의뢰에서 조사·대화로 얻을 수 있는 자료를
+                // 임시 영상 세션에 바로 모두 확보한 것으로 하고 조사 시간대를 끝낸다(검은 화면을 길게 두지 않는다).
                 yield return FadeTransitionCover(true, 0.45f);
-                _trailerCollectingEvidence = true;
-                // 화면이 완전히 가려진 동안에는 같은 규칙·이동을 게임 시간만 빠르게 돌려, 영상에 긴 암전이 남지 않게 한다.
-                Time.timeScale = TrailerHiddenTimeScale;
-                yield return TemporaryAutoPlayInvestigation(
-                    nested: true,
-                    cycle: 1,
-                    prepareMeetingOnly: true);
-                Time.timeScale = 1f;
-                _trailerCollectingEvidence = false;
+                TrailerGrantRemainingEvidence();
+                yield return null;
 
-                if (Current != View.Meeting || Session == null
+                if (Session == null
                     || Session.State.CurrentPhase != GamePhase.Investigation
                     || !Session.State.IsTimeBlockEnded)
                 {
@@ -2834,13 +2887,47 @@ namespace CaseFileOmission.Playtest
                 // 조사·엿듣기 대화가 회의 준비 화면 위에 남지 않도록 화면 아래 대화창만 정리한다.
                 if (_field.DialogueOpen) _field.CloseDialogue();
 
-                // 의뢰 보고서 작성: 알아낸 진실을 기존 보고서 규칙으로 정리하고 실제 보고서 화면을 보여 준다(암전 속에서 열고 밝힌다).
-                AutoPlayTryWriteContractReport();
+                // 시간 경과 장면: 처음 단서를 얻었던 방과 다른 방에서 다시 화면을 밝혀, 시간이 흘러 단서를 다 모았다는 느낌을 준다.
+                // (임시 영상 세션에서 화면이 가려진 동안에만 플레이어 위치를 옮긴다.)
+                if (!string.IsNullOrEmpty(clueRoomId) && Session.PlayerRoom == clueRoomId)
+                {
+                    string elsewhere = Session.Rooms.GetAdjacentRooms(clueRoomId)
+                        .OrderBy(r => r == Rooms.HouseLayoutFactory.CorridorStairs ? 1 : 0)
+                        .ThenBy(r => r, StringComparer.Ordinal)
+                        .FirstOrDefault();
+                    if (elsewhere != null) Session.Occupancy.PlaceAt(Session.PlayerId, elsewhere);
+                }
+                GoBoard();
+                Board.SyncPieces(Session, animate: false);
+                RefreshHud();
+                yield return FadeTransitionCover(false, 0.5f);
+                ShowVideoCaption("시간이 흐르고, 단서가 하나둘 모였다.", 3.5f);
+                yield return new WaitForSecondsRealtime(3.8f);
+
+                // 의뢰 보고서 작성: 실제 보고서 화면에서 열린 문단 하나에 핵심 문장을 한 글자씩 써서 제출한다.
+                // 정답 여부는 기존 보고서 판정기가 내린다. 나머지 문단은 화면이 가려진 뒤 같은 규칙으로 채운다.
                 CloseWindow();
+                Ui.Clear(_modalLayer);
                 OpenWindow(() => _report.OpenForTrailer());
                 yield return FadeTransitionCover(false, 0.45f);
-                ShowVideoCaption("알아낸 진실은 의뢰 보고서에 정리한다. 보고서에는 거짓을 쓰지 않는다.", 5f);
-                yield return new WaitForSecondsRealtime(6f);
+                ShowVideoCaption("알아낸 진실은 의뢰 보고서에 정리한다. 보고서에는 거짓을 쓰지 않는다.", 4.5f);
+                yield return new WaitForSecondsRealtime(2.0f);
+                yield return TrailerWriteReportParagraph();
+
+                // 나머지 문단도 같은 판정기로 맞춘 뒤, 모든 문단이 완성되면 한 장으로 정리된 보고서 화면을 보여 준다.
+                yield return FadeTransitionCover(true, 0.35f);
+                // 앞 문단을 맞추면 다음 문단이 열리므로, 열린 문단이 더 없을 때까지 몇 번 반복한다.
+                for (int pass = 0; pass < 4 && !TrailerAllReportParagraphsCompleted(); pass++)
+                    AutoPlayTryWriteContractReport();
+                CloseWindow();
+                Ui.Clear(_modalLayer);
+                OpenWindow(() => _report.OpenForTrailer());
+                yield return FadeTransitionCover(false, 0.4f);
+                ShowVideoCaption(TrailerAllReportParagraphsCompleted()
+                    ? "모든 문단을 맞추면 보고서가 한 장으로 정리된다. 이것이 이 사건의 진실이다."
+                    : "맞춘 문단만큼 사건의 진실이 정리된다.", 5f);
+                yield return new WaitForSecondsRealtime(5.5f);
+
                 yield return FadeTransitionCover(true, 0.4f);
                 CloseWindow();
                 GoMeeting();
@@ -2961,6 +3048,43 @@ namespace CaseFileOmission.Playtest
                 if (_autoPlayDiagnosticsActive)
                     EndAutoPlayDiagnostics(completionStatus);
             }
+        }
+
+        /// <summary>
+        /// 보고서 문단 작성 장면: 열린(해금된) 미완성 문단의 실제 입력칸에 핵심 문장을 타자 치듯 써 넣고 「제출」 도장을 누른다.
+        /// 판정은 GameSession.SubmitReportAnswer(기존 판정기)가 하고, 결과(✓ 완성)는 보고서 화면이 다시 그려 보여 준다.
+        /// </summary>
+        private System.Collections.IEnumerator TrailerWriteReportParagraph()
+        {
+            var s = Session;
+            if (s?.CurrentContract == null || s.Report == null || _report == null || !_report.IsOpen) yield break;
+            s.RefreshReportUnlocks();
+            var target = s.GetReportTargets().FirstOrDefault(t =>
+            {
+                var slot = s.Report.GetOrAddSlot(t.Index);
+                return slot.Unlocked && slot.Status != CaseFileOmission.Reports.ReportSlotStatus.Completed
+                       && AutoPlayReportAnswer(t) != null;
+            });
+            if (target == null || !_report.TryGetParagraphInput(target.Index, out var input, out var submit))
+            {
+                AutoPlayTrace("TRAILER_REPORT_NO_PARAGRAPH", "보고서에 쓸 수 있는 열린 문단이 없어 작성 장면을 건너뜁니다.", true);
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield break;
+            }
+
+            string answer = AutoPlayReportAnswer(target);
+            ShowVideoCaption("질문에 맞는 핵심을 직접 써서 제출한다.", 4f);
+            input.text = "";
+            for (int i = 1; i <= answer.Length; i++)
+            {
+                input.text = answer.Substring(0, i);
+                yield return new WaitForSecondsRealtime(0.09f);
+            }
+            yield return new WaitForSecondsRealtime(0.8f);
+            submit?.Invoke();
+            bool completed = s.Report.GetOrAddSlot(target.Index).Status == CaseFileOmission.Reports.ReportSlotStatus.Completed;
+            if (completed) ShowVideoCaption("내용과 근거가 맞으면 문단이 완성된다.", 3.5f);
+            yield return new WaitForSecondsRealtime(3.5f);
         }
 
         /// <summary>
@@ -3132,7 +3256,7 @@ namespace CaseFileOmission.Playtest
             title.fontSizeMin = longOpening ? 20f : 36f;
             title.fontSizeMax = longOpening ? 30f : 42f;
             title.fontStyle = TMPro.FontStyles.Bold;
-            title.lineSpacing = longOpening ? 2f : 14f;
+            title.lineSpacing = longOpening ? 24f : 14f; // 사용자 지정 2026-12-04: 도입 회고문 줄 간격을 넓힘(2 → 24)
             title.textWrappingMode = TMPro.TextWrappingModes.Normal;
             title.raycastTarget = false;
 
@@ -3690,7 +3814,8 @@ namespace CaseFileOmission.Playtest
         {
             // StartCoroutine가 반환해 코루틴 핸들을 저장할 수 있게 첫 프레임을 양보한다.
             yield return null;
-            int maxBlocks = prepareMeetingOnly ? 6 : AutoPlayMaxBlocks;
+            // F8 암전 중 수집은 길어야 3개 시간대까지만(보통 근거가 모이면 그 전에 멈춘다).
+            int maxBlocks = prepareMeetingOnly ? 3 : AutoPlayMaxBlocks;
             var visitedRooms = new HashSet<string>();
             var talkedNpcIds = new HashSet<string>();
             bool trailerOverheard = false;
@@ -3930,6 +4055,10 @@ namespace CaseFileOmission.Playtest
                     AutoPlayTrace("ORG_OBJECTIVE_PROGRESS",
                         $"goal={Session.CurrentContract.OrgCondition.Type}; recoveryHeld={AutoPlayRecoveryTargetHeld()}; concealTargetsSatisfied={AutoPlayConcealTargetsSatisfied()}; heldClues={heldCount}", true);
                     if (completedBlocks >= maxBlocks)
+                        break;
+                    // F8 암전 중 증거 수집은 회의 카드가 충분하고(3장 이상) 보고서 모든 문단의 근거가 모이면 멈춘다.
+                    // 다음 시간대로 계속 넘어가면 아무도 보지 않는 검은 화면이 1분 넘게 이어진다.
+                    if (prepareMeetingOnly && heldCount >= TrailerMinimumHandForMeeting && TrailerReportEvidenceReady())
                         break;
 
                     var advance = Session.AdvanceToNextTimeBlock();
@@ -4789,6 +4918,10 @@ namespace CaseFileOmission.Playtest
         }
 
         private int _dialogueOpenedFrame = -1;
+        /// <summary>대화창을 여는 중이라 말 위치 갱신을 미룬다.</summary>
+        private bool _holdPiecesForDialogue;
+        /// <summary>대화 중 미룬 말 위치 갱신이 있다 — 대화창이 닫히면 걸어서 옮긴다.</summary>
+        private bool _pieceSyncPending;
 
         private void InteractNearest()
         {
@@ -4858,9 +4991,16 @@ namespace CaseFileOmission.Playtest
             if (result.NewClueIds.Count == 0)
                 lines.Add(heard.Count > 0 ? "\"아까 말씀드린 게 제가 아는 전부예요.\"" : "\"그 시간엔… 딱히 본 게 없어요.\"");
             ReportResult(result, null);
-            AfterStateChange();
-            if (Session.State.CurrentPhase != GamePhase.Investigation || Current != View.Board) return;
-            _field.ShowDialogue(name, lines, TalkChoices(npcId));
+            // 대화창이 뜨기 전 상태 갱신에서도 말을 옮기지 않는다(대화가 끝난 뒤 걸어간다).
+            _holdPiecesForDialogue = true;
+            try
+            {
+                AfterStateChange();
+                if (Session.State.CurrentPhase != GamePhase.Investigation || Current != View.Board) return;
+                _field.ShowDialogue(name, lines, TalkChoices(npcId));
+                Board.SetNpcPiecesPaused(Session, true);
+            }
+            finally { _holdPiecesForDialogue = false; }
         }
 
         /// <summary>대화가 끝난 뒤 선택지: 들은 증언 다시 듣기(시간 없음)·관찰·회유·대화 종료.</summary>

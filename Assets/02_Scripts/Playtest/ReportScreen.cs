@@ -409,6 +409,21 @@ namespace CaseFileOmission.Playtest
             BuildClueDetail(root, s);
         }
 
+        /// <summary>지금 화면에 그려진 문단별 핵심 문장 입력칸과 제출 동작(F8 영상이 실제 칸에 써서 제출할 때 쓴다).</summary>
+        private readonly Dictionary<int, (TMP_InputField input, UnityEngine.Events.UnityAction submit)> _paragraphInputs =
+            new Dictionary<int, (TMP_InputField, UnityEngine.Events.UnityAction)>();
+
+        /// <summary>F8 영상용: 지금 열린 보고서에서 문단 index의 입력칸과 제출 동작을 찾는다(없으면 false).</summary>
+        public bool TryGetParagraphInput(int index, out TMP_InputField input, out UnityEngine.Events.UnityAction submit)
+        {
+            input = null;
+            submit = null;
+            if (!IsOpen || !_paragraphInputs.TryGetValue(index, out var entry) || entry.input == null) return false;
+            input = entry.input;
+            submit = entry.submit;
+            return true;
+        }
+
         /// <summary>왼쪽 보고서 종이: 제목, 사건·날짜 칸, 문단마다 테두리 칸(제목·공통 문장·보유 자료 문장·질문·핵심 문장 쓰는 줄·제출 도장).</summary>
         private void BuildWriting(RectTransform root, GameSession s, ContractReportState report, IReadOnlyCollection<string> clues)
         {
@@ -427,6 +442,7 @@ namespace CaseFileOmission.Playtest
 
             var scroll = Ui.Scroll(Ui.Anchor(Ui.Rect(paper, "Paragraphs"), px(186), py(728), px(642), py(208)), new Color(0, 0, 0, 0));
             scroll.GetComponent<VerticalLayoutGroup>().spacing = 10;
+            _paragraphInputs.Clear();
             var held = new HashSet<string>(clues);
             var targets = s.GetReportTargets().ToList();
 
@@ -509,7 +525,7 @@ namespace CaseFileOmission.Playtest
                 input.onValueChanged.AddListener(v => _drafts[index] = v);
                 var stampRow = Ui.Rect(section, "StampRow");
                 stampRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 38;
-                Stamp(stampRow, "제출", () =>
+                UnityEngine.Events.UnityAction submit = () =>
                 {
                     var status = s.SubmitReportAnswer(index, input.text);
                     _feedback[index] = NarrativeReportJudge.Feedback(status);
@@ -517,7 +533,9 @@ namespace CaseFileOmission.Playtest
                     _g.Log($"보고서 문단 {index + 1} 제출 → {StatusName(status)}");
                     Rebuild();
                     _g.RefreshHud();
-                });
+                };
+                Stamp(stampRow, "제출", submit);
+                _paragraphInputs[index] = (input, submit);
                 if (_feedback.TryGetValue(index, out var fb) || slot.Status != ReportSlotStatus.Unanswered)
                     Ui.Line(section, $"[{StatusName(slot.Status)}] {fb ?? NarrativeReportJudge.Feedback(slot.Status)}", 16, InkRed);
             }

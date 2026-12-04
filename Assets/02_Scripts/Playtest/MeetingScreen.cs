@@ -455,6 +455,8 @@ namespace CaseFileOmission.Playtest
 
         private void ShowParticipantTurnDialogue(bool allowRoundChoices)
         {
+            // 회의 준비 화면(카드 고르기)에서는 아직 회의가 시작되지 않아 참가자 차례가 없다.
+            if (S?.MeetingFlow == null) return;
             var pages = TurnStatements();
             var question = UniqueOpenQuestionRepresentatives(includeDeferred: false).FirstOrDefault();
             IList<(string label, Action act)> choices = null;

@@ -44,8 +44,9 @@ namespace CaseFileOmission.Rooms
     /// <summary>
     /// 09 2026-11-13 TEMP_LAYOUT_V1의 좌표·크기·거리 값. 공간 ID·연결 그래프(<see cref="HouseLayoutFactory"/>)와 분리한 교체 가능한 임시 기술값이다.
     ///
-    /// 2026-12-03: 각 RoomRect의 내부 치수를 프리팹 원본 바닥 크기(벽 두께 제외)에 맞춘다.
-    /// 바닥·가구·조명은 원본 크기와 프리팹 배치를 유지하고, 1.0 m 플레이어 기준으로 통로 폭을 조정한다.
+    /// 2026-12-04: 각 RoomRect의 내부 치수를 프리팹 바닥의 실제 월드 크기(메시 × Shell 배율, 벽 두께 제외)에 맞춘다.
+    /// (12-03에는 메시 원본 수치만 써서 방이 프리팹보다 1.1~2.5배 작게 만들어져 가구가 벽에 끼었다.)
+    /// 바닥·가구·조명은 프리팹 크기와 배치를 그대로 유지하고, 1.0 m 플레이어 기준으로 통로 폭을 조정한다.
     /// </summary>
     public static class TempLayoutV1
     {
@@ -96,23 +97,27 @@ namespace CaseFileOmission.Rooms
 
         private static readonly RoomRect[] V1Rooms =
         {
-            // 프리팹 Floor 원본 크기에서 벽 두께(0.25 m)를 뺀 내부 치수.
-            // FitRoomFloorToLayout의 +WallThickness가 원본 바닥 크기와 정확히 일치한다.
-            Room(HouseLayoutFactory.Reception, -5.375f, 0f, 5.75f, 4.75f),
-            Room(HouseLayoutFactory.Dining, -11.375f, 0f, 5.75f, 4.25f),
-            Room(HouseLayoutFactory.Kitchen, -16.875f, 0f, 4.75f, 4.25f),
-            Room(HouseLayoutFactory.PantryUtility, -21.375f, 0f, 3.75f, 3.25f),
+            // 사용자 지정 2026-12-04: 방 프리팹과 똑같이 보이도록, 프리팹 바닥의 실제 월드 크기(메시 × Shell 배율)에서
+            // 벽 두께(0.25 m)를 뺀 내부 치수를 쓴다. FitRoomFloorToLayout의 +WallThickness가 프리팹 바닥 크기와 정확히 같아
+            // 바닥·가구·장식이 프리팹 그대로 놓인다. 응접실 8.4375×5.5556, 식당 7.5×5.051, 주방 7.6×6.6, 창고 9.0×8.8,
+            // 침실 5.5556×4.5918, 서재 11.0×9.5(프리팹 Shell/Floor 기준).
+            // 고정 배치(V1)는 복도에서 왼쪽으로 응접실·식당·주방·창고가 벽 두께만큼 떨어져 이어지고, 침실(아래)·서재(위)는
+            // 왼쪽 끝을 복도 왼쪽 벽에 맞춰 응접실과 벽 두께 이상 떨어지게 둔다.
+            Room(HouseLayoutFactory.Reception, -6.59375f, 0f, 8.1875f, 5.3056f),
+            Room(HouseLayoutFactory.Dining, -14.5625f, 0f, 7.25f, 4.801f),
+            Room(HouseLayoutFactory.Kitchen, -22.1125f, 0f, 7.35f, 6.35f),
+            Room(HouseLayoutFactory.PantryUtility, -30.4125f, 0f, 8.75f, 8.55f),
             Room(HouseLayoutFactory.CorridorStairs, 0f, 0f, 4.5f, 4.5f),
-            Room(HouseLayoutFactory.Bedroom, 0.25f, -4.625f, 4.75f, 4.25f),
-            Room(HouseLayoutFactory.Study, 0.25f, 4.875f, 4.75f, 4.75f),
+            Room(HouseLayoutFactory.Bedroom, 0.4028f, -4.6709f, 5.3056f, 4.3418f),
+            Room(HouseLayoutFactory.Study, 3.125f, 7.125f, 10.75f, 9.25f),
         };
 
         private static readonly DoorLayout[] V1Doors =
         {
             Door("DOOR_01", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Reception, -2.375f, 0f),
-            Door("DOOR_02", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -8.375f, 0f),
-            Door("DOOR_03", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -14.375f, 0f),
-            Door("DOOR_04", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, -19.375f, 0f),
+            Door("DOOR_02", HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, -10.8125f, 0f),
+            Door("DOOR_03", HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen, -18.3125f, 0f),
+            Door("DOOR_04", HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, -25.9125f, 0f),
             Door("DOOR_05", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom, 0.25f, -2.375f),
             Door("DOOR_06", HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Study, 0.25f, 2.375f),
         };

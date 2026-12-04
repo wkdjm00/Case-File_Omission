@@ -25,6 +25,8 @@ namespace CaseFileOmission.Playtest
         public float Speed = TempLayoutV1.NpcMoveAnimationSpeed;
         /// <summary>참이면 이동을 마치거나 방을 벗어날 때 숨긴다(관찰 범위 밖으로 나간 인물).</summary>
         public bool HideOnArrive;
+        /// <summary>참이면 걷던 경로를 그대로 두고 제자리에 멈춘다(대화창이 열려 있는 동안).</summary>
+        public bool Paused;
 
         private readonly Queue<Vector3> _path = new Queue<Vector3>();
 
@@ -53,7 +55,7 @@ namespace CaseFileOmission.Playtest
 
         private void Update()
         {
-            if (_path.Count == 0) return;
+            if (Paused || _path.Count == 0) return;
             var target = _path.Peek();
             // 걷는 방향을 바라본다(추적 카메라가 캐릭터 뒤쪽에 선다).
             var dir = target - transform.position;
@@ -142,8 +144,6 @@ namespace CaseFileOmission.Playtest
             public GameObject Prefab;
         }
 
-        [Tooltip("바닥 텍스처 한 장이 덮는 길이(m). 모든 방·복도·통로 바닥이 가로세로 같은 간격으로 깔린다.")]
-        public float FloorTileSize = 1.25f;
 
         [Tooltip("벽 액자 가운데 높이(바닥에서, m)")]
         public float WallFrameHeight = 1.8f;
@@ -274,30 +274,28 @@ namespace CaseFileOmission.Playtest
             if (material != null) renderer.material = material;
         }
 
-        /// <summary>복도·통로 바닥 재질: 응접실 프리팹 바닥 재질을 복제해 같은 간격(FloorTileSize)으로 깐다. 큐브 윗면 UV는 0~1.</summary>
+        /// <summary>
+        /// 복도·통로 바닥 재질: 응접실 프리팹 바닥 재질을 복제해, 응접실 프리팹에서 보이는 것과 같은 1 m당 무늬 밀도로 깐다.
+        /// 큐브 윗면 UV는 0~1이므로 (1 m당 반복 수 × 크기)를 타일링으로 쓴다.
+        /// </summary>
         private Material CorridorFloorMaterial(float width, float depth)
         {
             var materialSource = FindRoomPrefabForVisuals(HouseLayoutFactory.Reception);
             var src = materialSource?.Prefab.transform.Find("Shell/Floor");
             var source = src != null ? src.GetComponent<Renderer>() : null;
+            var mesh = src != null ? src.GetComponent<MeshFilter>()?.sharedMesh : null;
             if (source == null || source.sharedMaterial == null) return null;
             var mat = new Material(source.sharedMaterial);
-            ApplyFloorTiling(mat, width, depth, Vector2.one);
+            var worldSize = MeshSize(src);
+            if (mesh != null && worldSize.x > 0.0001f && worldSize.z > 0.0001f)
+            {
+                var span = UvSpan(mesh);
+                var tiling = mat.mainTextureScale;
+                float perMeterX = tiling.x * span.x / worldSize.x;
+                float perMeterZ = tiling.y * span.y / worldSize.z;
+                mat.mainTextureScale = new Vector2(perMeterX * width, perMeterZ * depth);
+            }
             return mat;
-        }
-
-        /// <summary>
-        /// 바닥 텍스처 한 장이 가로세로 모두 FloorTileSize(m)를 덮게 타일링을 정한다.
-        /// 방 프리팹마다 Shell 배율(가로·세로가 다름)과 원본 타일링이 달라 방마다·축마다 무늬 간격이 달랐던 문제를 막는다.
-        /// </summary>
-        private void ApplyFloorTiling(Material material, float worldWidth, float worldDepth, Vector2 uvSpan)
-        {
-            if (material == null) return;
-            float tile = Mathf.Max(0.05f, FloorTileSize);
-            material.mainTextureScale = new Vector2(
-                worldWidth / (Mathf.Max(0.0001f, uvSpan.x) * tile),
-                worldDepth / (Mathf.Max(0.0001f, uvSpan.y) * tile));
-            material.mainTextureOffset = Vector2.zero;
         }
 
         /// <summary>메시 UV가 덮는 범위(가로, 세로). 방 프리팹 바닥은 1 m당 UV 1이라 원본 크기와 같다(읽을 수 없는 메시는 그 크기로 대신).</summary>
@@ -876,11 +874,14 @@ namespace CaseFileOmission.Playtest
             localScale.z *= scaleZ;
             floor.localScale = localScale;
 
-            // 런타임 머티리얼만 복제해, 모든 바닥이 같은 간격(FloorTileSize)으로 깔리게 타일링을 다시 정한다.
-            if (renderer.sharedMaterial != null)
+            // 방 크기가 프리팹 바닥과 같으면(사용자 지정 2026-12-04) 재질을 그대로 두어 프리팹과 똑같은 무늬가 나온다.
+            // 크기가 달라질 때만 런타임 머티리얼을 복제해 프리팹의 무늬 밀도를 유지한다.
+            bool resized = Mathf.Abs(scaleX - 1f) > 0.005f || Mathf.Abs(scaleZ - 1f) > 0.005f;
+            if (resized && renderer.sharedMaterial != null)
             {
                 var fittedMaterial = new Material(renderer.sharedMaterial);
-                ApplyFloorTiling(fittedMaterial, targetWidth, targetDepth, UvSpan(meshFilter.sharedMesh));
+                Vector2 textureScale = fittedMaterial.mainTextureScale;
+                fittedMaterial.mainTextureScale = new Vector2(textureScale.x * scaleX, textureScale.y * scaleZ);
                 renderer.sharedMaterial = fittedMaterial;
             }
         }
@@ -1233,6 +1234,14 @@ namespace CaseFileOmission.Playtest
         }
 
         // ───────────────────────── 자유 이동·상호작용(탐사 조작) ─────────────────────────
+
+        /// <summary>플레이어를 뺀 인물 말의 걷기를 멈추거나 다시 걷게 한다.</summary>
+        public void SetNpcPiecesPaused(GameSession s, bool paused)
+        {
+            foreach (var pair in _pieces)
+                if (pair.Value != null && (s == null || pair.Key != s.PlayerId))
+                    pair.Value.Paused = paused;
+        }
 
         public Transform PlayerPiece(GameSession s) => s != null && _pieces.TryGetValue(s.PlayerId, out var p) ? p.transform : null;
 
