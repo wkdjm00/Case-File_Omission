@@ -1787,6 +1787,7 @@ namespace CaseFileOmission.Playtest
         }
 
         public Vector3? PiecePosition(string occupantId) => _pieces.TryGetValue(occupantId, out var p) ? p.transform.position : (Vector3?)null;
+        public Vector3? PieceForward(string occupantId) => _pieces.TryGetValue(occupantId, out var p) ? p.transform.forward : (Vector3?)null;
         public Vector3? ObjectPosition(string objectId) => _objectMarkers.TryGetValue(objectId, out var t) && t != null ? t.position : (Vector3?)null;
 
         public static bool IsInsideRoom(Vector3 p, string roomId, float margin)
