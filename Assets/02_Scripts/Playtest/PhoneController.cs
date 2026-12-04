@@ -41,6 +41,12 @@ namespace CaseFileOmission.Playtest
 
         public bool InCall { get; private set; }
 
+        // 상대방 음성 효과의 크기를 화면 음파 세기에 맞춘다.
+        private void Update()
+        {
+            if (InCall && _ui != null) _game?.SetPhoneCallerVoiceLevel(_ui.CallerVoiceLevel);
+        }
+
         public void Bind(GameObject telephone, Camera camera, PlaytestGame game)
         {
             _camera = camera;
@@ -112,6 +118,7 @@ namespace CaseFileOmission.Playtest
 
             if (_handset != null && _handset.IsLifted)
             {
+                _game?.PlaySound(_game.HandsetHangUpSound);
                 _handset.HangUp();
                 while (_handset.IsBusy) yield return null;
             }
@@ -172,6 +179,7 @@ namespace CaseFileOmission.Playtest
                 yield return MoveCamera(targetPos, Quaternion.LookRotation(center - targetPos, Vector3.up), _homeFov);
             }
 
+            _game?.PlaySound(_game.HandsetPickUpSound);
             if (_handset != null) _handset.PickUp();
             else OnPickedUp();
         }
@@ -189,6 +197,8 @@ namespace CaseFileOmission.Playtest
             if (_index >= _steps.Count)
             {
                 _ui.HideAll();
+                _game?.StopPhoneCallerVoice();
+                _game?.PlaySound(_game.HandsetHangUpSound);
                 if (_handset != null) _handset.HangUp();
                 else OnHungUp();
                 return;

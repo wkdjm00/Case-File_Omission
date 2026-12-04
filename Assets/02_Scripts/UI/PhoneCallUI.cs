@@ -239,6 +239,7 @@ namespace CaseFileOmission.UI
                 _wave.Update(dt);
                 UpdateWaveBars();
                 UpdateCallerPosition();
+                UpdateCallerVoiceLevel();
                 return;
             }
 
@@ -265,6 +266,27 @@ namespace CaseFileOmission.UI
             _wave.Update(dt);
             UpdateWaveBars();
             UpdateCallerPosition();
+            UpdateCallerVoiceLevel();
+        }
+
+        /// <summary>
+        /// 상대방 음성 효과를 화면의 음파에 맞출 때 쓰는 지금 음파 세기(0~1).
+        /// 상대 대사가 보이는 동안 음파 막대 평균 높이를 그대로 쓰고, 그 밖에는 0이다.
+        /// </summary>
+        public float CallerVoiceLevel { get; private set; }
+
+        private void UpdateCallerVoiceLevel()
+        {
+            if (_wave == null || _callerGroup == null || !_callerGroup.gameObject.activeInHierarchy || _choosing)
+            {
+                CallerVoiceLevel = 0f;
+                return;
+            }
+            float sum = 0f;
+            for (int i = 0; i < waveBars; i++)
+                sum += Mathf.Clamp01((_wave.GetAmplitude(i) - WaveDeadZone) / (1f - WaveDeadZone));
+            // 막대 대부분이 낮게 출렁여도 들리도록 평균을 조금 키운다.
+            CallerVoiceLevel = Mathf.Clamp01(sum / Mathf.Max(1, waveBars) * 2.5f);
         }
 
         /// <summary>글자 번짐을 이번 대사 전체(다 나왔을 때 크기)에 맞춘다.</summary>

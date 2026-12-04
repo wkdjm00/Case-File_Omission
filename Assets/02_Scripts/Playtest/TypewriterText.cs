@@ -23,8 +23,15 @@ namespace CaseFileOmission.Playtest
         public Action OnFinished;
         [Tooltip("최종 보고서 타자기 줄바꿈 복귀음")]
         public AudioClip LineBreakSound;
+        [Tooltip("줄바꿈 소리 후보(여러 개면 무작위로 하나). 비어 있으면 LineBreakSound")]
+        public AudioClip[] LineBreakSounds;
+        [Tooltip("문단을 크게 바꿀 때(빈 줄) 소리")]
+        public AudioClip ParagraphBreakSound;
+        [Tooltip("지정하면 글자마다 내는 합성 타건음 대신, 타이핑하는 동안 이 소리를 반복 재생한다")]
+        public AudioClip TypingLoopSound;
 
         public bool IsTyping { get; private set; }
+        private AudioSource _loopAudio;
 
         private bool _skip;
         private RectTransform _caret;
@@ -67,6 +74,15 @@ namespace CaseFileOmission.Playtest
         {
             IsTyping = true;
             int visible = Mathf.Clamp(StartLength, 0, (FullText ?? "").Length);
+            if (TypingLoopSound != null && visible < FullText.Length)
+            {
+                _loopAudio = gameObject.AddComponent<AudioSource>();
+                _loopAudio.playOnAwake = false;
+                _loopAudio.loop = true;
+                _loopAudio.volume = 0.5f;
+                _loopAudio.clip = TypingLoopSound;
+                _loopAudio.Play();
+            }
             Target.maxVisibleCharacters = visible;
             OnProgress?.Invoke(visible);
             UpdateCaret(visible);
@@ -81,7 +97,11 @@ namespace CaseFileOmission.Playtest
                     Target.maxVisibleCharacters = visible;
                     Target.ForceMeshUpdate();
                     UpdateCaret(visible);
-                    Play(LineBreakSound != null ? LineBreakSound : _return);
+                    // 빈 줄(줄바꿈 두 번)은 문단 바꿈: 첫 줄바꿈에서 문단바꿈 소리를 한 번만 내고 두 번째는 조용히 넘긴다.
+                    bool paragraphStart = i + 1 < FullText.Length && FullText[i + 1] == '\n';
+                    bool paragraphSecond = i > 0 && FullText[i - 1] == '\n';
+                    if (paragraphStart && ParagraphBreakSound != null) Play(ParagraphBreakSound);
+                    else if (!(paragraphSecond && ParagraphBreakSound != null)) Play(PickLineBreakSound());
                     OnProgress?.Invoke(visible);
                     if (!_skip) yield return Wait(ReturnDelay);
                     continue;
@@ -91,7 +111,7 @@ namespace CaseFileOmission.Playtest
                 // 조합 중간 문자열로 본문 전체를 교체하지 않아 글자 깜박임을 막는다.
                 foreach (var _ in ComposeStages(c))
                 {
-                    Play(_click);
+                    if (_loopAudio == null) Play(_click);
                     if (!_skip) yield return Wait(StageDelay);
                 }
 
@@ -104,9 +124,21 @@ namespace CaseFileOmission.Playtest
 
             Target.maxVisibleCharacters = (FullText ?? "").Length;
             if (_caret != null) _caret.gameObject.SetActive(false);
+            StopLoopAudio();
             IsTyping = false;
             OnFinished?.Invoke();
         }
+
+        private void StopLoopAudio()
+        {
+            if (_loopAudio == null) return;
+            _loopAudio.Stop();
+            Destroy(_loopAudio);
+            _loopAudio = null;
+        }
+
+        // 이 컴포넌트만 지워지고 오브젝트가 남아도 반복 타이핑 소리가 계속 울리지 않게 한다.
+        private void OnDisable() => StopLoopAudio();
 
         private void CreateCaret()
         {
@@ -149,6 +181,16 @@ namespace CaseFileOmission.Playtest
             float height = Mathf.Max(18f, character.ascender - character.descender);
             _caret.localPosition = character.topRight + new Vector3(1.5f, -height * 0.5f, 0f);
             _caret.sizeDelta = new Vector2(2.5f, height * 0.78f);
+        }
+
+        private AudioClip PickLineBreakSound()
+        {
+            if (LineBreakSounds != null)
+            {
+                var candidates = System.Array.FindAll(LineBreakSounds, c => c != null);
+                if (candidates.Length > 0) return candidates[UnityEngine.Random.Range(0, candidates.Length)];
+            }
+            return LineBreakSound != null ? LineBreakSound : _return;
         }
 
         private void Play(AudioClip clip)

@@ -284,14 +284,7 @@ namespace CaseFileOmission.Playtest
 
             // 결론 제안·회의 마치기는 상시 패널이 아니라 차례가 돌아올 때 대화 선택지로만 나온다(사용자 지정 2026-12-01).
 
-            // 사용자 지정 2026-12-04: 내가 낸 카드에 대한 참가자 반응(받아들임 · 의문 제기 · 거짓을 눈치챔)을 오른쪽 종이에 보여 준다.
-            if (s.LastCardResolution != null || UniqueOpenQuestionRepresentatives(includeDeferred: true).Count > 0)
-            {
-                var reaction = Ui.Anchor(Ui.Panel(body, "Reactions", new Color(ReportScreen.TabPaper.r, ReportScreen.TabPaper.g, ReportScreen.TabPaper.b, 0.92f)),
-                    0.78f, 0.34f, 0.995f, 0.9f);
-                Ui.Vertical(reaction, 4f, 14);
-                BuildResolution(reaction);
-            }
+            // 내가 낸 카드에 대한 참가자 반응은 상시 패널이 아니라 대화창 대사로 보인다(사용자 지정 2026-12-04, ShowCardReactionDialogue).
 
             // 아래: 손패와 제시 조작
             var hand = Ui.Anchor(Ui.Rect(body, "Hand"), 0, 0, 1, 0.29f); // 바탕 없이 카드만 무대 위에 뜬다
@@ -325,30 +318,47 @@ namespace CaseFileOmission.Playtest
             }).ToList());
         }
 
-        private void BuildResolution(RectTransform content)
+        /// <summary>
+        /// 내가 방금 낸 카드에 대한 참가자 반응을 대화창 대사로 보인다(사용자 지정 2026-12-04: 반응 패널 대신 대사).
+        /// 거짓을 눈치챈 사람은 각자 한마디, 아무도 눈치채지 못했으면 받아들인 사람 한 명이 대표로 한마디 한다.
+        /// includeQuestion이면 이어서 대응이 필요한 의문(질문과 선택지)을 같은 대화창 끝에 붙인다. 보일 대사가 없으면 false.
+        /// 문장은 원문이 없어 TEST_TEMP다.
+        /// </summary>
+        public bool ShowCardReactionDialogue(string clueId, bool includeQuestion = true)
         {
             var s = S;
-            if (!string.IsNullOrWhiteSpace(_message)) Ui.Line(content, _message, 17, ReportScreen.InkRed);
+            if (s?.State.CurrentPhase != GamePhase.Meeting) return false;
+            var pages = new List<(string speaker, string line)>();
             var r = s.LastCardResolution;
             if (r != null)
             {
-                Ui.Line(content, "지난 제시에 대한 반응", 18, ReportScreen.Ink);
-                bool questionShown = false;
-                foreach (var j in r.Judgements.Where(j => j.Participated))
+                var judged = r.Judgements.Where(j => j.Participated).ToList();
+                foreach (var j in judged.Where(j => j.LieDetected))
+                    pages.Add((JudgeName(j.JudgeId) + "  !", "\"…잠깐요. 방금 그 자료, 앞뒤가 안 맞는 것 같은데요.\""));
+                if (pages.Count == 0)
                 {
-                    if (j.RaisesQuestion && !j.LieDetected)
-                    {
-                        if (questionShown) continue;
-                        questionShown = true;
-                    }
-                    Ui.Line(content, $"· {JudgeName(j.JudgeId)}: {(j.Accepts ? "받아들임" : "받아들이지 않음")}{(j.RaisesQuestion ? " · 의문 제기" : "")}{(j.LieDetected ? " · 거짓을 눈치챔" : "")}", 15, ReportScreen.Ink);
+                    var accepter = judged.FirstOrDefault(j => j.Accepts && !j.RaisesQuestion);
+                    if (accepter != null)
+                        pages.Add((JudgeName(accepter.JudgeId), "\"…그렇군요. 일단 그렇게 알고 있겠습니다.\""));
                 }
             }
 
-            var questions = UniqueOpenQuestionRepresentatives(includeDeferred: true);
-            Ui.Line(content, questions.Count > 0 ? $"미처리 의문 {questions.Count}건" : "미처리 의문 없음", 17, ReportScreen.Ink);
-            if (questions.Any(q => q.State == CardQuestionState.Deferred))
-                Ui.Line(content, "보류한 의문은 다음 회의에서 다시 처리할 수 있다.", 15, ReportScreen.InkRed);
+            IList<(string label, Action act)> choices = null;
+            if (includeQuestion)
+            {
+                var question = UniqueOpenQuestionRepresentatives(includeDeferred: false)
+                                   .FirstOrDefault(q => q.PresenterId == s.PlayerId && q.ClueId == clueId)
+                               ?? UniqueOpenQuestionRepresentatives(includeDeferred: false).FirstOrDefault();
+                if (question != null)
+                {
+                    pages.Add((QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)));
+                    choices = QuestionChoices(question);
+                }
+            }
+
+            if (pages.Count == 0) return false;
+            _g.ShowDialogue(pages, choices);
+            return true;
         }
 
         private void BuildHand(RectTransform hand)
@@ -402,13 +412,17 @@ namespace CaseFileOmission.Playtest
                 drag.Enabled = myTurn;
                 drag.OnPresent = () => Present(cid, _flipped.Contains(cid) ? CardManipulation.Distort : CardManipulation.None);
                 drag.OnConceal = () => Present(cid, CardManipulation.Conceal);
-                drag.OnFlip = () => drag.PlayFlipAnimation(slot, front.gameObject, back.gameObject, () =>
+                drag.OnFlip = () =>
                 {
-                    if (!_flipped.Remove(cid)) _flipped.Add(cid);
-                    bool showBack = _flipped.Contains(cid);
-                    front.gameObject.SetActive(!showBack);
-                    back.gameObject.SetActive(showBack);
-                }, Rebuild);
+                    _g.PlaySound(_g.CardFlipSound != null ? _g.CardFlipSound : _g.CardHandlingSound);
+                    drag.PlayFlipAnimation(slot, front.gameObject, back.gameObject, () =>
+                    {
+                        if (!_flipped.Remove(cid)) _flipped.Add(cid);
+                        bool showBack = _flipped.Contains(cid);
+                        front.gameObject.SetActive(!showBack);
+                        back.gameObject.SetActive(showBack);
+                    }, Rebuild);
+                };
                 drag.OnCancel = Rebuild;
                 _handSlots[cid] = (slot, front.gameObject, back.gameObject);
                 if (selected) selectedSlot = slot;
@@ -446,6 +460,7 @@ namespace CaseFileOmission.Playtest
         public System.Collections.IEnumerator AnimateTrailerSelect(string clueId, float duration = 0.35f)
         {
             if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            _g.PlayCardTouchSound();
             h.slot.SetAsLastSibling();
             Vector2 p0 = h.slot.anchoredPosition;
             Vector2 p1 = p0 + new Vector2(0f, 46f); // BuildHand의 고른 카드 높이와 같다.
@@ -470,6 +485,7 @@ namespace CaseFileOmission.Playtest
         public System.Collections.IEnumerator AnimateTrailerFlip(string clueId, float duration = 0.5f)
         {
             if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            _g.PlaySound(_g.CardFlipSound != null ? _g.CardFlipSound : _g.CardHandlingSound);
             Vector3 baseScale = h.slot.localScale;
             bool switched = false;
             for (float t = 0f; t < 1f && h.slot != null; t += Time.unscaledDeltaTime / duration)
@@ -500,6 +516,7 @@ namespace CaseFileOmission.Playtest
         public System.Collections.IEnumerator AnimateTrailerPresent(string clueId, float duration = 0.45f)
         {
             if (!_handSlots.TryGetValue(clueId, out var h) || h.slot == null) yield break;
+            _g.PlaySound(_g.CardPresentSound != null ? _g.CardPresentSound : _g.CardHandlingSound);
             h.slot.SetAsLastSibling();
             Vector2 p0 = h.slot.anchoredPosition;
             Vector2 p1 = new Vector2(p0.x * 0.3f, p0.y + 330f);
@@ -608,7 +625,7 @@ namespace CaseFileOmission.Playtest
 
             _lastPreparationClick = clueId;
             if (!_chosen.Remove(clueId)) _chosen.Add(clueId);
-            _g.PlaySound(_g.CardHandlingSound);
+            _g.PlayCardTouchSound();
             Rebuild();
         }
 
@@ -622,7 +639,7 @@ namespace CaseFileOmission.Playtest
             }
 
             _selectedCard = clueId;
-            _g.PlaySound(_g.CardHandlingSound);
+            _g.PlayCardTouchSound();
             Rebuild();
         }
 
@@ -818,6 +835,8 @@ namespace CaseFileOmission.Playtest
             {
                 if (manipulation == CardManipulation.Conceal)
                     _g.PlaySound(_g.CardHandlingSound);
+                else
+                    _g.PlaySound(_g.CardPresentSound != null ? _g.CardPresentSound : _g.CardHandlingSound);
                 // 은폐(끌어오기)는 플레이어 쪽으로 가져가므로 가운데에 놓지 않는다.
                 if (manipulation != CardManipulation.Conceal) _tableCards.Add((card, manipulation == CardManipulation.Distort));
                 _g.Log($"카드 제시: {PlaytestTexts.MaterialTitle(s, card)} ({manipulation})");
@@ -825,23 +844,9 @@ namespace CaseFileOmission.Playtest
                 _flipped.Remove(card);
             }
             Do(result);
+            // 카드 제시에 대한 반응은 대사로 보이고, 대응이 필요한 의문이 있으면 이어서 질문과 선택지를 보인다.
             if (result.Success && S.State.CurrentPhase == GamePhase.Meeting)
-            {
-                // 카드 제시에 대한 일반적인 수용·거절 반응 UI는 표시하지 않는다.
-                // 판정상 대응이 필요한 의문만 질문과 선택지로 표시한다.
-                var question = UniqueOpenQuestionRepresentatives(includeDeferred: false)
-                    .FirstOrDefault(q => q.PresenterId == s.PlayerId && q.ClueId == card);
-                if (question != null)
-                {
-                    _g.ShowDialogue(
-                        new List<(string, string)> { (QuestionSpeaker(question) + "  ?", QuestionText(question.ClueId)) },
-                        QuestionChoices(question));
-                }
-                else
-                {
-                    ShowNextOpenQuestionDialogue();
-                }
-            }
+                ShowCardReactionDialogue(card);
         }
 
         // ───────── 회의 대사(09 2026-11-17: 발언·주장 !, 의문 ?) ─────────
@@ -1044,6 +1049,8 @@ namespace CaseFileOmission.Playtest
         private void Do(GameActionResult result)
         {
             _message = result.Success ? "" : PlaytestTexts.Failure(result.Failure);
+            // 반응 패널을 없앴으므로 실패 사유는 알림으로 보인다.
+            if (!result.Success && !string.IsNullOrWhiteSpace(_message)) _g.Toast(_message);
             if (S.State.CurrentPhase != GamePhase.Meeting || S.IsGameOver)
             {
                 Ui.Clear(_g.WindowLayer);

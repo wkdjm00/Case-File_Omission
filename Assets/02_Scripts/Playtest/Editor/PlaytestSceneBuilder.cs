@@ -111,7 +111,7 @@ namespace CaseFileOmission.Playtest.Editor
             desk.transform.position = DeskView.DeskOrigin;
             desk.CandlePrefab = Load(Candles + "SM_candle_14.prefab");
             desk.Telephone = PlaceTelephone(desk.transform);
-            desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
+            desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DeskView.CaseBoardPinPrefabPath);
             desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
 
             // 접이식 게임보드 FBX와 기존 보드 머티리얼·펼치기 클립을 연결한다.
@@ -289,6 +289,8 @@ namespace CaseFileOmission.Playtest.Editor
             game.BoardClueMoveSound = Clip("사건보드_단서이동.wav");
             game.PoliceSuspicionAlertSound = Clip("police_alert_1.wav");
             game.TypewriterLineBreakSound = Clip("typewriter_ding_1.wav");
+            game.TypewriterLineBreakSounds = new[] { Clip("타자기_줄바꿈_01.wav"), Clip("타자기_줄바꿈_02.wav"), Clip("타자기_줄바꿈_03.wav") };
+            game.TypewriterParagraphBreakSound = Clip("타자기_문단바꿈.wav");
             game.CardHandlingSound = Clip("card_thump_1.wav");
             game.PhoneChoiceSelectSound = Clip("전화_선택지선택.wav");
             game.PhoneLineBaseSound = Clip("전화_상대방소리_베이스.wav");
@@ -296,6 +298,26 @@ namespace CaseFileOmission.Playtest.Editor
             game.InvestigationEndSound = Clip("조사 종료 소리.wav");
             game.MeetingResultTransitionSound = Clip("회의결과.wav");
             game.InvestigationMusicSound = Clip("Mystery in elegance_1.mp3");
+            game.TitleMusicSound = Clip("타이틀배경소리.mp3");
+            game.MainScreenMusicSound = Clip("메인화면배경소리.mp3");
+            game.CardGameMusicSound = Clip("카드게임배경소리.mp3");
+            game.CardFlipSound = Clip("카드게임_카드뒤집을때소리.wav");
+            game.CardPresentSound = Clip("카드게임_카드내는소리.wav");
+            game.CardTouchSoundA = Clip("카드게임_카드건들때소리_01.wav");
+            game.CardTouchSoundB = Clip("카드게임_카드건들때소리_02.wav");
+            game.TypewriterKeySound = Clip("타자기치는소리(플레이어가최종보고서글쓸때).wav");
+            game.TypewriterPrintingSound = Clip("타자기글써지는소리.wav");
+            game.PhoneRingSound = Clip("전화오는소리.wav");
+            game.HandsetPickUpSound = Clip("수화기드는소리.wav");
+            game.HandsetHangUpSound = Clip("수화기내리는소리.wav");
+            game.ReportOpenSound = Clip("의뢰보고서 여는소리.wav");
+            game.ReportBundleSound = Clip("보고서 뭉치소리.wav");
+            game.ReportClueSelectSound = Clip("의뢰보고서_단서선택소리.wav");
+            game.ReportClueListSound = Clip("의뢰보고서_단소목록소리.wav");
+            game.TitleButtonHoverSound = Clip("타이틀버튼소리.wav");
+            game.TitleButtonClickSound = Clip("타이틀 버튼.wav");
+            game.BoardObjectInteractSound = Clip("게임보드_단서_상호작용소리.wav");
+            game.MouseClickSound = Clip("Mouse_click_1.wav");
         }
 
         public static FieldArt LoadFieldArt()
@@ -484,7 +506,7 @@ namespace CaseFileOmission.Playtest.Editor
             {
                 Undo.RecordObject(game.Desk, "메인화면 배치 프리팹 연결");
                 game.Desk.RoomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RoomsDir + "Room_MainMenu.prefab");
-                game.Desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
+                game.Desk.CaseBoardPinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DeskView.CaseBoardPinPrefabPath);
                 EditorUtility.SetDirty(game.Desk);
             }
             game.MeetingLecternPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/00_Prefabs/Reception_RepeatedFurniture/Lectern.prefab");

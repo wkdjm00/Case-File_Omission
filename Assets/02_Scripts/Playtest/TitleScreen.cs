@@ -31,6 +31,9 @@ namespace CaseFileOmission.Playtest
         private static readonly Color TextIdle = new Color(0.72f, 0.70f, 0.66f);
         private static readonly Color TextDisabled = new Color(0.45f, 0.44f, 0.42f);
 
+        /// <summary>고른 버튼이 바뀔 때·버튼을 실행할 때 낼 소리(PlaytestGame이 연결).</summary>
+        public Action OnSelectSound, OnConfirmSound;
+
         public TitleScreen(FieldArt art) => _art = art ?? new FieldArt();
 
         public bool IsOpen => _layer != null && _layer.gameObject.activeInHierarchy;
@@ -86,12 +89,14 @@ namespace CaseFileOmission.Playtest
         {
             if (index == _selected || !_items[index].Enabled) return;
             _selected = index;
+            OnSelectSound?.Invoke();
             Redraw();
         }
 
         private void Activate(int index)
         {
             if (index < 0 || index >= _items.Length || !_items[index].Enabled) return;
+            OnConfirmSound?.Invoke();
             _items[index].Run?.Invoke();
         }
 

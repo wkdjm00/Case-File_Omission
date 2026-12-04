@@ -66,6 +66,7 @@ namespace CaseFileOmission.Playtest
         public void Open()
         {
             _boardMode = _g.CaseBoard != null && _g.CaseBoard.IsOpen;
+            _g.PlaySound(_g.ReportOpenSound);
             Rebuild();
         }
 
@@ -82,6 +83,7 @@ namespace CaseFileOmission.Playtest
             else if (string.IsNullOrEmpty(_selectedClue) || !clues.Contains(_selectedClue))
                 _selectedClue = clues.FirstOrDefault();
 
+            if (!IsOpen) _g.PlaySound(_g.ReportOpenSound);
             Rebuild();
         }
 
@@ -145,7 +147,7 @@ namespace CaseFileOmission.Playtest
         /// 뒤 서류철을 누르면 앞으로 오고, 진행 중 의뢰의 앞 서류철을 누르면 보고서가 열린다.
         /// 지난 의뢰는 기록만 보인다(보고서 데이터는 진행 중 의뢰만 남는다).
         /// </summary>
-        public void OpenList()
+        public void OpenList(bool playSound = true)
         {
             if (_g.CaseBoard != null && _g.CaseBoard.IsOpen)
             {
@@ -156,6 +158,8 @@ namespace CaseFileOmission.Playtest
             _g.CloseWindow();
             var folders = Folders();
             if (folders.Count == 0) { _g.Toast("보고서가 없습니다."); return; }
+            // 책상 위 보고서 뭉치를 집어 드는 소리(서류철을 넘길 때는 넘기는 소리를 따로 낸다).
+            if (playSound) _g.PlaySound(_g.ReportBundleSound);
             _frontFolder = Mathf.Clamp(_frontFolder, 0, folders.Count - 1);
 
             var root = Ui.Stretch(Ui.Rect(_g.WindowLayer, "Window:보고서 목록"));
@@ -192,8 +196,8 @@ namespace CaseFileOmission.Playtest
 
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = rt.GetComponent<Graphic>();
-            if (!front) button.onClick.AddListener(() => { _frontFolder = index; OpenList(); });
-            else if (entry.Current) button.onClick.AddListener(() => { _g.CloseWindow(); Rebuild(); });
+            if (!front) button.onClick.AddListener(() => { _frontFolder = index; _g.PlaySound(_g.ReportPageTurnSound); OpenList(playSound: false); });
+            else if (entry.Current) button.onClick.AddListener(() => { _g.CloseWindow(); _g.PlaySound(_g.ReportOpenSound); Rebuild(); });
 
             var c = entry.Contract;
             // 탭(그림 오른쪽 위 꺾인 부분)에 사건 번호 약칭.
@@ -232,6 +236,7 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         public void OpenBoardTab()
         {
+            if (!IsOpen) _g.PlaySound(_g.ReportOpenSound);
             if (_g.CaseBoard == null || !_g.CaseBoard.IsOpen)
             {
                 _boardMode = false;
@@ -576,7 +581,7 @@ namespace CaseFileOmission.Playtest
             button.targetGraphic = g;
             button.onClick.AddListener(() =>
             {
-                if (_tab != tab) _g.PlaySound(_g.ReportPageTurnSound);
+                if (_tab != tab) _g.PlaySound(_g.ReportClueListSound != null ? _g.ReportClueListSound : _g.ReportPageTurnSound);
                 _tab = tab;
                 _clueListScrollPosition = 1f;
                 Rebuild();
@@ -646,6 +651,7 @@ namespace CaseFileOmission.Playtest
                     var scroll = list.GetComponentInParent<ScrollRect>();
                     if (scroll != null)
                         _clueListScrollPosition = scroll.verticalNormalizedPosition;
+                    if (_selectedClue != cid) _g.PlaySound(_g.ReportClueSelectSound);
                     _selectedClue = cid;
                     Rebuild();
                 }, tilt);

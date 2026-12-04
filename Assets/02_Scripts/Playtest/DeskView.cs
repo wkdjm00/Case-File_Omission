@@ -47,8 +47,9 @@ namespace CaseFileOmission.Playtest
         public AnimationClip GameBoardUnfoldClip;
         [Tooltip("접히는 판의 본을 구동할 FBX Avatar.")]
         public Avatar GameBoardAvatar;
-        [Tooltip("실제 사건보드에 꽂을 3D 압정 모델(Assets/00_Art/03_Models/MainMenu/Pushpin.fbx).")]
+        [Tooltip("실제 사건보드에 꽂을 3D 압정 프리팹(재질 포함, Assets/00_Art/00_Prefabs/MainMenu/Pushpin.prefab).")]
         public GameObject CaseBoardPinPrefab;
+        public const string CaseBoardPinPrefabPath = "Assets/00_Art/00_Prefabs/MainMenu/Pushpin.prefab";
         [Tooltip("사건보드 버튼을 눌렀을 때 사용할 카메라. 비워 두면 '카메라', 'Camera', 'CaseBoardCamera' 이름으로 자동 탐색한다.")]
         public Camera CaseBoardCameraOverride;
         /// <summary>책상 위 타자기 모델. 최종 보고서 종이를 실제 확대 장면 안에 붙이는 기준점이다.</summary>

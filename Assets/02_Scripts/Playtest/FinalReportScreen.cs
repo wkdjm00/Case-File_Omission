@@ -132,6 +132,21 @@ namespace CaseFileOmission.Playtest
             Rebuild();
         }
 
+        /// <summary>
+        /// F8 영상 마지막 장면 전용: 타자기에 빈 종이만 끼운 최종 보고서 화면을 띄운다(글이 써지기 직전).
+        /// 잠금 안내·본문·입력란은 만들지 않고 보고서 상태도 바꾸지 않는다. 정리는 CloseWindow가 한다.
+        /// </summary>
+        public bool OpenBlankForTrailer()
+        {
+            _g.CloseWindow();
+            if (_g.Desk == null || _g.Desk.RoomRoot == null || _g.Desk.Typewriter == null || _g.MainCamera == null)
+                return false;
+            CreateWorldPaper();
+            Ui.Rect(_g.WindowLayer, "FinalReportActiveBlocker");
+            _documentLayer = Ui.Stretch(Ui.Rect(_paper, "DocumentLayer"));
+            return true;
+        }
+
         /// <summary>Escape 또는 다른 화면으로 전환할 때 종이를 접는다.</summary>
         public void Close()
         {
@@ -703,7 +718,8 @@ namespace CaseFileOmission.Playtest
 
             _typewriter = paperText.gameObject.AddComponent<TypewriterText>();
             _typewriter.Target = paperText;
-            _typewriter.LineBreakSound = _g.TypewriterLineBreakSound;
+            _g.ApplyTypewriterBreakSounds(_typewriter);
+            _typewriter.TypingLoopSound = _g.TypewriterPrintingSound;
             _typewriter.FullText = full;
             _typewriter.StartLength = Mathf.Min(_shownLength, full.Length);
             _typewriter.OnProgress = n =>
@@ -810,6 +826,8 @@ namespace CaseFileOmission.Playtest
             _input.selectionColor = new Color(0.7f, 0.3f, 0.2f, 0.28f);
             _input.lineType = TMPro.TMP_InputField.LineType.SingleLine;
             _input.onSubmit.AddListener(_ => SubmitInput());
+            // 플레이어가 단서 이름을 칠 때 타자기 타건음을 낸다(겹쳐 재생하지 않는다).
+            _input.onValueChanged.AddListener(_ => _g.PlayTypewriterKeySound());
 
             var underline = Ui.Anchor(Ui.Rect(entryLayer, "ClueEntryUnderline"), 0.24f, 0.029f, 0.76f, 0.031f);
             underline.gameObject.AddComponent<Image>().color = new Color(0.86f, 0.85f, 0.76f, 0.78f);

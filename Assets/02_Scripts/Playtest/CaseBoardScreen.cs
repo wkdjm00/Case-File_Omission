@@ -96,7 +96,11 @@ namespace CaseFileOmission.Playtest
         private const float PinPlaneOffset = 0f;
         private const float ThreadPlaneOffset = PaperPlaneOffset + 0.003f;
         // 압정 전체 길이(바늘 끝~머리) = 단서 종이 높이의 이 비율. 모델 파일의 단위·배율과 상관없이 같은 크기로 맞춘다.
-        private const float PinLengthOfNote = 0.16f;
+        private const float PinLengthOfNote = 0.09f;
+        // 붉은 실을 감는 자리: 바늘 끝에서 압정 길이의 이 비율만큼 올라간 바늘(머리 바로 아래).
+        private const float ThreadOnPinFromTip = 0.4f;
+        // 붉은 실 굵기 = 단서 종이 높이의 이 비율.
+        private const float ThreadWidthOfNote = 0.012f;
         // 단서 사진 프레임 위쪽 가장자리 바로 안쪽(종이 높이 기준 0~1). BuildPaper의 사진 프레임 배치(중심 0.62, 크기 0.28)와 맞춘다.
         private const float PinAnchorOnNote = 0.73f;
         // 보고서 화면에서 쓰는 단서 사진 프레임(UI/Report/보고서_단서이미지.png)의 그림 영역.
@@ -112,6 +116,8 @@ namespace CaseFileOmission.Playtest
         private readonly Dictionary<string, LineRenderer> _threads = new Dictionary<string, LineRenderer>(StringComparer.Ordinal);
         /// <summary>압정 원점에서 바늘 끝까지의 월드 오프셋(종이를 끌 때 바늘 끝을 압정 자리에 계속 맞춘다).</summary>
         private readonly Dictionary<string, Vector3> _pinTipOffsets = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+        /// <summary>압정 자리(바늘 끝)에서 붉은 실을 감는 바늘 위치까지의 월드 오프셋.</summary>
+        private readonly Dictionary<string, Vector3> _pinThreadOffsets = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private Material _threadMaterial;
         private Vector3 _surfaceCenter, _right, _up, _normal;
         private float _surfaceWidth, _surfaceHeight, _surfaceThickness;
@@ -400,7 +406,7 @@ namespace CaseFileOmission.Playtest
                     CreateModelPin(item);
                 else if (!_pinPrefabWarningLogged)
                 {
-                    Debug.LogWarning("[CaseBoard] Pushpin.fbx 모델 프리팹이 지정되지 않아 압정을 생성하지 못했습니다. DeskView.CaseBoardPinPrefab을 확인하세요.");
+                    Debug.LogWarning("[CaseBoard] 압정 프리팹(Pushpin.prefab)이 지정되지 않아 압정을 생성하지 못했습니다. DeskView.CaseBoardPinPrefab을 확인하세요.");
                     _pinPrefabWarningLogged = true;
                 }
             }
@@ -533,7 +539,11 @@ namespace CaseFileOmission.Playtest
 
         private Vector3 PinWorldPosition(CaseBoardItem item) => NoteAnchorWorldPosition(item, PinPlaneOffset);
 
-        private Vector3 ThreadWorldPosition(CaseBoardItem item) => NoteAnchorWorldPosition(item, ThreadPlaneOffset);
+        /// <summary>붉은 실의 끝: 그 단서에 꽂힌 압정의 바늘. 압정이 없으면 압정 자리 바로 위.</summary>
+        private Vector3 ThreadWorldPosition(CaseBoardItem item) =>
+            _pinThreadOffsets.TryGetValue(item.ItemId, out var onPin)
+                ? PinWorldPosition(item) + onPin
+                : NoteAnchorWorldPosition(item, ThreadPlaneOffset);
 
         /// <summary>압정·실을 거는 자리: 단서는 사진 프레임 위쪽 가장자리, 사진이 없는 메모는 종이 위쪽.</summary>
         private Vector3 NoteAnchorWorldPosition(CaseBoardItem item, float normalOffset)
@@ -588,6 +598,8 @@ namespace CaseFileOmission.Playtest
                 collider.enabled = false;
             _pins[item.ItemId] = pin;
             _pinTipOffsets[item.ItemId] = tipOffset;
+            // 붉은 실은 압정 바늘(머리 바로 아래)에 감는다 — 기울어진 압정이면 그 기울기를 따라간다.
+            _pinThreadOffsets[item.ItemId] = meshTransform.TransformDirection(axisLocal).normalized * (targetLength * ThreadOnPinFromTip);
         }
 
         private void CreateThread(CaseBoardLink link)
@@ -602,8 +614,11 @@ namespace CaseFileOmission.Playtest
             var line = go.AddComponent<LineRenderer>();
             line.useWorldSpace = true;
             line.positionCount = 2;
-            line.startWidth = 0.008f;
-            line.endWidth = 0.008f;
+            float threadWidth = NoteHeight * (_surfaceWidth / CanvasPixelWidth) * ThreadWidthOfNote;
+            line.startWidth = threadWidth;
+            line.endWidth = threadWidth;
+            // 종이·사진(월드 캔버스, sortingOrder 20)보다 나중에 그려 실이 단서 사진 위로 지나가게 한다.
+            line.sortingOrder = 21;
             line.numCapVertices = 3;
             line.numCornerVertices = 2;
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -870,6 +885,7 @@ namespace CaseFileOmission.Playtest
                 if (pin != null) UnityEngine.Object.Destroy(pin);
             _pins.Clear();
             _pinTipOffsets.Clear();
+            _pinThreadOffsets.Clear();
 
             foreach (var thread in _threads.Values)
                 if (thread != null) UnityEngine.Object.Destroy(thread.gameObject);

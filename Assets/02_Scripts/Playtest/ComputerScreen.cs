@@ -264,13 +264,18 @@ namespace CaseFileOmission.Playtest
                 close.anchoredPosition = new Vector2(-8, -6);
                 var hit = close.gameObject.AddComponent<Image>();
                 hit.color = Color.clear;
-                close.gameObject.AddComponent<Button>().onClick.AddListener(onClose);
+                var closeButton = close.gameObject.AddComponent<Button>();
+                closeButton.onClick.AddListener(Click);
+                closeButton.onClick.AddListener(onClose);
             }
 
             var body = Ui.Rect(root, "Body");
             Ui.Stretch(body, 24, 20, 24, 62);
             return body;
         }
+
+        /// <summary>컴퓨터 화면의 버튼·아이콘·목록을 누를 때 마우스 클릭음.</summary>
+        private void Click() => _g.PlaySound(_g.MouseClickSound);
 
         /// <summary>돋보기 검색창(9분할). 설정된 메뉴 확인 키로 검색한다.</summary>
         private TMP_InputField CSearch(RectTransform parent, string placeholder, System.Action<string> onSubmit)
@@ -336,6 +341,7 @@ namespace CaseFileOmission.Playtest
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1, 1, 1, 1);
             button.colors = colors;
+            button.onClick.AddListener(Click);
             button.onClick.AddListener(onClick);
 
             if (icon != null)
@@ -359,7 +365,9 @@ namespace CaseFileOmission.Playtest
             var bg = root.gameObject.AddComponent<Image>();
             bg.color = new Color(0, 0, 0, 0.01f);
             CBorder(root, 2);
-            root.gameObject.AddComponent<Button>().onClick.AddListener(onClick);
+            var desktopButton = root.gameObject.AddComponent<Button>();
+            desktopButton.onClick.AddListener(Click);
+            desktopButton.onClick.AddListener(onClick);
             if (icon != null)
             {
                 var ic = Ui.Anchor(Ui.Rect(root, "Icon"), 0.2f, 0.35f, 0.8f, 0.95f);
@@ -380,6 +388,7 @@ namespace CaseFileOmission.Playtest
             img.color = highlighted ? CSelected : Color.clear;
             var button = row.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
+            button.onClick.AddListener(Click);
             button.onClick.AddListener(onClick);
             var t = Ui.Label(row, label, size, CText, TextAnchor.MiddleLeft);
             Ui.Stretch(t.rectTransform, 8, 0, 8, 0);

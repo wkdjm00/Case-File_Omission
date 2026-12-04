@@ -51,15 +51,43 @@ namespace CaseFileOmission.Playtest
         public AudioClip BoardClueMoveSound;
         public AudioClip PoliceSuspicionAlertSound;
         public AudioClip TypewriterLineBreakSound;
+        [Tooltip("타자기 줄바꿈 소리 후보(무작위로 하나). 나레이션·최종 보고서 공통")]
+        public AudioClip[] TypewriterLineBreakSounds;
+        [Tooltip("타자기로 문단을 크게 바꿀 때 소리. 나레이션·최종 보고서 공통")]
+        public AudioClip TypewriterParagraphBreakSound;
         public AudioClip CardHandlingSound;
+        [Tooltip("카드를 뒤집을 때(F8 영상의 카드 뒤집기 연출)")]
+        public AudioClip CardFlipSound;
+        [Tooltip("카드를 테이블에 낼 때(F8 영상의 카드 내기 연출)")]
+        public AudioClip CardPresentSound;
+        [Tooltip("타자기 타건음(최종 보고서에 플레이어가 입력할 때·F8 영상 마지막 타자기 장면)")]
+        public AudioClip TypewriterKeySound;
+        [Tooltip("타자기가 최종 보고서 본문을 쳐 내려가는 동안 반복")]
+        public AudioClip TypewriterPrintingSound;
+        public AudioClip CardTouchSoundA;
+        public AudioClip CardTouchSoundB;
+        public AudioClip PhoneRingSound;
+        public AudioClip HandsetPickUpSound;
+        public AudioClip HandsetHangUpSound;
+        public AudioClip ReportOpenSound;
+        public AudioClip ReportBundleSound;
+        public AudioClip ReportClueSelectSound;
+        public AudioClip ReportClueListSound;
+        public AudioClip TitleButtonHoverSound;
+        public AudioClip TitleButtonClickSound;
+        public AudioClip BoardObjectInteractSound;
+        public AudioClip MouseClickSound;
         public AudioClip PhoneChoiceSelectSound;
         public AudioClip PhoneLineBaseSound;
         public AudioClip PhoneCallerVoiceSound;
         public AudioClip InvestigationEndSound;
         public AudioClip MeetingResultTransitionSound;
 
-        [Header("조사 배경음")]
+        [Header("배경음")]
         public AudioClip InvestigationMusicSound;
+        public AudioClip TitleMusicSound;
+        public AudioClip MainScreenMusicSound;
+        public AudioClip CardGameMusicSound;
 
         private AudioSource _soundEffects;
         private AudioSource _computerTypingSource;
@@ -182,9 +210,9 @@ namespace CaseFileOmission.Playtest
             Board.LabelFont = Ui.Font;
             Desk.LabelFont = Ui.Font;
 #if UNITY_EDITOR
-            // 기존 테스트 씬을 다시 만들지 않아도 프로젝트에 둔 압정 모델을 보드에서 사용한다.
+            // 기존 테스트 씬을 다시 만들지 않아도 메인화면 압정 프리팹(재질 M_Pushpin 포함)을 보드에서 사용한다.
             if (Desk.CaseBoardPinPrefab == null)
-                Desk.CaseBoardPinPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/00_Art/03_Models/MainMenu/Pushpin.fbx");
+                Desk.CaseBoardPinPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(DeskView.CaseBoardPinPrefabPath);
 #endif
             Board.Build();
             if (Desk.RingArrow == null) Desk.RingArrow = Art.TitleArrow; // 전화 신호 = 타이틀 선택 화살표
@@ -208,7 +236,11 @@ namespace CaseFileOmission.Playtest
             Stage.CardFrontUv = MeetingScreen.CardFrontUv;
             Stage.LecternPrefab = MeetingLecternPrefab;
             _finalReport = new FinalReportScreen(this);
-            _title = new TitleScreen(Art);
+            _title = new TitleScreen(Art)
+            {
+                OnSelectSound = () => PlaySound(TitleButtonHoverSound),
+                OnConfirmSound = () => PlaySound(TitleButtonClickSound)
+            };
             _settings = new SettingsScreen(Art);
             _settings.ApplySaved();
         }
@@ -369,6 +401,12 @@ namespace CaseFileOmission.Playtest
             _soundEffects.PlayOneShot(clip, Mathf.Clamp01(volumeScale));
         }
 
+        /// <summary>재생 중인 효과음을 모두 끊는다(F8 영상에서 화면이 꺼지는 순간 소리도 함께 끊을 때).</summary>
+        public void StopSoundEffects()
+        {
+            if (_soundEffects != null) _soundEffects.Stop();
+        }
+
         /// <summary>컴퓨터 검색창의 타이핑 구간음을 중첩 재생하지 않는다.</summary>
         public void PlayComputerTypingSound()
         {
@@ -438,7 +476,13 @@ namespace CaseFileOmission.Playtest
                 _phoneLineSource.Stop();
         }
 
-        /// <summary>전화 상대방 대사가 표시될 때 음성 효과를 재생하고, 다음 단계에서 이전 재생을 끊는다.</summary>
+        /// <summary>상대방 음성 효과의 최대 크기. 실제 크기는 음파 세기(SetPhoneCallerVoiceLevel)에 따라 오르내린다.</summary>
+        private const float PhoneCallerVoiceMaxVolume = 0.85f;
+
+        /// <summary>
+        /// 전화 상대방 대사가 표시될 때 음성 효과를 반복 재생한다(사용자 지정 2026-12-04: 음파에 맞춰).
+        /// 소리 크기는 처음에 0이고, 화면 음파가 출렁이는 만큼 SetPhoneCallerVoiceLevel이 키운다.
+        /// </summary>
         public void PlayPhoneCallerVoice()
         {
             if (PhoneCallerVoiceSound == null) return;
@@ -446,13 +490,25 @@ namespace CaseFileOmission.Playtest
             {
                 _phoneVoiceSource = gameObject.AddComponent<AudioSource>();
                 _phoneVoiceSource.playOnAwake = false;
-                _phoneVoiceSource.loop = false;
                 _phoneVoiceSource.spatialBlend = 0f;
-                _phoneVoiceSource.volume = 0.24f;
+                _phoneVoiceSource.priority = 32;
             }
-            _phoneVoiceSource.Stop();
-            _phoneVoiceSource.clip = PhoneCallerVoiceSound;
-            _phoneVoiceSource.Play();
+            _phoneVoiceSource.loop = true;
+            _phoneVoiceSource.volume = 0f;
+            if (_phoneVoiceSource.clip != PhoneCallerVoiceSound)
+            {
+                _phoneVoiceSource.Stop();
+                _phoneVoiceSource.clip = PhoneCallerVoiceSound;
+            }
+            if (!_phoneVoiceSource.isPlaying) _phoneVoiceSource.Play();
+        }
+
+        /// <summary>음파 세기(0~1)에 맞춰 상대방 음성 크기를 부드럽게 따라가게 한다. 매 프레임 호출한다.</summary>
+        public void SetPhoneCallerVoiceLevel(float level)
+        {
+            if (_phoneVoiceSource == null || !_phoneVoiceSource.isPlaying) return;
+            float target = PhoneCallerVoiceMaxVolume * Mathf.Clamp01(level);
+            _phoneVoiceSource.volume = Mathf.MoveTowards(_phoneVoiceSource.volume, target, Time.unscaledDeltaTime * 6f);
         }
 
         public void StopPhoneCallerVoice()
@@ -461,10 +517,81 @@ namespace CaseFileOmission.Playtest
                 _phoneVoiceSource.Stop();
         }
 
+        /// <summary>F8 영상 마지막 장면에서 배경음을 끈다(화면이 꺼지는 순간부터 녹화가 끝날 때까지).</summary>
+        private bool _trailerEndingSilence;
+        /// <summary>F8 도입 나레이션의 검은 화면이 사무실을 가리고 있다(전화벨을 미룬다).</summary>
+        private bool _trailerNarrationCovering;
+        private AudioSource _phoneRingSource;
+        private AudioSource _typewriterKeySource;
+
+        /// <summary>책상의 전화가 울리는 동안 벨소리를 반복하고, 울림이 멈추면 끊는다.</summary>
+        private void UpdatePhoneRingAudio(bool ringing)
+        {
+            if (PhoneRingSound == null) return;
+            if (_phoneRingSource == null)
+            {
+                if (!ringing) return;
+                _phoneRingSource = gameObject.AddComponent<AudioSource>();
+                _phoneRingSource.playOnAwake = false;
+                _phoneRingSource.loop = true;
+                _phoneRingSource.spatialBlend = 0f;
+                _phoneRingSource.volume = 0.4f;
+                _phoneRingSource.clip = PhoneRingSound;
+            }
+            if (ringing && !_phoneRingSource.isPlaying) _phoneRingSource.Play();
+            else if (!ringing && _phoneRingSource.isPlaying) _phoneRingSource.Stop();
+        }
+
+        /// <summary>최종 보고서에 단서 이름을 칠 때 타자기 타건음(겹쳐 재생하지 않는다).</summary>
+        public void PlayTypewriterKeySound()
+        {
+            if (TypewriterKeySound == null) return;
+            if (_typewriterKeySource == null)
+            {
+                _typewriterKeySource = gameObject.AddComponent<AudioSource>();
+                _typewriterKeySource.playOnAwake = false;
+                _typewriterKeySource.loop = false;
+                _typewriterKeySource.spatialBlend = 0f;
+                _typewriterKeySource.volume = 0.6f;
+            }
+            if (_typewriterKeySource.isPlaying) return;
+            _typewriterKeySource.clip = TypewriterKeySound;
+            _typewriterKeySource.Play();
+        }
+
+        public void StopTypewriterKeySound()
+        {
+            if (_typewriterKeySource != null && _typewriterKeySource.isPlaying) _typewriterKeySource.Stop();
+        }
+
+        /// <summary>타자기 글자 연출에 줄바꿈(3종 중 무작위)·문단바꿈 소리를 붙인다. 나레이션·최종 보고서 공통.</summary>
+        public void ApplyTypewriterBreakSounds(TypewriterText typewriter)
+        {
+            if (typewriter == null) return;
+            typewriter.LineBreakSound = TypewriterLineBreakSound;
+            typewriter.LineBreakSounds = TypewriterLineBreakSounds;
+            typewriter.ParagraphBreakSound = TypewriterParagraphBreakSound;
+        }
+
+        /// <summary>카드를 고르거나 건드릴 때 두 가지 소리 중 하나를 무작위로 낸다.</summary>
+        public void PlayCardTouchSound()
+        {
+            var clip = UnityEngine.Random.value < 0.5f ? CardTouchSoundA : CardTouchSoundB;
+            PlaySound(clip != null ? clip : CardHandlingSound);
+        }
+
         private void SyncBackgroundMusic()
         {
-            // 새 Mystery in elegance 트랙은 3D 현장 조사 중에만 반복한다.
-            AudioClip desired = Current == View.Board ? InvestigationMusicSound : null;
+            // 화면마다 배경음: 타이틀·메인화면(책상)·현장 조사(Mystery in elegance)·회의 카드게임. 엔딩에서는 끈다.
+            // F8 영상 마지막 장면(화면이 꺼진 뒤)은 배경음 없이 둔다.
+            AudioClip desired = _trailerEndingSilence ? null : Current switch
+            {
+                View.Title => TitleMusicSound,
+                View.Desk => MainScreenMusicSound,
+                View.Board => InvestigationMusicSound,
+                View.Meeting => CardGameMusicSound,
+                _ => null
+            };
             if (desired == _activeBackgroundMusic
                 && (desired == null || (_backgroundMusicSource != null && _backgroundMusicSource.isPlaying)))
                 return;
@@ -524,7 +651,30 @@ namespace CaseFileOmission.Playtest
             if (BoardClueMoveSound == null) BoardClueMoveSound = Load("사건보드_단서이동.wav");
             if (PoliceSuspicionAlertSound == null) PoliceSuspicionAlertSound = Load("police_alert_1.wav");
             if (TypewriterLineBreakSound == null) TypewriterLineBreakSound = Load("typewriter_ding_1.wav");
+            if (TypewriterLineBreakSounds == null || TypewriterLineBreakSounds.Length == 0 || Array.TrueForAll(TypewriterLineBreakSounds, c => c == null))
+                TypewriterLineBreakSounds = new[] { Load("타자기_줄바꿈_01.wav"), Load("타자기_줄바꿈_02.wav"), Load("타자기_줄바꿈_03.wav") };
+            if (TypewriterParagraphBreakSound == null) TypewriterParagraphBreakSound = Load("타자기_문단바꿈.wav");
             if (CardHandlingSound == null) CardHandlingSound = Load("card_thump_1.wav");
+            if (CardFlipSound == null) CardFlipSound = Load("카드게임_카드뒤집을때소리.wav");
+            if (CardPresentSound == null) CardPresentSound = Load("카드게임_카드내는소리.wav");
+            if (TypewriterKeySound == null) TypewriterKeySound = Load("타자기치는소리(플레이어가최종보고서글쓸때).wav");
+            if (TypewriterPrintingSound == null) TypewriterPrintingSound = Load("타자기글써지는소리.wav");
+            if (CardTouchSoundA == null) CardTouchSoundA = Load("카드게임_카드건들때소리_01.wav");
+            if (CardTouchSoundB == null) CardTouchSoundB = Load("카드게임_카드건들때소리_02.wav");
+            if (PhoneRingSound == null) PhoneRingSound = Load("전화오는소리.wav");
+            if (HandsetPickUpSound == null) HandsetPickUpSound = Load("수화기드는소리.wav");
+            if (HandsetHangUpSound == null) HandsetHangUpSound = Load("수화기내리는소리.wav");
+            if (ReportOpenSound == null) ReportOpenSound = Load("의뢰보고서 여는소리.wav");
+            if (ReportBundleSound == null) ReportBundleSound = Load("보고서 뭉치소리.wav");
+            if (ReportClueSelectSound == null) ReportClueSelectSound = Load("의뢰보고서_단서선택소리.wav");
+            if (ReportClueListSound == null) ReportClueListSound = Load("의뢰보고서_단소목록소리.wav");
+            if (TitleButtonHoverSound == null) TitleButtonHoverSound = Load("타이틀버튼소리.wav");
+            if (TitleButtonClickSound == null) TitleButtonClickSound = Load("타이틀 버튼.wav");
+            if (BoardObjectInteractSound == null) BoardObjectInteractSound = Load("게임보드_단서_상호작용소리.wav");
+            if (MouseClickSound == null) MouseClickSound = Load("Mouse_click_1.wav");
+            if (TitleMusicSound == null) TitleMusicSound = Load("타이틀배경소리.mp3");
+            if (MainScreenMusicSound == null) MainScreenMusicSound = Load("메인화면배경소리.mp3");
+            if (CardGameMusicSound == null) CardGameMusicSound = Load("카드게임배경소리.mp3");
             if (PhoneChoiceSelectSound == null) PhoneChoiceSelectSound = Load("전화_선택지선택.wav");
             if (PhoneLineBaseSound == null) PhoneLineBaseSound = Load("전화_상대방소리_베이스.wav");
             if (PhoneCallerVoiceSound == null) PhoneCallerVoiceSound = Load("전화_상대방소리_음파에맞춰사ㅓ.wav");
@@ -2056,6 +2206,12 @@ namespace CaseFileOmission.Playtest
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(kb);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
             SyncBackgroundMusic();
+            // 아래 Desk.SetRinging과 같은 조건(아래 줄까지 가지 않고 돌아가는 프레임에도 벨소리를 맞춘다).
+            // F8 도입 나레이션이 사무실을 가리는 동안은 울리지 않고, 사무실이 보이기 시작할 때부터 울린다.
+            UpdatePhoneRingAudio(Session != null && Current == View.Desk && _phone != null && !_phone.InCall && !_trailerEndingSilence
+                && !_trailerNarrationCovering
+                && (Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver
+                    || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer));
 
             // F8/F10은 Unity Editor 또는 Development Build에서만 활성화한다.
             // 일반 배포 빌드에서는 테스트 세션을 시작하는 입력 경로 자체가 컴파일되지 않는다.
@@ -2838,6 +2994,8 @@ namespace CaseFileOmission.Playtest
 
         private void RestoreTrailerAudio()
         {
+            _trailerEndingSilence = false;
+            _trailerNarrationCovering = false;
             if (!_trailerAudioMuted) return;
             AudioListener.volume = _trailerPreviousAudioListenerVolume;
             _trailerAudioMuted = false;
@@ -2913,6 +3071,8 @@ namespace CaseFileOmission.Playtest
             _trailerCameraPoseCaptured = false;
             _trailerContractReportShown = false;
             _trailerLieShown = false;
+            _trailerEndingSilence = false;
+            _trailerNarrationCovering = false;
             // 고정 시드가 아닌 일반 새 게임처럼 매번 새 의뢰를 생성한다.
             _seed = Mathf.Max(1, Environment.TickCount & int.MaxValue);
             _resultShownFor = null;
@@ -3170,9 +3330,13 @@ namespace CaseFileOmission.Playtest
                         yield return _meeting.AnimateTrailerPresent(lieCard);
                         var lieResult = _meeting.PresentTrailerLieCard(lieCard);
                         if (lieResult.Success) AfterStateChange(false);
-                        yield return new WaitForSecondsRealtime(0.8f);
+                        yield return new WaitForSecondsRealtime(0.6f);
                         ShowVideoCaption("받아들일까, 눈치챌까. 들키면 의심도가 오른다.", 4f);
-                        yield return new WaitForSecondsRealtime(3.6f);
+                        // 참가자 반응은 대화창 대사로 보인다. 의문 대응은 이어지는 자동 회의가 실제 규칙으로 처리한다.
+                        if (lieResult.Success && _meeting.ShowCardReactionDialogue(lieCard, includeQuestion: false))
+                            yield return AdvanceTrailerDialogue(2.2f);
+                        else
+                            yield return new WaitForSecondsRealtime(3.6f);
                     }
                 }
 
@@ -3207,7 +3371,7 @@ namespace CaseFileOmission.Playtest
                 // 사건보드: 메인 사건 단서 사이에 붉은 실을 잇는다(사건보드 상태의 실제 연결 기능).
                 yield return TrailerCaseBoardShot();
 
-                // 마무리(영상 전용): 타자기로 최종 보고서를 쓰려 하면 화면이 지직거리며 꺼지고, 조직의 말 뒤에 타이틀 배경으로 끝난다.
+                // 마무리(영상 전용): 최종 보고서 화면에서 글이 써지기 직전 화면이 흔들리다 꺼지고, 조직의 말 뒤에 타이틀 배경으로 끝난다.
                 yield return TrailerTypewriterEnding();
                 completionStatus = "F8 소개 영상 완료";
             }
@@ -3306,6 +3470,7 @@ namespace CaseFileOmission.Playtest
 
             if (pair.a != null && board.Connect(pair.a, pair.b))
             {
+                PlaySound(BoardClueMoveSound);
                 _caseBoard.RefreshForTrailer();
                 yield return new WaitForSecondsRealtime(3.5f);
             }
@@ -3415,9 +3580,9 @@ namespace CaseFileOmission.Playtest
             "아직 단서를 다 모으지 못하지 않았나?\n\n그렇게 성급하게 굴지 않아도,\n우리의 의뢰를 성공하다 보면 끝에 닿을 수 있을 거야.";
 
         /// <summary>
-        /// F8 영상 전용 마무리(사용자 지정 2026-12-04): 사건보드를 닫고 타자기를 눌러 최종 보고서를 쓰려는 순간
-        /// 화면이 지직거리며 꺼지고, 검은 화면에 조직의 말이 뜬 뒤 타이틀 배경 이미지로 끝난다.
-        /// 실제 게임의 타자기 잠금 규칙·최종 보고서 화면은 건드리지 않는다.
+        /// F8 영상 전용 마무리(사용자 지정 2026-12-04): 사건보드를 닫고 타자기를 눌러 최종 보고서 화면(빈 종이)으로 간 뒤,
+        /// 글이 써지기 직전 화면이 흔들리다 검게 꺼지고, 검은 화면에 조직의 말이 뜬 뒤 타이틀 배경 이미지로 끝난다.
+        /// 실제 게임의 타자기 잠금 규칙·최종 보고서 상태는 건드리지 않는다.
         /// </summary>
         private System.Collections.IEnumerator TrailerTypewriterEnding()
         {
@@ -3437,7 +3602,7 @@ namespace CaseFileOmission.Playtest
             }
             yield return new WaitForSecondsRealtime(0.7f);
 
-            // 타자기를 누르고 타자기 구도로 다가간다. 최종 보고서 창은 열지 않는다.
+            // 타자기를 누르고 타자기 구도로 다가간다.
             if (Desk != null && Desk.Typewriter != null)
             {
                 Vector3 clickPoint = Desk.Typewriter.position;
@@ -3455,111 +3620,84 @@ namespace CaseFileOmission.Playtest
                 _deskFocused = true;
                 yield return MoveCameraTo(focusPos, focusRot, focusFov, null);
             }
-            yield return new WaitForSecondsRealtime(0.45f);
+            // 최종 보고서 화면: 타자기에 빈 종이가 끼워지고, 글이 써지기 직전에 멈춘다.
+            _finalReport.OpenBlankForTrailer();
+            yield return new WaitForSecondsRealtime(1.1f);
 
             Ui.Clear(_modalLayer);
             var root = Ui.Stretch(Ui.Rect(_modalLayer, "TrailerEnding"));
             var black = root.gameObject.AddComponent<Image>();
             black.color = new Color(0f, 0f, 0f, 0f);
             black.raycastTarget = false;
-
-            var noiseRect = Ui.Stretch(Ui.Rect(root, "Static"));
-            var noise = noiseRect.gameObject.AddComponent<RawImage>();
-            noise.raycastTarget = false;
-            var noiseTexture = new Texture2D(192, 108, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
-            var pixels = new Color32[noiseTexture.width * noiseTexture.height];
-            noise.texture = noiseTexture;
-            noise.color = new Color(1f, 1f, 1f, 0f);
             var rng = new System.Random();
 
-            void RefreshNoise(float bandChance)
+            // 화면이 점점 세게 흔들리다가 검게 꺼진다.
+            var cam = MainCamera.transform;
+            Vector3 camBase = cam.position;
+            Quaternion camBaseRot = cam.rotation;
+            const float shakeDuration = 1.4f, blackoutFrom = 0.9f;
+            for (float t = 0f; t < shakeDuration; t += Time.unscaledDeltaTime)
             {
-                int w = noiseTexture.width;
-                for (int y = 0; y < noiseTexture.height; y++)
-                {
-                    // 가로로 찢어진 줄: 몇몇 줄은 통째로 밝거나 어둡게.
-                    int band = rng.NextDouble() < bandChance ? (rng.Next(2) == 0 ? 40 : 220) : -1;
-                    for (int x = 0; x < w; x++)
-                    {
-                        byte v = band >= 0 ? (byte)Mathf.Clamp(band + rng.Next(-30, 30), 0, 255) : (byte)rng.Next(256);
-                        pixels[y * w + x] = new Color32(v, v, v, 255);
-                    }
-                }
-                noiseTexture.SetPixels32(pixels);
-                noiseTexture.Apply(false);
+                float k = t / shakeDuration;
+                float amplitude = Mathf.Lerp(0.004f, 0.03f, k * k);
+                cam.position = camBase + cam.right * (float)(rng.NextDouble() * 2 - 1) * amplitude
+                                       + cam.up * (float)(rng.NextDouble() * 2 - 1) * amplitude;
+                cam.rotation = camBaseRot * Quaternion.Euler((float)(rng.NextDouble() * 2 - 1) * amplitude * 20f,
+                                                             (float)(rng.NextDouble() * 2 - 1) * amplitude * 20f, 0f);
+                if (t > blackoutFrom)
+                    black.color = new Color(0f, 0f, 0f, Mathf.Clamp01((t - blackoutFrom) / (shakeDuration - blackoutFrom)));
+                yield return null;
             }
-
-            void Shift(float x)
-            {
-                noiseRect.offsetMin = new Vector2(x, 0f);
-                noiseRect.offsetMax = new Vector2(x, 0f);
-            }
-
-            // 1) 화면이 깜빡이며 끊긴다.
-            for (float t = 0f; t < 0.55f; t += 0.06f)
-            {
-                RefreshNoise(0.05f);
-                black.color = new Color(0f, 0f, 0f, rng.NextDouble() < 0.45 ? 0.9f : 0f);
-                noise.color = new Color(1f, 1f, 1f, (float)rng.NextDouble() * 0.45f);
-                Shift((float)(rng.NextDouble() * 40 - 20));
-                yield return new WaitForSecondsRealtime(0.06f);
-            }
-
-            // 2) 지직거리는 잡음이 화면을 덮는다.
+            cam.position = camBase;
+            cam.rotation = camBaseRot;
             black.color = Color.black;
-            for (float t = 0f; t < 1.3f; t += Time.unscaledDeltaTime)
-            {
-                RefreshNoise(0.12f);
-                noise.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.7f, 1f, (float)rng.NextDouble()));
-                Shift((float)(rng.NextDouble() * 30 - 15));
-                yield return null;
-            }
-
-            // 3) 브라운관이 꺼지듯 가운데 한 줄로 접혔다가 점으로 사라진다.
-            Shift(0f);
-            noiseRect.pivot = new Vector2(0.5f, 0.5f);
-            for (float t = 0f; t < 0.22f; t += Time.unscaledDeltaTime)
-            {
-                RefreshNoise(0.2f);
-                noiseRect.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.006f, t / 0.22f), 1f);
-                yield return null;
-            }
-            for (float t = 0f; t < 0.18f; t += Time.unscaledDeltaTime)
-            {
-                noiseRect.localScale = new Vector3(Mathf.Lerp(1f, 0f, t / 0.18f), 0.006f, 1f);
-                noise.color = new Color(1f, 1f, 1f, 1f - t / 0.18f);
-                yield return null;
-            }
-            noiseRect.gameObject.SetActive(false);
-            Destroy(noiseTexture);
+            // 화면이 꺼지면 효과음·배경음·벨소리도 함께 끊고, 뒤에 남은 최종 보고서 종이를 치운다.
+            StopSoundEffects();
+            StopTypewriterKeySound();
+            _trailerEndingSilence = true;
+            CloseWindow();
             yield return new WaitForSecondsRealtime(0.9f);
 
-            // 4) 검은 화면에 조직의 말. 가끔 글자가 흔들려 통신이 끊기는 느낌을 준다.
-            var line = Ui.Label(root, TrailerEndingLine, 34, new Color(0.92f, 0.90f, 0.86f), TextAnchor.MiddleCenter);
+            // 4) 검은 화면에 조직의 말(사용자 지정 2026-12-04): 컴퓨터 화면과 같은 도트 글꼴로, 전화 너머 목소리처럼
+            //    수화기 라인음·상대방 음성 효과와 함께 한 글자씩 뜬다. 가끔 글자가 흔들려 통신이 끊기는 느낌을 준다.
+            var normalFont = Ui.Font;
+            if (Ui.ComputerFont != null) Ui.Font = Ui.ComputerFont;
+            TMPro.TMP_Text line;
+            try { line = Ui.Label(root, TrailerEndingLine, 34, new Color(0.92f, 0.90f, 0.86f), TextAnchor.MiddleCenter); }
+            finally { Ui.Font = normalFont; }
             Ui.Anchor(line.rectTransform, 0.10f, 0.20f, 0.90f, 0.80f);
             line.lineSpacing = 18f;
             line.textWrappingMode = TMPro.TextWrappingModes.Normal;
             line.raycastTarget = false;
             line.maxVisibleCharacters = 0;
-            var typewriter = line.gameObject.AddComponent<TypewriterText>();
-            typewriter.Target = line;
-            typewriter.PreserveTargetColor = true;
-            typewriter.FullText = TrailerEndingLine;
-            typewriter.StartLength = 0;
             yield return null;
+
+            StartPhoneLineAmbience();
+            PlayPhoneCallerVoice();
             Vector2 lineMin = line.rectTransform.offsetMin, lineMax = line.rectTransform.offsetMax;
-            float typingDeadline = Time.realtimeSinceStartup + 40f;
-            while (typewriter != null && typewriter.IsTyping && Time.realtimeSinceStartup < typingDeadline)
+            for (int shown = 1; shown <= TrailerEndingLine.Length; shown++)
             {
-                bool glitch = rng.NextDouble() < 0.04;
-                var jitter = glitch ? new Vector2((float)(rng.NextDouble() * 10 - 5), (float)(rng.NextDouble() * 4 - 2)) : Vector2.zero;
-                line.rectTransform.offsetMin = lineMin + jitter;
-                line.rectTransform.offsetMax = lineMax + jitter;
-                yield return null;
+                line.maxVisibleCharacters = shown;
+                char c = TrailerEndingLine[shown - 1];
+                float delay = c == '\n' ? 0.35f : c == ',' || c == '?' || c == '.' ? 0.22f : 0.07f;
+                // 글자가 뜰 때마다 음성 효과가 커졌다가 잦아든다(통화 화면의 음파와 같은 방식).
+                float voiceLevel = char.IsWhiteSpace(c) || char.IsPunctuation(c) ? 0.1f : 1f;
+                for (float t = 0f; t < delay; t += Time.unscaledDeltaTime)
+                {
+                    SetPhoneCallerVoiceLevel(voiceLevel);
+                    voiceLevel *= 0.92f;
+                    bool glitch = rng.NextDouble() < 0.04;
+                    var jitter = glitch ? new Vector2((float)(rng.NextDouble() * 10 - 5), (float)(rng.NextDouble() * 4 - 2)) : Vector2.zero;
+                    line.rectTransform.offsetMin = lineMin + jitter;
+                    line.rectTransform.offsetMax = lineMax + jitter;
+                    yield return null;
+                }
             }
             line.rectTransform.offsetMin = lineMin;
             line.rectTransform.offsetMax = lineMax;
+            StopPhoneCallerVoice();
             yield return new WaitForSecondsRealtime(3.2f);
+            StopPhoneLineAmbience();
 
             var lineGroup = line.gameObject.AddComponent<CanvasGroup>();
             for (float t = 0f; t < 0.9f; t += Time.unscaledDeltaTime)
@@ -3601,6 +3739,7 @@ namespace CaseFileOmission.Playtest
             bool revealBackgroundAfterText = false)
         {
             Ui.Clear(_modalLayer);
+            if (revealBackgroundAfterText) _trailerNarrationCovering = true;
             var root = Ui.Stretch(Ui.Rect(_modalLayer, "TrailerBlackCard"));
             var background = root.gameObject.AddComponent<Image>();
             background.color = Color.black;
@@ -3657,6 +3796,8 @@ namespace CaseFileOmission.Playtest
                     if (typewriter != null)
                     {
                         Destroy(typewriter);
+                        // 나레이션 문단(빈 줄로 나뉜 덩어리)이 바뀔 때 문단바꿈 소리.
+                        PlaySound(TypewriterParagraphBreakSound);
                         yield return null;
                     }
 
@@ -3669,6 +3810,9 @@ namespace CaseFileOmission.Playtest
                     typewriter.PreserveTargetColor = true;
                     typewriter.FullText = paragraphs[i];
                     typewriter.StartLength = 0;
+                    // 나레이션 단락이 찍히는 동안 타자기 소리를 반복하고, 단락 사이 쉬는 동안은 멈춘다.
+                    typewriter.TypingLoopSound = TypewriterPrintingSound;
+                    ApplyTypewriterBreakSounds(typewriter);
 
                     // 새 TypewriterText의 Start가 실행된 뒤, 실제 타자 출력이 끝날 때까지 기다린다.
                     yield return null;
@@ -3705,6 +3849,8 @@ namespace CaseFileOmission.Playtest
                 }
                 titleGroup.alpha = 0f;
 
+                // 검은 덮개가 걷히며 사무실이 보이기 시작하는 순간부터 전화벨이 울린다.
+                _trailerNarrationCovering = false;
                 if (fadeOut > 0f)
                 {
                     for (float elapsed = 0f; elapsed < fadeOut; elapsed += Time.unscaledDeltaTime)
@@ -3723,6 +3869,8 @@ namespace CaseFileOmission.Playtest
                 typewriter.PreserveTargetColor = true;
                 typewriter.FullText = text;
                 typewriter.StartLength = 0;
+                typewriter.TypingLoopSound = TypewriterPrintingSound;
+                ApplyTypewriterBreakSounds(typewriter);
 
                 yield return null;
                 float typingDeadline = Time.realtimeSinceStartup + 75f;
@@ -4625,7 +4773,10 @@ namespace CaseFileOmission.Playtest
                                 ? PlaytestTexts.MaterialTitle(Session, lieCard) + " 카드를 왜곡·거짓으로 실제 제출"
                                 : PlaytestTexts.Failure(lieResult.Failure));
                         if (lieResult.Success) AfterStateChange(false);
-                        yield return new WaitForSecondsRealtime(2.6f);
+                        if (lieResult.Success && _meeting.ShowCardReactionDialogue(lieCard, includeQuestion: false))
+                            yield return AdvanceTrailerDialogue(2.2f);
+                        else
+                            yield return new WaitForSecondsRealtime(2.6f);
                     }
                 }
 
@@ -5311,6 +5462,7 @@ namespace CaseFileOmission.Playtest
         /// </summary>
         private void ObjectInteraction(string objectId)
         {
+            PlaySound(BoardObjectInteractSound);
             var s = Session;
             var stealable = s.StealableMaterialsHere().Where(m => m.ObjectId == objectId).ToList();
             bool computer = Rooms.HouseLayoutFactory.RoomHasComputer(s.PlayerRoom);
