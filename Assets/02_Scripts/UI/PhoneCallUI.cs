@@ -168,12 +168,16 @@ namespace CaseFileOmission.UI
             _choiceElapsed = 0f;
             _choiceCallback = onChosen;
             if (!string.IsNullOrEmpty(prompt)) _choiceButtons.Add(CreatePromptRow(prompt));
+            _choiceHovers.Clear();
             for (int i = 0; i < choices.Count; i++)
             {
                 int index = i;
                 _choiceButtons.Add(CreateChoiceButton(choices[i], () => CompleteChoice(index)));
             }
         }
+
+        /// <summary>선택지 줄의 마우스 강조. 자동 선택(F8 영상) 때 누르기 전에 고를 줄을 먼저 강조하는 데도 쓴다.</summary>
+        private readonly List<ChoiceHover> _choiceHovers = new List<ChoiceHover>();
 
         private void CompleteChoice(int index)
         {
@@ -222,7 +226,12 @@ namespace CaseFileOmission.UI
                 if (_autoChoiceIndex >= 0)
                 {
                     _choiceElapsed += dt;
-                    if (_choiceElapsed >= Mathf.Max(0.45f, autoAdvanceSeconds))
+                    float autoDelay = Mathf.Max(0.45f, autoAdvanceSeconds);
+                    // 마우스를 올린 것처럼 고를 줄을 먼저 강조하고, 잠시 뒤 누른다.
+                    if (_choiceElapsed >= autoDelay * 0.45f && _autoChoiceIndex < _choiceHovers.Count)
+                        for (int i = 0; i < _choiceHovers.Count; i++)
+                            if (_choiceHovers[i] != null) _choiceHovers[i].SetHover(i == _autoChoiceIndex);
+                    if (_choiceElapsed >= autoDelay)
                         CompleteChoice(_autoChoiceIndex);
                 }
                 _wave.Update(dt);
@@ -486,17 +495,15 @@ namespace CaseFileOmission.UI
             tr.offsetMin = Vector2.zero;
             tr.offsetMax = Vector2.zero;
 
-            // 마우스를 올리면 글자가 밝아진다
+            // 마우스를 올리면 글자가 금빛으로 밝아지고 옅은 띠가 깔린다(ChoiceHover).
+            text.color = ChoiceHover.NormalText;
             var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = text;
-            var colors = button.colors;
-            colors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-            colors.highlightedColor = Color.white;
-            colors.pressedColor = new Color(0.6f, 0.6f, 0.6f, 1f);
-            colors.selectedColor = colors.normalColor;
-            colors.fadeDuration = 0.06f;
-            button.colors = colors;
+            button.transition = Selectable.Transition.None;
             button.onClick.AddListener(() => onClick());
+            var hover = rect.gameObject.AddComponent<ChoiceHover>();
+            hover.Band = hit;
+            hover.Text = text;
+            _choiceHovers.Add(hover);
             return rect.gameObject;
         }
 

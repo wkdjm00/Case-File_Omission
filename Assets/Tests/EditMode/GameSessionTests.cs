@@ -506,16 +506,20 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
-        public void ShootingHandlerPolice_EndsContract_AsHandlerDeceased()
+        public void KillingHandlerPolice_EndsContract_AsHandlerDeceased()
         {
             var s = StartContract(seed: 3);
             string handler = s.HandlerPoliceId;
             var contract = s.CurrentContract;
 
-            for (int i = 0; i < 3 && s.CurrentContract != null; i++)
-                s.FireAt(handler, isCloseRange: true, hasUnstableAim: false, targetMovingFast: false, pathPartiallyBlocked: false);
+            // 총기 대신 뒤에서 몰래 처치(AttemptAssassination). 같은 방에 있어야 시도할 수 있다.
+            for (int i = 0; i < 3 && s.CurrentContract != null && s.PoliceLife.IsAlive(handler); i++)
+            {
+                s.Occupancy.PlaceAt(handler, s.PlayerRoom);
+                s.AttemptAssassination(handler);
+            }
 
-            Assume.That(s.PoliceLife.IsAlive(handler), Is.False, "이 시드에서는 3발 안에 명중해야 한다.");
+            Assume.That(s.PoliceLife.IsAlive(handler), Is.False, "이 시드에서는 3번 안에 성공해야 한다.");
             Assert.AreEqual(ContractOutcome.HandlerPoliceDeceased, contract.OfficialConclusion.Outcome);
             Assert.AreEqual(GamePhase.Idle, s.State.CurrentPhase);
             // 07 2026-11-13: 사망 시점에는 전원 +5, 추가 +10은 다음 의뢰에서 대기열로 배정된 담당에게 적용한다.

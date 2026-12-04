@@ -109,6 +109,9 @@ namespace CaseFileOmission.Playtest
         private bool _trailerCameraPoseCaptured;
         private const float TrailerCameraDistance = 4.4f;
         private const float TrailerCameraPitch = 25f;
+        /// <summary>F8 촬영 카메라가 걷는 방향으로 돌아가는 데 걸리는 시간(초). 클수록 천천히 돈다.</summary>
+        private const float TrailerCameraTurnSmoothing = 0.6f;
+        private float _trailerCamYawVelocity;
         private ContractGenerationConfig _trailerContractGenerationConfig;
         private float _trailerPreviousAudioListenerVolume = 1f;
         private bool _trailerAudioMuted;
@@ -2677,18 +2680,16 @@ namespace CaseFileOmission.Playtest
                 ShowVideoCaption("인물에게 말을 걸어 그날의 일을 묻는다. 모두가 진실을 말하지는 않는다.", 5f);
                 yield return TrailerShowNpcDialogueShot();
 
-                // 컷 2: 암전 후 다른 조사 장소로 연결하고, 오브젝트에 다가가는 이동 장면을 보여 준다.
-                yield return FadeTransitionCover(true, 0.4f);
+                // 대화가 끝나면 끊지 않고 그대로 조사할 물건이 있는 방으로 걸어간다(카메라는 플레이할 때처럼 뒤를 따라간다).
                 string clueObjectId;
                 string clueRoomId = FindTrailerUninvestigatedObjectRoom(out clueObjectId);
                 if (!string.IsNullOrEmpty(clueObjectId))
                 {
+                    ShowVideoCaption("단서를 찾아 집 안을 돌아다닌다.", 3.5f);
                     yield return TrailerMovePlayerToRoom(clueRoomId);
                     var objectPosition = Board.ObjectPosition(clueObjectId);
                     if (objectPosition.HasValue)
                     {
-                        yield return FadeTransitionCover(false, 0.4f);
-
                         var playerPiece = Board.PlayerPiece(Session);
                         Vector3 away = playerPiece != null
                             ? playerPiece.position - objectPosition.Value
@@ -2701,11 +2702,7 @@ namespace CaseFileOmission.Playtest
                         yield return WaitForTrailerPlayerMovement();
                         yield return new WaitForSecondsRealtime(0.45f);
 
-                        // 이동 장면을 암전으로 끊은 뒤 실제 조사 상호작용과 자료 화면을 보여 준다.
-                        yield return FadeTransitionCover(true, 0.35f);
-                        yield return FadeTransitionCover(false, 0.35f);
-
-                        // 컷 3: 실제 오브젝트 상호작용과 새로 획득한 자료의 기존 보고서 화면.
+                        // 물건 앞에 도착하면 그대로 실제 조사 상호작용과 새로 얻은 자료 화면으로 이어진다.
                         ShowVideoCaption("물건을 조사해 단서를 얻는다. 조사에는 시간이 든다.", 4.5f);
                         var beforeClues = new HashSet<string>(
                             Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
@@ -2755,6 +2752,18 @@ namespace CaseFileOmission.Playtest
 
                 // 조사·엿듣기 대화가 회의 준비 화면 위에 남지 않도록 화면 아래 대화창만 정리한다.
                 if (_field.DialogueOpen) _field.CloseDialogue();
+
+                // 의뢰 보고서 작성: 알아낸 진실을 기존 보고서 규칙으로 정리하고 실제 보고서 화면을 보여 준다(암전 속에서 열고 밝힌다).
+                AutoPlayTryWriteContractReport();
+                CloseWindow();
+                OpenWindow(() => _report.OpenForTrailer());
+                yield return FadeTransitionCover(false, 0.45f);
+                ShowVideoCaption("알아낸 진실은 의뢰 보고서에 정리한다. 보고서에는 거짓을 쓰지 않는다.", 5f);
+                yield return new WaitForSecondsRealtime(6f);
+                yield return FadeTransitionCover(true, 0.4f);
+                CloseWindow();
+                GoMeeting();
+                yield return null;
 
                 // 실제 회의 준비 화면에 단서 카드를 하나씩 선택 표시한다.
                 var selectedClues = _meeting.GetAutomatedHandPreviewIds();
@@ -2978,10 +2987,7 @@ namespace CaseFileOmission.Playtest
             yield return WaitForTrailerPlayerMovement();
             yield return new WaitForSecondsRealtime(0.55f);
 
-            // 이동 장면을 암전으로 끊고 실제 NPC 대화 화면으로 전환한다.
-            yield return FadeTransitionCover(true, 0.35f);
-            yield return FadeTransitionCover(false, 0.35f);
-
+            // 다가간 그대로 실제 NPC 대화로 이어진다(암전으로 끊지 않는다).
             // NPC가 다른 사람과 대화 중일 때는 실제 선택지 중 「말을 건다」를 선택한다.
             int exchangeCount = session.CurrentOverhearableExchanges().Count;
             NpcInteraction(targetNpc.NpcId);
@@ -3358,6 +3364,19 @@ namespace CaseFileOmission.Playtest
                     int selected = choiceIndex < 0
                         ? _field.ActiveChoiceCount - 1
                         : Mathf.Clamp(choiceIndex, 0, _field.ActiveChoiceCount - 1);
+                    // 마우스를 위에서부터 내려 고르는 것처럼 선택지 강조를 한 줄씩 옮긴 뒤, 고른 줄에서 잠깐 머물고 누른다.
+                    if (!_trailerCollectingEvidence)
+                    {
+                        for (int line = 0; line < selected && _field.DialogueOpen; line++)
+                        {
+                            _field.HighlightChoiceAt(line);
+                            yield return new WaitForSecondsRealtime(0.22f);
+                        }
+                        if (!_field.DialogueOpen) yield break;
+                        _field.HighlightChoiceAt(selected);
+                        yield return new WaitForSecondsRealtime(0.5f);
+                        if (!_field.DialogueOpen) yield break;
+                    }
                     _field.SelectChoiceAt(selected);
                     yield return new WaitForSecondsRealtime(0.25f);
                     yield break;
@@ -4504,11 +4523,16 @@ namespace CaseFileOmission.Playtest
             }
             if (_trailerRecordingMode && _trailerCameraPoseCaptured)
             {
-                // 고정된 거리·높이로 현재 체스말의 진행 방향 바로 뒤를 따라간다. 마우스 입력은 받지 않는다.
+                // 고정된 거리·높이로 체스말 뒤를 따라간다. 마우스 입력은 받지 않는다.
+                // 사람이 마우스로 돌리듯 걷는 방향 쪽으로 천천히 돌아간다. 멈춰서 NPC·물건 쪽으로 몸을 틀 때는 카메라를 돌리지 않는다.
                 var playerForward = me.forward;
                 playerForward.y = 0f;
-                if (playerForward.sqrMagnitude > 0.0004f)
-                    _camYaw = Quaternion.LookRotation(playerForward).eulerAngles.y;
+                var piece = me.GetComponent<PieceView>();
+                if (playerForward.sqrMagnitude > 0.0004f && piece != null && piece.IsMoving)
+                {
+                    float targetYaw = Quaternion.LookRotation(playerForward).eulerAngles.y;
+                    _camYaw = Mathf.SmoothDampAngle(_camYaw, targetYaw, ref _trailerCamYawVelocity, TrailerCameraTurnSmoothing);
+                }
                 _camPitch = TrailerCameraPitch;
                 _camDistance = TrailerCameraDistance;
             }
@@ -4519,9 +4543,12 @@ namespace CaseFileOmission.Playtest
 
             if (_trailerRecordingMode && _trailerCameraPoseCaptured)
             {
-                // F8 촬영 중에는 흔들리는 지연 보간 대신, 플레이어 뒤 고정 오프셋을 한 프레임마다 정확히 따라간다.
-                // 기존 벽 경계 검사는 유지하며 플레이어 모델과 카메라가 겹치지 않게 한다.
-                t.position = ResolveBoardCameraPosition(focus, pos, t.position);
+                // 벽 때문에 당겨질 때는 빨리 따라가 벽에 가리지 않게 하고, 다시 멀어질 때는 천천히 물러나 화면이 툭툭 줌인·줌아웃하지 않게 한다.
+                var safe = ResolveBoardCameraPosition(focus, pos, t.position);
+                bool pullingIn = (safe - focus).sqrMagnitude < (t.position - focus).sqrMagnitude;
+                float follow = 1f - Mathf.Exp(-(pullingIn ? 14f : 3.5f) * Time.deltaTime);
+                var next = ResolveBoardCameraPosition(focus, Vector3.Lerp(t.position, safe, follow), t.position);
+                t.position = next;
                 t.rotation = Quaternion.LookRotation(focus - t.position, Vector3.up);
                 _boardCamPos = t.position;
                 _boardCamRot = t.rotation;

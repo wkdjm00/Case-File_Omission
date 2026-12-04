@@ -4,6 +4,7 @@ using System.Linq;
 using CaseFileOmission.Core;
 using CaseFileOmission.Game;
 using CaseFileOmission.Police;
+using CaseFileOmission.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -559,36 +560,46 @@ namespace CaseFileOmission.Playtest
                 prompt.margin = new Vector4(2, 4, 2, 8);
             }
             int size = choices.Count > 6 ? 23 : 26;
+            _choiceViews.Clear();
             for (int i = 0; i < choices.Count; i++)
             {
                 int choiceIndex = i;
                 _activeChoiceActions.Add(choices[i].act);
-                ChoiceLine(list, choices[i].label, size, () => SelectChoiceAt(choiceIndex));
+                _choiceViews.Add(ChoiceLine(list, choices[i].label, size, () => SelectChoiceAt(choiceIndex)));
             }
         }
 
-        /// <summary>전화기 선택지와 같은 모양: 상자 없이 「> 글자」, 마우스를 올리면 밝아진다.</summary>
-        private static void ChoiceLine(RectTransform parent, string label, int size, UnityEngine.Events.UnityAction onClick)
+        private readonly List<ChoiceHover> _choiceViews = new List<ChoiceHover>();
+
+        /// <summary>
+        /// 마우스를 올린 것처럼 index번 선택지를 강조한다(F8 영상이 선택지를 누르기 직전에 쓴다). -1이면 모두 해제.
+        /// </summary>
+        public void HighlightChoiceAt(int index)
+        {
+            for (int i = 0; i < _choiceViews.Count; i++)
+                if (_choiceViews[i] != null) _choiceViews[i].SetHover(i == index);
+        }
+
+        /// <summary>전화기 선택지와 같은 모양: 상자 없이 「> 글자」, 마우스를 올리면 밝은 금빛 띠와 함께 강조된다.</summary>
+        private static ChoiceHover ChoiceLine(RectTransform parent, string label, int size, UnityEngine.Events.UnityAction onClick)
         {
             var rt = Ui.Rect(parent, "Choice:" + label);
             var layout = rt.gameObject.AddComponent<LayoutElement>();
             layout.minHeight = size + 13;
             layout.preferredHeight = size + 13;
-            rt.gameObject.AddComponent<Image>().color = Color.clear; // 클릭 영역
-            var text = Ui.Label(rt, "> " + label, size, Color.white, TextAnchor.MiddleLeft);
+            var band = rt.gameObject.AddComponent<Image>();
+            band.color = Color.clear; // 클릭 영역이자 강조 띠
+            var text = Ui.Label(rt, "> " + label, size, ChoiceHover.NormalText, TextAnchor.MiddleLeft);
             Ui.Stretch(text.rectTransform, 4, 3, 4, 3);
             text.lineSpacing = 3f;
             text.margin = new Vector4(3, 2, 3, 2);
             var button = rt.gameObject.AddComponent<Button>();
-            button.targetGraphic = text;
-            var colors = button.colors;
-            colors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-            colors.highlightedColor = Color.white;
-            colors.pressedColor = new Color(0.6f, 0.6f, 0.6f, 1f);
-            colors.selectedColor = colors.normalColor;
-            colors.fadeDuration = 0.06f;
-            button.colors = colors;
+            button.transition = Selectable.Transition.None; // 색 변화는 ChoiceHover가 맡는다.
             button.onClick.AddListener(onClick);
+            var hover = rt.gameObject.AddComponent<ChoiceHover>();
+            hover.Band = band;
+            hover.Text = text;
+            return hover;
         }
 
         public void CloseDialogue()
