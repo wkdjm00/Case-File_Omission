@@ -504,7 +504,6 @@ namespace CaseFileOmission.Game
             BuildNpcSystems();
             ApplyBlockSchedules(placeAtScheduleStart: true);
 
-            Firearm.ResetForContract();
             Report = new ContractReportState(contract.ContractId);
             Reports.Add(Report);
             _carriedOverQuestions = new List<CardQuestion>();
