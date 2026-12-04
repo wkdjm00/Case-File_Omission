@@ -422,7 +422,7 @@ namespace CaseFileOmission.Playtest
                 _phoneLineSource.playOnAwake = false;
                 _phoneLineSource.loop = true;
                 _phoneLineSource.spatialBlend = 0f;
-                _phoneLineSource.volume = 0.18f;
+                _phoneLineSource.volume = 0.08f;
             }
             if (_phoneLineSource.clip != PhoneLineBaseSound)
             {
