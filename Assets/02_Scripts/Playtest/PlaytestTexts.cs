@@ -277,8 +277,7 @@ namespace CaseFileOmission.Playtest
             if (m.MaterialId.Contains("witness-testimony"))
             {
                 string perp = contract != null ? TempName(s, contract.Truth.PerpetratorId) : "누군가";
-                string victim = contract != null ? TempName(s, contract.Truth.VictimId) : "피해자";
-                return $"{source}: \"{time}쯤 {room}에서 {perp}이(가) {victim}에게 손을 대는 걸 봤어요.\"";
+                return $"{source}: \"{time}쯤 {room} 쪽을 지나가다 안에 {perp}이(가) 있는 걸 봤어요. 무슨 일이 있었는지는 못 봤어요.\"";
             }
             if (m.MaterialId.Contains("presence-testimony") || m.MaterialId.Contains("false-alibi"))
                 return $"{source}: \"{time}쯤이면… 저는 {room}에 있었어요.\"";

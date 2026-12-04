@@ -1540,6 +1540,9 @@ MonoBehaviour:
   - {fileID: 2800000, guid: e8de8450d4583fc4ea850f362806705f, type: 3}
   ClueImageSize: 0.5
   ClueFloatHeight: 0.6
+  FloorTileSize: 1.25
+  WallFrameHeight: 1.8
+  WallSconceHeight: 1.7
   RoomPrefabs:
   - RoomId: ROOM_ENTRANCE_HALL
     Prefab: {fileID: 2517588352245345326, guid: 4777952f2c4cbf4458968078628eb38b, type: 3}
@@ -1549,12 +1552,16 @@ MonoBehaviour:
     Prefab: {fileID: 2869652079609381878, guid: 3da17902ebb411449b0e80014fa25e95, type: 3}
   - RoomId: ROOM_KITCHEN
     Prefab: {fileID: 334964095742160937, guid: 6d1e217601abfb948b2df54e1f59dce9, type: 3}
-  - RoomId: ROOM_PANTRY_UTILITY
-    Prefab: {fileID: 2919140765483990930, guid: e0084847caf36684e954bbf8812f9ac4, type: 3}
-  - RoomId: ROOM_BEDROOM
-    Prefab: {fileID: 3607020062429563950, guid: 1c60d98ca6bc915468374eab211a4674, type: 3}
   - RoomId: ROOM_STUDY
     Prefab: {fileID: 1981642043313500323, guid: 103369102e9dc174889e6e8967737179, type: 3}
+  - RoomId: ROOM_PANTRY_UTILITY
+    Prefab: {fileID: 2919140765483990930, guid: 16895f497e8605d4c8b08dba83410e41, type: 3}
+  - RoomId: ROOM_PANTRY_UTILITY
+    Prefab: {fileID: 2919140765483990930, guid: 5921dbd893379ca4dadf8f2f5f10f08c, type: 3}
+  - RoomId: ROOM_BEDROOM
+    Prefab: {fileID: 3607020062429563950, guid: b69d3c8c25903c24ca6f2d0847c631a7, type: 3}
+  - RoomId: ROOM_BEDROOM
+    Prefab: {fileID: 3607020062429563950, guid: f77e9afe4185af94fb187b1ea40c3770, type: 3}
 --- !u!4 &1613268543
 Transform:
   m_ObjectHideFlags: 0

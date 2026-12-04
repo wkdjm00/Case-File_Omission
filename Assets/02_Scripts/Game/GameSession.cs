@@ -1439,15 +1439,16 @@ namespace CaseFileOmission.Game
 
             // NPC·경찰의 카드도 플레이어 카드와 같은 판정기를 통과시킨다.
             // 각 참가자는 실제로 알고 있는 반박 정보와 제시자에 대한 관계 의심도를 기준으로 판단한다.
-            LastCardResolution = MeetingResolver.Resolve(
+            // 결과는 이 카드의 Judgements에만 남긴다. LastCardResolution은 플레이어가 낸 카드의 반응 표시용이다.
+            var resolution = MeetingResolver.Resolve(
                 cardEventId, card, false, false, BuildJudges());
 
-            foreach (var delta in LastCardResolution.SuspicionDeltas)
+            foreach (var delta in resolution.SuspicionDeltas)
                 ApplySuspicionDelta(delta);
 
-            play.Judgements.AddRange(LastCardResolution.Judgements);
+            play.Judgements.AddRange(resolution.Judgements);
             var inputs = OpinionInputsFor(known.MaterialId, distorted: false).ToList();
-            foreach (var judgement in LastCardResolution.Judgements.Where(j => j.Participated && j.Accepts))
+            foreach (var judgement in resolution.Judgements.Where(j => j.Participated && j.Accepts))
             {
                 play.AcceptedBy.Add(judgement.JudgeId);
                 Opinions.ApplySimultaneous(judgement.JudgeId, PersonalityOf(judgement.JudgeId), inputs);
@@ -2236,7 +2237,8 @@ namespace CaseFileOmission.Game
         }
 
         /// <summary>
-        /// 거짓·조작 정보가 NPC에게 수용되었을 때만 그 잘못된 믿음과 출처를 기록한다.
+        /// 회의 카드 정보가 NPC에게 수용되었을 때 그 믿음(거짓·조작·왜곡이면 잘못된 믿음)과 출처를 기록한다.
+        /// 부분 사실은 그대로 냈을 때 기록하지 않는다.
         /// 실제 사건의 진실과 의심도는 여기서 변경하지 않는다(06·07 확정 규칙).
         /// </summary>
         private void RecordAcceptedInformation(
@@ -2271,6 +2273,8 @@ namespace CaseFileOmission.Game
                     // 현재 정보 ID는 부분 사실의 참·거짓 부분을 나누지 않는다.
                     // 일부가 참이라는 이유로 전체를 믿었다고 기록하지 않는다.
                     if (!presenterIsLying && !wasDistorted) return;
+                    // 거짓말 없이 왜곡만 해서 냈어도 받아들인 쪽은 잘못된 내용을 믿게 된다.
+                    presentedFalseInformation |= wasDistorted;
                     break;
             }
 
@@ -2806,7 +2810,8 @@ namespace CaseFileOmission.Game
             if (lying || manipulation != CardManipulation.None) return;
             var m = Materials.FirstOrDefault(x => x.MaterialId == clueId);
             if (m == null || m.Format != ClueFormat.Testimony || m.SourceNpcId == null || !Npcs.Exists(m.SourceNpcId)) return;
-            if (Npcs.Get(m.SourceNpcId).ActualRole != NpcActualRole.Witness) return;
+            var role = Npcs.Get(m.SourceNpcId).ActualRole;
+            if (role != NpcActualRole.Witness && role != NpcActualRole.Bystander) return;
             if (LastCardResolution.Judgements.Any(j => j.Participated && j.Accepts))
                 SetPublicRole(m.SourceNpcId, PublicRole.Witness);
         }

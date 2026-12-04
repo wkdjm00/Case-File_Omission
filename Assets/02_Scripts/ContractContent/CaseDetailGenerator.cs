@@ -80,7 +80,15 @@ namespace CaseFileOmission.ContractContent
                     "ACT-SUB-MIS-03" => MissingPersonCircumstance.ExpectedReturn,
                     _ => MissingPersonCircumstance.LastContactUnknown
                 }
-                : MissingPersonCircumstance.None;
+                : contract.PoliceCrimeType == CrimeType.Missing
+                    // 시신을 숨긴 살인처럼 실제 유형은 달라도 경찰이 실종으로 접수했다면, 실종 대표 세부 패턴을 설명할
+                    // 거주·방문·귀가 상황이 있어야 한다. 없으면 양립하는 대표 패턴이 없어 후보가 매번 폐기된다.
+                    ? new[]
+                    {
+                        MissingPersonCircumstance.Resident, MissingPersonCircumstance.Visitor,
+                        MissingPersonCircumstance.ExpectedReturn, MissingPersonCircumstance.LastContactUnknown
+                    }[random.Next(4)]
+                    : MissingPersonCircumstance.None;
 
             var date = new DateTime(1984, 10, 1).AddDays(random.Next(92));
             contract.IncidentDate = date.ToString("yyyy-MM-dd");
@@ -163,8 +171,9 @@ namespace CaseFileOmission.ContractContent
                 }
                 else if (m.MaterialId.Contains("witness-testimony"))
                 {
-                    m.Title = $"{source}의 범행 목격 진술";
-                    m.Content = $"{source}: \"{aboutTime}쯤 {aboutRoom}에서 {perp}이(가) {ActionPhrase(c.PrimaryCrimeType, victim)} 걸 봤어요.\"";
+                    // 우연한 목격자는 범행 장면이 아니라 그 시각 현장에 누가 있었는지만 본다(직접 범인을 가리키지 않음).
+                    m.Title = $"{source}의 목격 진술";
+                    m.Content = $"{source}: \"{aboutTime}쯤 {aboutRoom} 쪽을 지나가다 안에 {perp}이(가) 있는 걸 봤어요. 무슨 일이 있었는지는 못 봤어요.\"";
                 }
                 else if (m.MaterialId.Contains("presence-testimony") || m.MaterialId.Contains("false-alibi"))
                 {
@@ -218,17 +227,17 @@ namespace CaseFileOmission.ContractContent
                 });
             }
 
-            // 자발적 이탈: 현관의 개인 물품 상태(EV-02 유형)와 이탈을 본 인물의 진술(EV-01 유형).
+            // 자발적 이탈: 출입 장소(중앙 복도)의 개인 물품 흔적(EV-02 유형)과 이탈을 본 인물의 진술(EV-01 유형).
             var departure = t.VictimDepartureMinute >= 0 && c.Truth.VictimDeparted ? t.Events.FirstOrDefault(e => e.Kind == TimelineEventKind.Aftermath && e.StartMinute == t.VictimDepartureMinute && e.ParticipantIds.Contains(c.Truth.VictimId)) : null;
             if (departure != null)
             {
-                string hallObj = PickObject(HouseLayoutFactory.EntranceHall, document: false);
+                string exitObj = PickObject(HouseLayoutFactory.DepartureRoom, document: false);
                 built.Materials.Add(new EvidenceMaterial
                 {
                     MaterialId = NextId("departure-trace"), ContractId = c.ContractId, Format = ClueFormat.PhysicalObject,
-                    RoomId = HouseLayoutFactory.EntranceHall, ObjectId = hallObj, Acquisition = MaterialAcquisition.InvestigateRoom,
+                    RoomId = HouseLayoutFactory.DepartureRoom, ObjectId = exitObj, Acquisition = MaterialAcquisition.InvestigateRoom,
                     AboutEventId = departure.EventId, AboutMinute = departure.StartMinute, AboutRoomId = departure.RoomId, StatedInfoIds = { departure.InfoId },
-                    Title = "현관의 출입·개인 물품 상태",
+                    Title = "출입 동선의 개인 물품 흔적",
                     Content = $"{victim}의 외투와 신발이 함께 사라졌다. 스스로 챙겨 나간 흔적이다."
                 });
                 foreach (var seen in t.Knowledge.Where(k => k.InfoId == departure.InfoId && k.Path == InfoAcquisitionPath.DirectWitness && k.NpcId != c.Truth.VictimId).Select(k => k.NpcId).Distinct().ToList())
@@ -239,7 +248,7 @@ namespace CaseFileOmission.ContractContent
                         Acquisition = MaterialAcquisition.TalkToNpc, AboutEventId = departure.EventId, AboutMinute = departure.StartMinute, AboutRoomId = departure.RoomId,
                         StatedInfoIds = { departure.InfoId },
                         Title = $"{Name(npcs, seen)}의 목격 진술",
-                        Content = $"{Name(npcs, seen)}: \"{Clock(c, departure.StartMinute)}쯤 {victim}이(가) 혼자 현관으로 나가는 걸 봤어요.\""
+                        Content = $"{Name(npcs, seen)}: \"{Clock(c, departure.StartMinute)}쯤 {victim}이(가) 혼자 복도로 나가 집을 떠나는 걸 봤어요.\""
                     });
                 }
             }

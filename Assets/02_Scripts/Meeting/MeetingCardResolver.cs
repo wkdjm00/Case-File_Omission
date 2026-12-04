@@ -200,6 +200,10 @@ namespace CaseFileOmission.Meeting
 
                 if (judgement.RaisesQuestion)
                 {
+                    // 의문 대응·보류·다음 회의 이월은 플레이어가 처리하는 절차다. NPC·경찰이 낸 카드에 대한 의문은
+                    // 플레이어에게 넘기지 않고, 그 판정자가 받아들이지 않은 것으로만 남긴다.
+                    if (!presenterIsPlayer)
+                        continue;
                     var question = new CardQuestion
                     {
                         QuestionId = judgeEventId,

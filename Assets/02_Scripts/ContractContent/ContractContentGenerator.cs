@@ -72,6 +72,12 @@ namespace CaseFileOmission.ContractContent
             if (related >= 1) cast.Add(new NpcState(RelatedIdFor(contract.ContractId, 'a'), contract.ContractId, NpcActualRole.CaseRelatedA, PickPersonality()));
             if (related >= 2) cast.Add(new NpcState(RelatedIdFor(contract.ContractId, 'b'), contract.ContractId, NpcActualRole.CaseRelatedB, PickPersonality()));
 
+            // 사용자 지정 2026-12-04: 최초 발견자(Witness)는 범행을 보지 않으므로, 관계자가 아닌 우연한 목격자 1명을 둔다.
+            // 범행 시각에 현장 쪽에 있던 인물을 본 진술만 남기고 범행 장면은 보지 못한다(직접 범인을 가리키는 단서 금지).
+            // 관계자·추가 피해자가 먼저 자리를 차지하고, 인원 한도가 남을 때만 둔다.
+            if (cast.Count < MaxCastSize)
+                cast.Add(new NpcState(ContractGenerator.BystanderIdFor(contract.ContractId), contract.ContractId, NpcActualRole.Bystander, PickPersonality()));
+
             var names = CaseCatalog.TempNames.OrderBy(_ => _random.Next()).ToList();
             for (int i = 0; i < cast.Count; i++)
             {

@@ -39,6 +39,7 @@ namespace CaseFileOmission.Contracts
         public static string PerpetratorIdFor(string contractId) => $"{contractId}-perpetrator";
         public static string VictimIdFor(string contractId) => $"{contractId}-victim";
         public static string WitnessIdFor(string contractId) => $"{contractId}-witness-1";
+        public static string BystanderIdFor(string contractId) => $"{contractId}-bystander";
 
         public CrimeType PickPrimaryCrimeType(IEnumerable<CrimeType> excluded = null) =>
             PickWeighted(_config.PrimaryCrimeWeights, excluded);

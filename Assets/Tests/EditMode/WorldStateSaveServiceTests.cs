@@ -149,6 +149,31 @@ namespace CaseFileOmission.Tests
         }
 
         [Test]
+        public void CaseBoard_RoundTrip_KeepsPinTiltAndMainCaseNameItems()
+        {
+            var source = new World();
+            source.Clues.Discover(Clue("a"));
+            var board = new CaseBoardState(ContractId, 5);
+            board.SyncMaterials(new[] { "a" });
+            board.Get("a").PinTiltX = 12.5f;
+            board.Get("a").PinTiltY = -7.25f;
+            string nameItem = CaseBoardState.CreateMainCaseNameItemId("조카의 일기");
+            board.Items.Add(new CaseBoardItem { ItemId = nameItem, X = 0.2f, Y = 0.3f, PinTiltX = -3f, PinTiltY = 4f, OnBoard = true });
+            source.CaseBoards.Add(board);
+
+            var logger = new GameLogger();
+            var restored = RoundTrip(source, logger).CaseBoards.Single();
+
+            Assert.AreEqual(12.5f, restored.Get("a").PinTiltX, 1e-5);
+            Assert.AreEqual(-7.25f, restored.Get("a").PinTiltY, 1e-5);
+            var restoredName = restored.Get(nameItem);
+            Assert.IsNotNull(restoredName, "메인사건 단서명 항목은 단서 저장소에 없어도 복원한다.");
+            Assert.AreEqual(-3f, restoredName.PinTiltX, 1e-5);
+            Assert.AreEqual(4f, restoredName.PinTiltY, 1e-5);
+            Assert.IsFalse(logger.Entries.Any(e => e.ErrorCode == "SAVE_UNKNOWN_CLUE_ID" && e.ClueId == nameItem));
+        }
+
+        [Test]
         public void Evidence_FailedManipulationAttempts_RoundTrip()
         {
             var source = new World(new Random(3));

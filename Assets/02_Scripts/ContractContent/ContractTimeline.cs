@@ -247,7 +247,7 @@ namespace CaseFileOmission.ContractContent
             }
             int firstDiscoverySlot = hasCoverUp ? coverUpSlot + 1 : incidentSlot + attackCount;
             int discoverySlot = _random.Next(firstDiscoverySlot, slots);
-            // 자발적 이탈: 핵심 사건 뒤 피해자가 현관 홀을 거쳐 스스로 떠난다(이후 일정 없음).
+            // 자발적 이탈: 핵심 사건 뒤 피해자가 집 출구 쪽(중앙 복도)을 거쳐 스스로 떠난다(이후 일정 없음).
             int departureSlot = departs ? _random.Next(firstDiscoverySlot, slots) : -1;
             // 지연 사망(폭행→살인): 공격 뒤 피해자가 이웃 방으로 옮겨 가 늦게 숨진다(ACT-SUB-MUR-02).
             bool delayed = contract.Truth.DelayedDeath;
@@ -270,7 +270,11 @@ namespace CaseFileOmission.ContractContent
             foreach (var extra in extraVictims)
                 required[extra][incidentSlot] = scene;
             required[discoverer.NpcId][discoverySlot] = scene;
-            if (departs) required[victimId][departureSlot] = HouseLayoutFactory.EntranceHall;
+            // 우연한 목격자: 핵심 사건 시각에 현장 쪽에 있다가 곧 떠난다(이후는 아래 발견 전 출입 금지가 막는다).
+            foreach (var bystander in cast.Where(n => n.ActualRole == NpcActualRole.Bystander
+                         && n.NpcId != perpId && n.NpcId != victimId && !extraVictims.Contains(n.NpcId)))
+                required[bystander.NpcId][incidentSlot] = scene;
+            if (departs) required[victimId][departureSlot] = HouseLayoutFactory.DepartureRoom;
             if (delayed) required[victimId][deathSlot] = deathRoom;
 
             // 발견 이전에 현장에 들어온 인물이 있으면 그 사람이 먼저 발견한 셈이 되므로 막는다.
@@ -286,9 +290,9 @@ namespace CaseFileOmission.ContractContent
                     if (npc.NpcId != discoverer.NpcId)
                         forbidden[npc.NpcId][s] = scene;
             }
-            // 발견자는 핵심 사건·은폐 시각에 현장에 없고, 발견 시각에만 들어온다.
-            forbidden[discoverer.NpcId][incidentSlot] = scene;
-            if (hasCoverUp) forbidden[discoverer.NpcId][coverUpSlot] = scene;
+            // 발견자는 핵심 사건부터 발견 직전까지(반복 공격·은폐 포함) 현장에 없고, 발견 시각에만 들어온다.
+            for (int s = incidentSlot; s < discoverySlot; s++)
+                forbidden[discoverer.NpcId][s] = scene;
 
             // 목격자 역할이 아닌 사건 관계자는 핵심 사건·은폐 시각에 현장에 두지 않는다 — 목격자는 실제로 목격한 인물만(07),
             // 관계자는 관계·동기 설명용이라 우연한 추가 목격으로 증언이 겹치지 않게 한다.
@@ -367,7 +371,7 @@ namespace CaseFileOmission.ContractContent
 
             if (departs)
             {
-                var leave = AddEvent(timeline, TimelineEventKind.Aftermath, M(departureSlot), M(departureSlot + 1), HouseLayoutFactory.EntranceHall);
+                var leave = AddEvent(timeline, TimelineEventKind.Aftermath, M(departureSlot), M(departureSlot + 1), HouseLayoutFactory.DepartureRoom);
                 leave.ParticipantIds.Add(victimId);
                 leave.CauseEventIds.Add(core.EventId);
                 timeline.VictimDepartureMinute = M(departureSlot);

@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Animations;
-using UnityEngine.Playables;
 
 namespace CaseFileOmission.Playtest
 {
@@ -276,8 +274,6 @@ namespace CaseFileOmission.Playtest
         private bool _foldingBoardRigPoseCaptured;
 
         private Animator _foldingBoardAnimator;
-        private PlayableGraph _foldingBoardGraph;
-        private AnimationClipPlayable _foldingBoardPlayable;
         private bool _foldingBoardAnimationReady;
         private bool _foldingBoardIsUnfolded;
         private bool _foldingBoardIsUnfolding;
@@ -372,7 +368,7 @@ namespace CaseFileOmission.Playtest
             // 씬 시작 시 FBX 애니메이션의 첫 프레임을 미리 평가하지 않는다.
             // 이 클립에는 보드의 가시 상태까지 들어 있으므로, 시작 프레임 평가가
             // 프리팹에서는 보이던 보드를 플레이 진입과 동시에 숨길 수 있다.
-            // 실제 펼치기 입력을 받았을 때만 PlayableGraph를 만들고 클립을 적용한다.
+            // 실제 펼치기 입력을 받았을 때만 클립을 샘플링한다.
             _foldingBoardAnimationReady = GameBoardUnfoldClip != null && GameBoardUnfoldClip.length > 0f;
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = false;
@@ -438,24 +434,17 @@ namespace CaseFileOmission.Playtest
             }
         }
 
-        private bool EnsureGameBoardAnimationGraph()
+        /// <summary>
+        /// 펼침 클립의 time 지점 자세를 보드에 바로 적용한다.
+        /// PlayableGraph로 재생하면 마지막 Evaluate가 반영되지 않아 접이판이 중간 각도에서 멈췄으므로,
+        /// 매 프레임 직접 샘플링해 끝 자세까지 확실히 맞춘다.
+        /// </summary>
+        private void SampleGameBoardPose(float time)
         {
-            if (!_foldingBoardAnimationReady || GameBoardUnfoldClip == null || _foldingBoardAnimator == null)
-                return false;
-
-            if (_foldingBoardGraph.IsValid())
-                return true;
-
-            _foldingBoardGraph = PlayableGraph.Create("GameBoard_Unfold");
-            _foldingBoardGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
-            var output = AnimationPlayableOutput.Create(_foldingBoardGraph, "GameBoard_Unfold", _foldingBoardAnimator);
-            _foldingBoardPlayable = AnimationClipPlayable.Create(_foldingBoardGraph, GameBoardUnfoldClip);
-            _foldingBoardPlayable.SetDuration(Math.Max(0.01d, GameBoardUnfoldClip.length));
-            _foldingBoardPlayable.SetTime(0d);
-            _foldingBoardPlayable.SetSpeed(0d);
-            output.SetSourcePlayable(_foldingBoardPlayable);
-            _foldingBoardGraph.Stop();
-            return true;
+            if (!_foldingBoardAnimationReady || GameBoardUnfoldClip == null || _foldingBoardRoot == null) return;
+            GameBoardUnfoldClip.SampleAnimation(_foldingBoardRoot, Mathf.Clamp(time, 0f, GameBoardUnfoldClip.length));
+            RestoreFoldingBoardRootPose();
+            RestoreGameBoardHierarchyVisibility();
         }
 
         /// <summary>게임보드를 접힌 시작 포즈로 되돌린다. 메인화면으로 복귀할 때 호출한다.</summary>
@@ -463,17 +452,9 @@ namespace CaseFileOmission.Playtest
         {
             if (!_foldingBoardAnimationReady) return;
 
-            RestoreFoldingBoardRootPose();
-            if (_foldingBoardGraph.IsValid())
-            {
-                _foldingBoardPlayable.SetSpeed(0d);
-                _foldingBoardPlayable.SetTime(0d);
-                _foldingBoardGraph.Play();
-                _foldingBoardGraph.Evaluate(0f);
-                // 정지 포즈만 남기고 클립이 매 프레임 렌더러 가시 상태를 덮어쓰지 않게 한다.
-                _foldingBoardGraph.Stop();
-            }
-
+            // 한 번도 펼치지 않은 보드는 프리팹 자세 그대로 둔다(시작 프레임 평가가 보드를 숨기는 문제 방지).
+            if (_foldingBoardIsUnfolded || _foldingBoardIsUnfolding)
+                SampleGameBoardPose(0f);
             RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
 
@@ -505,36 +486,20 @@ namespace CaseFileOmission.Playtest
         /// <summary>가져온 FBX의 GameBoard_Unfold 클립을 처음부터 재생한다.</summary>
         public System.Collections.IEnumerator PlayGameBoardUnfold()
         {
-            if (!HasGameBoardUnfoldAnimation || !EnsureGameBoardAnimationGraph()) yield break;
+            if (!HasGameBoardUnfoldAnimation || _foldingBoardRoot == null) yield break;
             _foldingBoardIsUnfolded = false;
             _foldingBoardIsUnfolding = true;
-            RestoreFoldingBoardRootPose();
-            RestoreGameBoardHierarchyVisibility();
-            _foldingBoardPlayable.SetTime(0d);
-            _foldingBoardPlayable.SetSpeed(1d);
-            _foldingBoardGraph.Play();
-            // 클립이 루트에 시작 위치 키를 적용하더라도 보드의 고정 위치는 유지한다.
-            RestoreFoldingBoardRootPose();
 
             float duration = Mathf.Max(0.05f, GameBoardUnfoldClip.length);
-            float elapsed = 0f;
-            while (elapsed < duration)
+            for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
             {
-                elapsed += Time.deltaTime;
-                // 애니메이션 평가 중에 바뀌는 보드 루트 위치·회전·크기를 매 프레임 복구한다.
-                RestoreFoldingBoardRootPose();
-                // 클립의 가시성 키가 하위 오브젝트까지 끄더라도 전 계층을 다시 표시한다.
-                RestoreGameBoardHierarchyVisibility();
+                // 샘플링 뒤 보드 루트·리그 기준점과 전 계층 표시 상태를 함께 복구한다.
+                SampleGameBoardPose(elapsed);
                 yield return null;
             }
 
-            _foldingBoardPlayable.SetTime(duration);
-            _foldingBoardPlayable.SetSpeed(0d);
-            _foldingBoardGraph.Evaluate(0f);
-            // 그래프를 정지한 뒤 루트의 최종 변환도 초기 자리로 복구한다.
-            _foldingBoardGraph.Stop();
-            RestoreFoldingBoardRootPose();
-            RestoreGameBoardHierarchyVisibility();
+            // 마지막 프레임은 클립 끝 자세로 정확히 맞춘다.
+            SampleGameBoardPose(duration);
             _foldingBoardIsUnfolding = false;
             _foldingBoardIsUnfolded = true;
             RefreshBoardTop();
@@ -547,8 +512,8 @@ namespace CaseFileOmission.Playtest
             RestoreGameBoardHierarchyVisibility();
             var renderers = board.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return;
-            var bounds = renderers[0].bounds;
-            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            var bounds = PosedBounds(renderers[0]);
+            foreach (var renderer in renderers) bounds.Encapsulate(PosedBounds(renderer));
             _boardTopLocal = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
             // bounds는 월드 크기이므로, 보드가 맵 생성 중 확대되어 있어도 원래 책상 크기를 유지한다.
             float scaleX = Mathf.Max(0.0001f, Mathf.Abs(transform.lossyScale.x));
@@ -556,19 +521,33 @@ namespace CaseFileOmission.Playtest
             _boardSize = Mathf.Min(bounds.size.x / scaleX, bounds.size.z / scaleZ);
         }
 
-        // AnimationGraph가 FBX의 렌더러 가시성 키를 매 프레임 다시 적용하므로,
-        // 애니메이션 평가 뒤(LateUpdate)에 렌더러를 복구해 보드가 펼치는 중 사라지지 않게 한다.
+        private UnityEngine.Mesh _bakedBoardMesh;
+
+        /// <summary>
+        /// 렌더러의 현재 자세 경계. SkinnedMeshRenderer.bounds는 접힌 기본 자세 크기에 머물러
+        /// 펼친 보드 크기(약 2배)를 반영하지 못하므로, 스키닝 결과를 구워 실제 꼭짓점으로 계산한다.
+        /// </summary>
+        private Bounds PosedBounds(Renderer renderer)
+        {
+            if (!(renderer is SkinnedMeshRenderer skinned) || skinned.sharedMesh == null) return renderer.bounds;
+            if (_bakedBoardMesh == null) _bakedBoardMesh = new UnityEngine.Mesh();
+            skinned.BakeMesh(_bakedBoardMesh, true);
+            var vertices = _bakedBoardMesh.vertices;
+            if (vertices.Length == 0) return renderer.bounds;
+            var t = skinned.transform;
+            var result = new Bounds(t.TransformPoint(vertices[0]), Vector3.zero);
+            foreach (var v in vertices) result.Encapsulate(t.TransformPoint(v));
+            return result;
+        }
+
+        // 펼침 클립 샘플링 뒤에도 애니메이션 시스템이 프레임 후반에 루트를 옮길 수 있으므로,
+        // LateUpdate에서 루트 자세와 렌더러 표시를 한 번 더 복구한다.
         private void LateUpdate()
         {
             if (!_foldingBoardIsUnfolding) return;
             // 애니메이션 시스템이 프레임 후반에 루트를 옮겨도 카메라 이동 없이 보드 제자리 유지.
             RestoreFoldingBoardRootPose();
             RestoreGameBoardHierarchyVisibility();
-        }
-
-        private void OnDestroy()
-        {
-            if (_foldingBoardGraph.IsValid()) _foldingBoardGraph.Destroy();
         }
 
         private Transform _roomRoot;

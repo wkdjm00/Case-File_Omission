@@ -21,6 +21,9 @@ namespace CaseFileOmission.Rooms
             Reception, Dining, Kitchen, PantryUtility, CorridorStairs, Bedroom, Study
         };
 
+        /// <summary>집을 드나드는 곳. 현관 홀을 없앤 뒤로는 중앙 복도가 출입·이탈 장소를 대신한다.</summary>
+        public const string DepartureRoom = CorridorStairs;
+
         /// <summary>이전 현관 홀 ID는 중앙 복도로 변환해 기존 데이터가 빈 공간을 가리키지 않게 한다.</summary>
         public static string NormalizeRoomId(string roomId) =>
             roomId == EntranceHall ? CorridorStairs : roomId;

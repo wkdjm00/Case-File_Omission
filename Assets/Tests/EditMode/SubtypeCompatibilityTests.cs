@@ -64,6 +64,17 @@ namespace CaseFileOmission.Tests
                     if (c.Truth.RepresentativeSubtypeId == "REP-SUB-MIS-03")
                         Assert.AreEqual(MissingPersonCircumstance.ExpectedReturn, c.Truth.MissingPersonCircumstance, where);
                 }
+                else if (c.PoliceCrimeType == CrimeType.Missing)
+                {
+                    // 시신을 숨긴 살인처럼 경찰이 실종으로 접수한 경우에도 실종 대표 패턴을 설명할 상황이 있다.
+                    Assert.AreNotEqual(MissingPersonCircumstance.None, c.Truth.MissingPersonCircumstance, where);
+                    if (c.Truth.RepresentativeSubtypeId == "REP-SUB-MIS-01")
+                        Assert.AreEqual(MissingPersonCircumstance.Resident, c.Truth.MissingPersonCircumstance, where);
+                    if (c.Truth.RepresentativeSubtypeId == "REP-SUB-MIS-02")
+                        Assert.AreEqual(MissingPersonCircumstance.Visitor, c.Truth.MissingPersonCircumstance, where);
+                    if (c.Truth.RepresentativeSubtypeId == "REP-SUB-MIS-03")
+                        Assert.AreEqual(MissingPersonCircumstance.ExpectedReturn, c.Truth.MissingPersonCircumstance, where);
+                }
                 else
                 {
                     Assert.AreEqual(MissingPersonCircumstance.None, c.Truth.MissingPersonCircumstance, where);

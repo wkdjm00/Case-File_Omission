@@ -64,22 +64,22 @@ namespace CaseFileOmission.Tests
         public void NothingToDo_WaitsInPlace()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
 
             var r = s.Planner.Act("t1", "npc-1", 0);
 
             Assert.AreEqual(NpcBehaviorStatus.Executed, r.Status);
             Assert.AreEqual(NpcBehaviorKind.Wait, r.Kind, "07 확정: 할 일이 없으면 대기한다.");
-            Assert.AreEqual(HouseLayoutFactory.EntranceHall, s.Occupancy.GetRoom("npc-1"));
+            Assert.AreEqual(HouseLayoutFactory.Reception, s.Occupancy.GetRoom("npc-1"));
         }
 
         [Test]
         public void DeceasedNpc_DoesNotAct()
         {
             var s = new Scene();
-            var npc = s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            var npc = s.AddNpc("npc-1", HouseLayoutFactory.Reception);
             npc.LearnInfo("info-1", NpcJudgement.Believe);
-            s.AddNpc("npc-2", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-2", HouseLayoutFactory.Reception);
             npc.MarkDeceased();
 
             var r = s.Planner.Act("t1", "npc-1", 0);
@@ -92,9 +92,9 @@ namespace CaseFileOmission.Tests
         public void SameRoomPartner_SharesKnownInfo_AndPartnerTurnIsConsumed()
         {
             var s = new Scene();
-            var sender = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall);
+            var sender = s.AddNpc("npc-a", HouseLayoutFactory.Reception);
             sender.LearnInfo("info-1", NpcJudgement.Believe);
-            var receiver = s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall);
+            var receiver = s.AddNpc("npc-b", HouseLayoutFactory.Reception);
 
             var r = s.Planner.Act("t1", "npc-a", 0);
 
@@ -112,7 +112,7 @@ namespace CaseFileOmission.Tests
         public void SameTurnTwice_SecondIsDuplicate()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
 
             s.Planner.Act("t1", "npc-1", 0);
             Assert.AreEqual(NpcBehaviorStatus.DuplicateTurn, s.Planner.Act("t1", "npc-1", 0).Status);
@@ -123,9 +123,9 @@ namespace CaseFileOmission.Tests
         public void AlreadyTransferredInfo_IsNotOfferedAgain()
         {
             var s = new Scene();
-            var sender = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall);
+            var sender = s.AddNpc("npc-a", HouseLayoutFactory.Reception);
             sender.LearnInfo("info-1", NpcJudgement.Believe);
-            s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-b", HouseLayoutFactory.Reception);
 
             s.Planner.Act("t1", "npc-a", 0);
             var second = s.Planner.Act("t2", "npc-a", 0);
@@ -137,7 +137,7 @@ namespace CaseFileOmission.Tests
         public void PartnerInAnotherRoom_IsNotContacted()
         {
             var s = new Scene();
-            var sender = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall);
+            var sender = s.AddNpc("npc-a", HouseLayoutFactory.Reception);
             sender.LearnInfo("info-1", NpcJudgement.Believe);
             var other = s.AddNpc("npc-b", HouseLayoutFactory.Bedroom);
 
@@ -151,9 +151,9 @@ namespace CaseFileOmission.Tests
         public void DeadPartner_IsNotContacted()
         {
             var s = new Scene();
-            var sender = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall);
+            var sender = s.AddNpc("npc-a", HouseLayoutFactory.Reception);
             sender.LearnInfo("info-1", NpcJudgement.Believe);
-            var victim = s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall, role: NpcActualRole.Victim);
+            var victim = s.AddNpc("npc-b", HouseLayoutFactory.Reception, role: NpcActualRole.Victim);
             victim.MarkDeceased();
 
             Assert.AreEqual(NpcBehaviorKind.Wait, s.Planner.Act("t1", "npc-a", 0).Kind);
@@ -164,7 +164,7 @@ namespace CaseFileOmission.Tests
         public void Schedule_MovesOneAdjacentRoomPerTurn_ThenWaits()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
+            s.AddNpc("npc-1", HouseLayoutFactory.Dining);
             var schedule = new NpcSchedule("npc-1");
             Assert.AreEqual(NpcScheduleAddResult.Added, schedule.TryAdd(0, 60, HouseLayoutFactory.Bedroom));
             s.Planner.SetSchedule(schedule);
@@ -178,7 +178,7 @@ namespace CaseFileOmission.Tests
             }
 
             CollectionAssert.AreEqual(
-                new[] { HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom }, visited);
+                new[] { HouseLayoutFactory.Reception, HouseLayoutFactory.CorridorStairs, HouseLayoutFactory.Bedroom }, visited);
             Assert.AreEqual(NpcBehaviorKind.Wait, s.Planner.Act("t3", "npc-1", 30).Kind);
         }
 
@@ -186,7 +186,7 @@ namespace CaseFileOmission.Tests
         public void BlockedMovementState_RoundTripsWithoutResettingTheCounter()
         {
             var s = new Scene();
-            s.AddNpc("npc-blocked", HouseLayoutFactory.Reception);
+            s.AddNpc("npc-blocked", HouseLayoutFactory.Dining);
             var schedule = new NpcSchedule("npc-blocked");
             schedule.TryAdd(0, 120, HouseLayoutFactory.Bedroom);
             s.Planner.SetSchedule(schedule);
@@ -210,7 +210,7 @@ namespace CaseFileOmission.Tests
 
             restored.IsRoomBlocked = _ => false;
             Assert.AreEqual(NpcBehaviorKind.MoveBySchedule, restored.Act("t4", "npc-blocked", 45).Kind);
-            Assert.AreEqual(HouseLayoutFactory.EntranceHall, s.Occupancy.GetRoom("npc-blocked"));
+            Assert.AreEqual(HouseLayoutFactory.Reception, s.Occupancy.GetRoom("npc-blocked"));
         }
 
         [Test]
@@ -265,7 +265,7 @@ namespace CaseFileOmission.Tests
         public void BlockedRoute_WithoutAlternative_WaitsTwoTurns_SuspendsOnThird_KeepsDestination()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
             var schedule = new NpcSchedule("npc-1");
             schedule.TryAdd(0, 100, HouseLayoutFactory.Bedroom);
             s.Planner.SetSchedule(schedule);
@@ -280,7 +280,7 @@ namespace CaseFileOmission.Tests
 
             var fourth = s.Planner.Act("t4", "npc-1", 30);
             Assert.AreEqual(NpcBehaviorKind.Wait, fourth.Kind, "멈춘 이동은 길이 막혀 있는 동안 다시 시도하지 않는다.");
-            Assert.AreEqual(HouseLayoutFactory.EntranceHall, s.Occupancy.GetRoom("npc-1"));
+            Assert.AreEqual(HouseLayoutFactory.Reception, s.Occupancy.GetRoom("npc-1"));
 
             hallwayBlocked = false;
             var fifth = s.Planner.Act("t5", "npc-1", 40);
@@ -292,9 +292,9 @@ namespace CaseFileOmission.Tests
         public void UrgentAvoid_IsChosenBeforeOtherCandidates()
         {
             var s = new Scene();
-            var npc = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall, NpcPersonality.Guilty);
+            var npc = s.AddNpc("npc-a", HouseLayoutFactory.Reception, NpcPersonality.Guilty);
             npc.LearnInfo("info-1", NpcJudgement.Believe);
-            s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-b", HouseLayoutFactory.Reception);
             var source = new ListSource();
             source.Candidates.Add(new NpcBehaviorCandidate { Kind = NpcBehaviorKind.Avoid, IsUrgent = true, Execute = () => { } });
             s.Planner.AddCandidateSource(source);
@@ -327,8 +327,8 @@ namespace CaseFileOmission.Tests
         public void DroppedClueInRoom_IsAutoAcquired()
         {
             var s = new Scene();
-            var npc = s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
-            s.DropClue("clue-1", HouseLayoutFactory.EntranceHall);
+            var npc = s.AddNpc("npc-1", HouseLayoutFactory.Reception);
+            s.DropClue("clue-1", HouseLayoutFactory.Reception);
 
             var r = s.Planner.Act("t1", "npc-1", 0);
 
@@ -343,9 +343,9 @@ namespace CaseFileOmission.Tests
         public void DroppedClue_AtCapacity_IsPassedWithoutReplacement()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
             s.Capacity.RestoreHoldings("npc-1", HolderType.Npc, new[] { "x1", "x2", "x3" });
-            s.DropClue("clue-1", HouseLayoutFactory.EntranceHall);
+            s.DropClue("clue-1", HouseLayoutFactory.Reception);
 
             var r = s.Planner.Act("t1", "npc-1", 0);
 
@@ -359,10 +359,10 @@ namespace CaseFileOmission.Tests
         public void DroppedClue_InRoomReachedByScheduledMove_IsAcquired()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
-            s.DropClue("clue-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Dining);
+            s.DropClue("clue-1", HouseLayoutFactory.Reception);
             var schedule = new NpcSchedule("npc-1");
-            schedule.TryAdd(0, 100, HouseLayoutFactory.EntranceHall);
+            schedule.TryAdd(0, 100, HouseLayoutFactory.Reception);
             s.Planner.SetSchedule(schedule);
 
             var r = s.Planner.Act("t1", "npc-1", 0);
@@ -374,9 +374,9 @@ namespace CaseFileOmission.Tests
         public void DeceasedNpc_DoesNotPickUpClue()
         {
             var s = new Scene();
-            var npc = s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall, role: NpcActualRole.Victim);
+            var npc = s.AddNpc("npc-1", HouseLayoutFactory.Reception, role: NpcActualRole.Victim);
             npc.MarkDeceased();
-            s.DropClue("clue-1", HouseLayoutFactory.EntranceHall);
+            s.DropClue("clue-1", HouseLayoutFactory.Reception);
 
             s.Planner.Act("t1", "npc-1", 0);
 
@@ -387,7 +387,7 @@ namespace CaseFileOmission.Tests
         public void ExternalCandidate_RequiringUnknownInfoOrOtherRoom_IsNotChosen()
         {
             var s = new Scene();
-            var npc = s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            var npc = s.AddNpc("npc-1", HouseLayoutFactory.Reception);
             int executed = 0;
             var source = new ListSource();
             source.Candidates.Add(new NpcBehaviorCandidate
@@ -409,7 +409,7 @@ namespace CaseFileOmission.Tests
         public void ExternalCandidate_WithoutExecuteCallback_IsNotFeasible()
         {
             var s = new Scene();
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception);
             var source = new ListSource();
             source.Candidates.Add(new NpcBehaviorCandidate { Kind = NpcBehaviorKind.Question });
             s.Planner.AddCandidateSource(source);
@@ -424,7 +424,7 @@ namespace CaseFileOmission.Tests
         {
             var policy = new TendencyWeightedNpcBehaviorPolicy(baseWeight: 1f, preferredWeight: 9f, random: new FixedRandom(0.5));
             var s = new Scene(policy: policy);
-            s.AddNpc("npc-1", HouseLayoutFactory.EntranceHall, personality);
+            s.AddNpc("npc-1", HouseLayoutFactory.Reception, personality);
             var source = new ListSource();
             source.Candidates.Add(new NpcBehaviorCandidate { Kind = NpcBehaviorKind.Investigate, Execute = () => { } });
             source.Candidates.Add(new NpcBehaviorCandidate { Kind = NpcBehaviorKind.Avoid, Execute = () => { } });
@@ -455,9 +455,9 @@ namespace CaseFileOmission.Tests
         public void SenderSuspicionTowardReceiver_UsesConfirmedTransferModifiers(float suspicion, float expectedChance)
         {
             var s = new Scene();
-            var sender = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall, NpcPersonality.Greedy);
+            var sender = s.AddNpc("npc-a", HouseLayoutFactory.Reception, NpcPersonality.Greedy);
             sender.LearnInfo("info-1", NpcJudgement.Believe);
-            s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-b", HouseLayoutFactory.Reception);
             s.Relationships.SetSuspicion("npc-a", "npc-b", suspicion);
 
             var r = s.Planner.Act("t1", "npc-a", 0);
@@ -469,9 +469,9 @@ namespace CaseFileOmission.Tests
         public void ExecuteTurn_EachNpcActsAtMostOnce()
         {
             var s = new Scene();
-            var a = s.AddNpc("npc-a", HouseLayoutFactory.EntranceHall);
+            var a = s.AddNpc("npc-a", HouseLayoutFactory.Reception);
             a.LearnInfo("info-1", NpcJudgement.Believe);
-            s.AddNpc("npc-b", HouseLayoutFactory.EntranceHall);
+            s.AddNpc("npc-b", HouseLayoutFactory.Reception);
             s.AddNpc("npc-c", HouseLayoutFactory.Bedroom);
 
             var results = s.Planner.ExecuteTurn("t1", Contract, 0);

@@ -27,12 +27,18 @@ namespace CaseFileOmission.Game
                 yield break;
 
             string handler = s.HandlerPoliceId;
+            // 가해자는 자기 범행(의뢰 시간표 사건)과 이어지는 사실을 경찰에 스스로 신고하지 않는다.
+            // 플레이어의 절도·사격처럼 조사 중에 본 다른 일은 신고할 수 있다.
+            bool isPerpetrator = actor.NpcId == contract.Truth.PerpetratorId;
+            string timelineEventPrefix = contract.ContractId + "-evt-";
             if (handler != null && PoliceRoster.AllPoliceIds.Contains(handler)
                 && s.PoliceLife.IsAlive(handler) && s.Occupancy.HasPosition(handler)
                 && s.Occupancy.GetRoom(handler) == currentRoomId)
             {
                 var reportable = actor.InfoHistory
                     .Where(r => r != null && actor.Knows(r.InfoId)
+                        && !(isPerpetrator && r.SourceEventId != null
+                             && r.SourceEventId.StartsWith(timelineEventPrefix, StringComparison.Ordinal))
                         && r.State == NpcInformationState.KnowsFact
                         && !string.IsNullOrEmpty(r.SourceEventId)
                         && (actor.WitnessedEventIds.Contains(r.SourceEventId)

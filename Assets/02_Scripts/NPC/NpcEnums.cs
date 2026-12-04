@@ -27,7 +27,8 @@ namespace CaseFileOmission.NPC
         CaseRelatedB,
         Witness, // 사건이 벌어진 뒤 현장을 최초로 발견한 인물
         Victim,
-        Perpetrator
+        Perpetrator,
+        Bystander // 사건 관계자가 아니며, 범행 시각에 현장 쪽을 우연히 지나며 그곳에 있던 인물을 본 사람(범행 자체는 보지 못함)
     }
 
     /// <summary>

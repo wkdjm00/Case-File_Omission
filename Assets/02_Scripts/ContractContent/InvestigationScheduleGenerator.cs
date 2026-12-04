@@ -26,9 +26,9 @@ namespace CaseFileOmission.ContractContent
         /// <summary>TEST_TEMP: 직업별로 자주 머무는 공간.</summary>
         public static IReadOnlyList<string> PreferredRooms(string occupation) => occupation switch
         {
-            "집사" or "가정부" => new[] { HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, HouseLayoutFactory.Dining, HouseLayoutFactory.EntranceHall },
+            "집사" or "가정부" => new[] { HouseLayoutFactory.Kitchen, HouseLayoutFactory.PantryUtility, HouseLayoutFactory.Dining, HouseLayoutFactory.CorridorStairs },
             "비서" or "사무원" or "회계 담당자" or "변호사" or "공무원" => new[] { HouseLayoutFactory.Study, HouseLayoutFactory.Reception },
-            "기자" => new[] { HouseLayoutFactory.Reception, HouseLayoutFactory.EntranceHall, HouseLayoutFactory.CorridorStairs },
+            "기자" => new[] { HouseLayoutFactory.Reception, HouseLayoutFactory.CorridorStairs },
             "교사·가정교사" or "학생" => new[] { HouseLayoutFactory.Study, HouseLayoutFactory.Bedroom, HouseLayoutFactory.Reception },
             "상인" or "점원" => new[] { HouseLayoutFactory.Reception, HouseLayoutFactory.Dining, HouseLayoutFactory.Kitchen },
             _ => new[] { HouseLayoutFactory.Reception, HouseLayoutFactory.Dining }

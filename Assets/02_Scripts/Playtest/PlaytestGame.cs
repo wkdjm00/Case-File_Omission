@@ -286,7 +286,7 @@ namespace CaseFileOmission.Playtest
 
         private void StartNewSession(int seed)
         {
-            _autoPlaySession = false;
+            ResetTrailerState();
             _clueGainLog.Clear();
             _seed = seed;
             Session = new GameSession(new GameSessionConfig { RandomSeed = _seed, AiProvider = OpenAiCompatibleAiContentProvider.CreateFromEnvironmentOrNull() });
@@ -1515,8 +1515,7 @@ namespace CaseFileOmission.Playtest
 
         private void LoadGame(int slot)
         {
-            if (_autoPlayRoutine != null) { StopCoroutine(_autoPlayRoutine); _autoPlayRoutine = null; }
-            _autoPlaySession = false;
+            ResetTrailerState();
             try
             {
                 if (!Slots.TryRead(slot, out var data)) { Toast("불러오기 실패: 저장 파일이 없거나 손상되었습니다(백업도 실패)."); return; }
@@ -2403,6 +2402,28 @@ namespace CaseFileOmission.Playtest
             else Application.logMessageReceived -= CaptureAutoPlayUnityLog;
         }
 
+        /// <summary>
+        /// F8 트레일러가 남긴 상태(자동 재생 코루틴·녹화 모드·고정 카메라·무음)를 지운다.
+        /// 트레일러를 끝낸 뒤 새 게임·이어하기로 실제 플레이에 들어갈 때 호출한다.
+        /// </summary>
+        private void ResetTrailerState()
+        {
+            if (_autoPlayRoutine != null)
+            {
+                StopCoroutine(_autoPlayRoutine);
+                _autoPlayRoutine = null;
+            }
+            _autoPlaySession = false;
+            _trailerRecordingMode = false;
+            _trailerCollectingEvidence = false;
+            _trailerCameraPoseCaptured = false;
+            _camPitch = DefaultCamPitch;
+            _camDistance = DefaultCamDistance;
+            RestoreTrailerAudio();
+            if (_autoPlayDiagnosticsActive)
+                EndAutoPlayDiagnostics("실제 플레이 세션으로 전환");
+        }
+
         private void MuteTrailerAudio()
         {
             if (_trailerAudioMuted) return;
@@ -2432,6 +2453,9 @@ namespace CaseFileOmission.Playtest
                 _trailerCameraPoseCaptured = false;
                 _autoPlaySession = false;
                 RestoreTrailerAudio();
+                // StopCoroutine은 코루틴의 finally를 실행하지 않으므로 열려 있던 보고서 창·대화창도 여기서 닫는다.
+                CloseWindow();
+                _field.CloseDialogue();
                 Ui.Clear(_modalLayer);
                 _transitionFade?.gameObject.SetActive(false);
                 EndAutoPlayDiagnostics("트레일러 자동 재생 사용자 중단");
@@ -4027,9 +4051,10 @@ namespace CaseFileOmission.Playtest
         // ───────────────────────── 현장 이동(WASD)·카메라(마우스) ─────────────────────────
 
         // 사용자 지정 2026-11-23: 캐릭터 뒤 가까운 낮은 시점(보내 준 장면 기준), 위아래도 다시 움직이고 회전은 조금 느리게.
-        private float _camDistance = 2.8f;
+        private const float DefaultCamDistance = 2.8f, DefaultCamPitch = 25f;
+        private float _camDistance = DefaultCamDistance;
         private float _camYaw;
-        private float _camPitch = 25f;
+        private float _camPitch = DefaultCamPitch;
         private const float CamPitchMin = 18f, CamPitchMax = 32f;
         private const float MouseLookSensitivity = 0.12f; // 도/픽셀
         // CapsuleCollider 컴포넌트를 추가하지 않는다. 기존 이동 때 사용하던 OverlapCapsule 물리 질의의 크기다.

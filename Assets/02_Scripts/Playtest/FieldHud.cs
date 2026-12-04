@@ -99,6 +99,10 @@ namespace CaseFileOmission.Playtest
         public const float NamePlateRange = 3f;
         /// <summary>상태 아이콘 표시 거리. 09 §2 "초기 테스트용 제안값 5 m(미확정)".</summary>
         public const float StatusIconRange = 5f;
+        /// <summary>인물 이름 띠 높이(말 바닥에서, m). 얼굴 스프라이트(BoardView.FaceRaise로 올림) 바로 위.</summary>
+        private const float PersonNameHeight = 1.25f;
+        /// <summary>이름 띠 화면 높이(px). 상태 아이콘은 띠 위쪽 끝에 올린다.</summary>
+        private const float NamePlateHeight = 54f;
 
         private static readonly Color PaperColor = new Color(0.86f, 0.80f, 0.66f, 0.95f);
         private static readonly Color InkColor = new Color(0.16f, 0.12f, 0.10f, 1f);
@@ -363,7 +367,7 @@ namespace CaseFileOmission.Playtest
             for (int i = 0; i < names.Count; i++)
             {
                 var plate = Plate(i);
-                bool shown = Place(cam, plate, names[i].Position + Vector3.up * (names[i].IsPerson ? 1.25f : 0.65f));
+                bool shown = Place(cam, plate, names[i].Position + Vector3.up * (names[i].IsPerson ? PersonNameHeight : 0.65f));
                 plate.gameObject.SetActive(shown);
                 if (!shown) continue;
                 plate.GetComponent<RawImage>().texture = names[i].IsPerson ? _art.PersonNamePlate : _art.ItemNamePlate;
@@ -385,7 +389,9 @@ namespace CaseFileOmission.Playtest
             {
                 var icon = Icon(i);
                 var bubble = (RectTransform)icon.transform.parent;
-                bool shown = statusIcons[i].tex != null && Place(cam, bubble, statusIcons[i].pos + Vector3.up * 1.2f);
+                // 사용자 지정 2026-12-04: 아래에서부터 얼굴 → 이름 띠 → 상태 아이콘 순서. 이름 띠와 같은 높이에서 띠 위쪽으로 올린다.
+                bool shown = statusIcons[i].tex != null && Place(cam, bubble, statusIcons[i].pos + Vector3.up * PersonNameHeight);
+                if (shown) bubble.anchoredPosition += new Vector2(0, NamePlateHeight * 0.5f + 4f);
                 bubble.gameObject.SetActive(shown);
                 icon.texture = statusIcons[i].tex;
             }
@@ -414,7 +420,7 @@ namespace CaseFileOmission.Playtest
             {
                 var rt = Ui.Rect(_worldLayer, "NamePlate");
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(240, 54);
+                rt.sizeDelta = new Vector2(240, NamePlateHeight);
                 var raw = rt.gameObject.AddComponent<RawImage>();
                 raw.uvRect = new Rect(0.02f, 0.38f, 0.96f, 0.26f); // 시안의 붓 자국 띠 부분만
                 raw.raycastTarget = false;

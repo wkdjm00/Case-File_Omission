@@ -398,11 +398,11 @@ namespace CaseFileOmission.ContractContent
                 else
                 {
                     // 04 AI 계약 §6 LOCATION_ACCESS·EVIDENCE_TRACE: 조사 자료가 놓인 대상은 그 방의 대상이어야 하고,
-                    // 방은 현관 홀(시작 공간)에서 실제로 갈 수 있어야 한다.
+                    // 방은 출입 장소(중앙 복도, 현관 홀 대체)에서 실제로 갈 수 있어야 한다.
                     if (m.ObjectId != null && CaseCatalog.ObjectRoom(m.ObjectId) is string objectRoom && objectRoom != m.RoomId)
                         Add(ContractValidationErrorCode.CLUE_UNREACHABLE);
-                    if (m.RoomId != HouseLayoutFactory.EntranceHall && rooms.RoomExists(HouseLayoutFactory.EntranceHall)
-                        && rooms.FindPath(HouseLayoutFactory.EntranceHall, m.RoomId) == null)
+                    if (m.RoomId != HouseLayoutFactory.DepartureRoom && rooms.RoomExists(HouseLayoutFactory.DepartureRoom)
+                        && rooms.FindPath(HouseLayoutFactory.DepartureRoom, m.RoomId) == null)
                         Add(ContractValidationErrorCode.CLUE_UNREACHABLE);
                 }
 

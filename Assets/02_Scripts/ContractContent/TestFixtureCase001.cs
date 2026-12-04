@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using CaseFileOmission.Contracts;
 using CaseFileOmission.Core;
 using CaseFileOmission.Evidence;
@@ -13,7 +13,7 @@ namespace CaseFileOmission.ContractContent
     /// 대표 폭행·상해(REP-SUB-ASS-01) → 실제 실종(ACT-SUB-MIS-01, 자발적 이탈). 모든 값은 TEST_TEMP이며 Editor/Development 빌드 전용,
     /// 정식 세계관 사건이 아니다. 출시 빌드에서 fallback으로 쓰지 않는다.
     /// 원문의 테스트 시각은 07:00 사건 → 08:00 인계라 시간표 0분 = 07:00, 조사 시작 세계 시각 = 1984-12-03 08:00.
-    /// 원문 값: seed 1984111301, 배정 경찰 POLICE_C, METHOD-01·TOOL-00, CONCEAL-00, 조직 조건 없음, 플레이어 시작 ROOM_ENTRANCE_HALL.
+    /// 원문 값: seed 1984111301, 배정 경찰 POLICE_C, METHOD-01·TOOL-00, CONCEAL-00, 조직 조건 없음, 플레이어 시작 ROOM_ENTRANCE_HALL(현관 홀 삭제 뒤 출입 장소인 중앙 복도로 대체).
     /// 문단 02 해금은 「무작위」 2026-11-12 보완(EV-01∧EV-02 / EV-03 / 문단 01 완료)의 세 경로를 쓴다.
     /// </summary>
     public static class TestFixtureCase001
@@ -42,7 +42,7 @@ namespace CaseFileOmission.ContractContent
                 IncidentClockMinute = 7 * 60,
                 HandoverDayOffset = 0,
                 InvestigationStartMinuteOverride = 8 * 60,
-                PlayerStartRoomId = HouseLayoutFactory.EntranceHall
+                PlayerStartRoomId = HouseLayoutFactory.DepartureRoom
             };
             var truth = c.Truth;
             truth.PerpetratorId = NpcA;     // 선행 폭행의 가해자(실종 자체에는 가해자 없음 — 자발적 이탈)
@@ -68,7 +68,7 @@ namespace CaseFileOmission.ContractContent
             var rooms = HouseLayoutFactory.CreateStandardHouse();
             var occupancy = new RoomOccupancyTracker(rooms);
 
-            // 시간순 실제 진실(원문 표): 07:00 폭행(침실) → 07:20 신고·경찰 부상 확인 → 07:45 P가 현관 홀로 스스로 떠남(W 목격) → 08:00 인계.
+            // 시간순 실제 진실(원문 표): 07:00 폭행(침실) → 07:20 신고·경찰 부상 확인 → 07:45 P가 중앙 복도(출입 장소)로 스스로 떠남(W 목격) → 08:00 인계.
             var t = new ContractTimeline
             {
                 ContractId = ContractId,
@@ -83,13 +83,13 @@ namespace CaseFileOmission.ContractContent
             var assault = Event(t, TimelineEventKind.CoreIncident, 0, 10, HouseLayoutFactory.Bedroom, NpcA, NpcP);
             var report = Event(t, TimelineEventKind.DiscoveryOrReport, 20, 30, HouseLayoutFactory.Bedroom, NpcP);
             report.CauseEventIds.Add(assault.EventId);
-            var departure = Event(t, TimelineEventKind.Aftermath, 40, 50, HouseLayoutFactory.EntranceHall, NpcP);
+            var departure = Event(t, TimelineEventKind.Aftermath, 40, 50, HouseLayoutFactory.DepartureRoom, NpcP);
             departure.CauseEventIds.Add(assault.EventId);
             foreach (var e in t.Events) truth.TimelineEvents.Add(e.EventId);
 
             AddSchedule(t, NpcA, HouseLayoutFactory.Bedroom, 0, 20, HouseLayoutFactory.Reception, 120);
-            AddSchedule(t, NpcW, HouseLayoutFactory.Reception, 0, 40, HouseLayoutFactory.EntranceHall, 50, HouseLayoutFactory.Reception, 120);
-            AddSchedule(t, NpcP, HouseLayoutFactory.Bedroom, 0, 40, HouseLayoutFactory.EntranceHall, 50);
+            AddSchedule(t, NpcW, HouseLayoutFactory.Reception, 0, 40, HouseLayoutFactory.DepartureRoom, 50, HouseLayoutFactory.Reception, 120);
+            AddSchedule(t, NpcP, HouseLayoutFactory.Bedroom, 0, 40, HouseLayoutFactory.DepartureRoom, 50);
 
             // 지식(원문 인물 표)
             Grant(t, NpcA, assault.InfoId, InfoAcquisitionPath.OwnAction, 0, assault.EventId);
@@ -103,7 +103,7 @@ namespace CaseFileOmission.ContractContent
                 if (g.Path == InfoAcquisitionPath.DirectWitness && g.SourceEventId != null) npc.MarkWitnessed(g.SourceEventId);
             }
 
-            // 공간(원문 표): A·W·POLICE_C는 응접실, P는 장면에 배치하지 않음(실종). 플레이어는 현관 홀에서 시작(수락 시 배치).
+            // 공간(원문 표): A·W·POLICE_C는 응접실, P는 장면에 배치하지 않음(실종). 플레이어는 중앙 복도에서 시작(수락 시 배치).
             occupancy.PlaceAt(NpcA, HouseLayoutFactory.Reception);
             occupancy.PlaceAt(NpcW, HouseLayoutFactory.Reception);
 
@@ -113,16 +113,16 @@ namespace CaseFileOmission.ContractContent
             built.Materials.Add(new EvidenceMaterial
             {
                 MaterialId = Ev(1), ContractId = ContractId, Format = ClueFormat.Testimony, SourceNpcId = NpcW,
-                Acquisition = MaterialAcquisition.TalkToNpc, AboutEventId = departure.EventId, AboutMinute = 40, AboutRoomId = HouseLayoutFactory.EntranceHall,
+                Acquisition = MaterialAcquisition.TalkToNpc, AboutEventId = departure.EventId, AboutMinute = 40, AboutRoomId = HouseLayoutFactory.DepartureRoom,
                 StatedInfoIds = { departure.InfoId },
-                Title = "W(TEST)의 목격 진술", Content = "W(TEST): \"07:40쯤 P가 혼자 현관으로 나가는 걸 봤어요. 아무하고도 같이 있지 않았어요.\""
+                Title = "W(TEST)의 목격 진술", Content = "W(TEST): \"07:40쯤 P가 혼자 복도로 나가 집을 떠나는 걸 봤어요. 아무하고도 같이 있지 않았어요.\""
             });
             built.Materials.Add(new EvidenceMaterial
             {
-                MaterialId = Ev(2), ContractId = ContractId, Format = ClueFormat.PhysicalObject, RoomId = HouseLayoutFactory.EntranceHall,
-                ObjectId = CaseCatalog.ObjectId(HouseLayoutFactory.EntranceHall, "신발"), Acquisition = MaterialAcquisition.InvestigateRoom,
-                AboutEventId = departure.EventId, AboutMinute = 40, AboutRoomId = HouseLayoutFactory.EntranceHall, StatedInfoIds = { departure.InfoId },
-                Title = "현관의 출입·개인 물품 상태", Content = "현관 옷걸이에서 P의 외투가, 신발장에서 P의 신발이 함께 사라졌다. 스스로 외출할 때처럼 챙겨 간 흔적이다."
+                MaterialId = Ev(2), ContractId = ContractId, Format = ClueFormat.PhysicalObject, RoomId = HouseLayoutFactory.DepartureRoom,
+                ObjectId = CaseCatalog.ObjectId(HouseLayoutFactory.DepartureRoom, "이동 흔적"), Acquisition = MaterialAcquisition.InvestigateRoom,
+                AboutEventId = departure.EventId, AboutMinute = 40, AboutRoomId = HouseLayoutFactory.DepartureRoom, StatedInfoIds = { departure.InfoId },
+                Title = "출입 동선의 개인 물품 흔적", Content = "복도에 P의 외투와 신발을 챙겨 나간 흔적이 남아 있다. 스스로 외출할 때처럼 챙겨 간 흔적이다."
             });
             built.Materials.Add(new EvidenceMaterial
             {

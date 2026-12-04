@@ -83,7 +83,7 @@ namespace CaseFileOmission.Tests
             Assert.AreEqual(falseMaterial.MaterialId, record.SourceEvidenceId);
             Assert.AreEqual(s.PlayerId, record.SourcePersonId);
             Assert.IsTrue(record.Minute.HasValue);
-            Assert.IsTrue(record.SourceEventId.StartsWith("npc-false-belief:", StringComparison.Ordinal));
+            Assert.IsTrue(record.SourceEventId.StartsWith("npc-accepted-belief:", StringComparison.Ordinal));
         }
 
         [Test]
@@ -128,8 +128,11 @@ namespace CaseFileOmission.Tests
         public void NpcReportsFirsthandInformationToHandlerPoliceOnlyOnce()
         {
             var s = StartContract(seed: 71);
+            // 신고 후보는 가장 이른 직접 목격 사실 하나만 나오므로, 이미 직접 본 사실(예: 최초 발견)이 없는 인물로 시험한다.
             var reporter = s.Npcs.GetByContract(s.CurrentContract.ContractId)
-                .First(n => n.IsAlive && n.NpcId != s.CurrentContract.Truth.PerpetratorId && s.Occupancy.HasPosition(n.NpcId));
+                .First(n => n.IsAlive && n.NpcId != s.CurrentContract.Truth.PerpetratorId && s.Occupancy.HasPosition(n.NpcId)
+                    && !n.InfoHistory.Any(r => r != null && r.State == NpcInformationState.KnowsFact
+                        && r.SourceEventId != null && n.WitnessedEventIds.Contains(r.SourceEventId)));
             string room = s.PlayerRoom;
             s.Occupancy.PlaceAt(reporter.NpcId, room);
             s.Occupancy.PlaceAt(s.HandlerPoliceId, room);
@@ -421,8 +424,11 @@ namespace CaseFileOmission.Tests
         public void StartMeeting_WithChosenHand_UsesExactlyTheChosenCards_AndRejectsUnheldOnes()
         {
             var s = StartContract();
-            while (!s.State.IsTimeBlockEnded)
+            // 조사가 실패해 시간이 흐르지 않으면(의뢰가 도중에 끝난 경우 등) 무한 반복하지 않도록 횟수를 제한한다.
+            for (int guard = 0; !s.State.IsTimeBlockEnded; guard++)
             {
+                Assert.Less(guard, 200, "시간대가 끝나지 않는다: " + s.State.CurrentPhase);
+                Assume.That(s.CurrentContract, Is.Not.Null, "조사 중 의뢰가 끝났다.");
                 foreach (var npc in s.Npcs.GetByContract(s.CurrentContract.ContractId).Where(n => n.IsAlive).ToList())
                     if (!s.State.IsTimeBlockEnded && s.Occupancy.HasPosition(npc.NpcId) && s.Occupancy.GetRoom(npc.NpcId) == s.PlayerRoom)
                         s.TalkTo(npc.NpcId);

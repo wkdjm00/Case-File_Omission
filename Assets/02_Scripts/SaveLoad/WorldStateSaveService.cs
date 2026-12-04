@@ -236,6 +236,9 @@ namespace CaseFileOmission.SaveLoad
             RestoreEvents(data.GlobalEvents, t.EventLog, logger);
             RestoreContract(data.Contract, t, logger);
             RestoreCampaign(data.Campaign, t, logger);
+            // 경찰·NPC가 직접 확보한 자료(신고 자료·시신 등)는 플레이어 단서 저장소에 없고 캠페인 자료로 복원되므로,
+            // 보유 목록은 캠페인 자료까지 되살린 뒤에 검증한다.
+            RestoreHoldings(data.Evidence, t, logger);
         }
 
         // ───────────────────────── Contract / Campaign ─────────────────────────
@@ -814,36 +817,41 @@ namespace CaseFileOmission.SaveLoad
                     });
                 }
             }
+        }
 
-            if (t.Capacity != null)
+        /// <summary>인물별 직접 보유 단서. 플레이어 단서이거나 의뢰 자료(캠페인 동적 자료 포함)로 있는 것만 되살린다.</summary>
+        private static void RestoreHoldings(EvidenceSaveData data, WorldStateTargets t, GameLogger logger)
+        {
+            if (data == null || t.Capacity == null) return;
+            foreach (var h in data.Holdings ?? Array.Empty<HolderHoldingDto>())
             {
-                foreach (var h in data.Holdings ?? Array.Empty<HolderHoldingDto>())
+                if (h == null || string.IsNullOrEmpty(h.HolderId) || !IsDefined(h.HolderType))
                 {
-                    if (h == null || string.IsNullOrEmpty(h.HolderId) || !IsDefined(h.HolderType))
-                    {
-                        Log(logger, "SAVE_INVALID_HOLDING", "보유자 정보가 잘못된 항목을 건너뜁니다.");
-                        continue;
-                    }
-
-                    var valid = new List<string>();
-                    foreach (var clueId in h.ClueIds ?? Array.Empty<string>())
-                    {
-                        if (ClueKnown(t, clueId))
-                            valid.Add(clueId);
-                        else
-                            Log(logger, "SAVE_UNKNOWN_CLUE_ID", $"보유자 '{h.HolderId}'의 알 수 없는 단서를 건너뜁니다.", clueId: clueId);
-                    }
-
-                    int accepted = t.Capacity.RestoreHoldings(h.HolderId, h.HolderType, valid);
-                    if (accepted < valid.Distinct().Count())
-                        Log(logger, "SAVE_HOLDING_OVER_LIMIT", $"보유자 '{h.HolderId}'의 저장값이 보유 한도를 넘어 한도까지만 복원합니다.");
+                    Log(logger, "SAVE_INVALID_HOLDING", "보유자 정보가 잘못된 항목을 건너뜁니다.");
+                    continue;
                 }
+
+                var valid = new List<string>();
+                foreach (var clueId in h.ClueIds ?? Array.Empty<string>())
+                {
+                    if (ClueKnown(t, clueId) || MaterialKnown(t, clueId))
+                        valid.Add(clueId);
+                    else
+                        Log(logger, "SAVE_UNKNOWN_CLUE_ID", $"보유자 '{h.HolderId}'의 알 수 없는 단서를 건너뜁니다.", clueId: clueId);
+                }
+
+                int accepted = t.Capacity.RestoreHoldings(h.HolderId, h.HolderType, valid);
+                if (accepted < valid.Distinct().Count())
+                    Log(logger, "SAVE_HOLDING_OVER_LIMIT", $"보유자 '{h.HolderId}'의 저장값이 보유 한도를 넘어 한도까지만 복원합니다.");
             }
         }
 
         /// <summary>단서 저장소가 없으면 참조 검증을 할 수 없으므로 통과시킨다.</summary>
         private static bool ClueKnown(WorldStateTargets t, string clueId) =>
             !string.IsNullOrEmpty(clueId) && (t.Clues == null || t.Clues.Exists(clueId));
+
+        private static bool MaterialKnown(WorldStateTargets t, string clueId) =>
+            !string.IsNullOrEmpty(clueId) && t.Materials != null && t.Materials.Any(m => m != null && m.MaterialId == clueId);
 
         // ───────────────────────── NPC ─────────────────────────
 

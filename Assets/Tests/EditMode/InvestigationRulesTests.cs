@@ -437,7 +437,7 @@ namespace CaseFileOmission.Tests
             Assert.AreEqual(Contracts.CrimeType.AssaultInjury, c.PoliceCrimeType);
             Assert.AreEqual(Contracts.CrimeType.Missing, c.PrimaryCrimeType);
             Assert.AreEqual(Police.PoliceRoster.PoliceC, c.HandlerPoliceId);
-            Assert.AreEqual(HouseLayoutFactory.EntranceHall, s.PlayerRoom);
+            Assert.AreEqual(HouseLayoutFactory.DepartureRoom, s.PlayerRoom, "현관 홀 대신 출입 장소(중앙 복도)에서 시작");
             Assert.AreEqual(8 * 60, s.WorldMinute, "1984-12-03 08:00");
             Assert.AreEqual(32, s.State.RemainingTimeSlots);
             Assert.IsFalse(s.Occupancy.HasPosition(TestFixtureCase001.NpcP), "P는 장면에 배치하지 않는다");

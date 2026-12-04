@@ -226,9 +226,9 @@ namespace CaseFileOmission.Tests
             var alibi = g.Materials.Materials.Single(m => m.IsFalseOrFabricated);
             var index = EvidenceMaterialGenerator.BuildContradictionIndex(g.Materials.Materials);
 
-            var witness = g.Registry.Get(Witness);
+            var witness = g.Registry.Get(Bystander);
             Assert.AreEqual(ContradictionLevel.Clear, index.Evaluate(alibi.MaterialId, witness.Knows),
-                "핵심 사건을 직접 본 인물은 거짓 알리바이와 모순되는 정보를 안다.");
+                "범행 시각 현장 쪽에 있던 우연한 목격자는 거짓 알리바이와 모순되는 정보를 안다.");
             Assert.AreEqual(ContradictionLevel.None, index.Evaluate(alibi.MaterialId, _ => false),
                 "반박 정보를 모르면 모순으로 보지 않는다.");
             Assert.AreEqual(ContradictionLevel.Clear,
@@ -244,7 +244,8 @@ namespace CaseFileOmission.Tests
             var alibi = g.Materials.Materials.Single(m => m.IsFalseOrFabricated);
             var index = EvidenceMaterialGenerator.BuildContradictionIndex(g.Materials.Materials);
 
-            var judge = new NpcCardJudge(g.Registry.Get(Witness), new NpcRelationshipStore(),
+            // 거짓 알리바이를 반박할 정보는 범행 시각 현장 쪽에 있던 우연한 목격자가 안다(최초 발견자는 모름).
+            var judge = new NpcCardJudge(g.Registry.Get(Bystander), new NpcRelationshipStore(),
                 new LieDetectionService(new ClueRepository(), new Random(1)), index);
             var judgement = judge.Judge(new CardJudgementInput { PresenterId = "player", ClueId = alibi.MaterialId });
 

@@ -15,6 +15,7 @@ namespace CaseFileOmission.Tests
         internal const string Perp = "c1-perp";
         internal const string Victim = "c1-victim";
         internal const string Witness = "c1-witness";
+        internal const string Bystander = "c1-bystander";
         internal const string RelatedA = "c1-related-a";
         internal const string RelatedB = "c1-related-b";
 
@@ -30,7 +31,10 @@ namespace CaseFileOmission.Tests
             registry.Add(new NpcState(Perp, ContractId, NpcActualRole.Perpetrator, NpcPersonality.Greedy));
             registry.Add(new NpcState(Victim, ContractId, NpcActualRole.Victim, NpcPersonality.Timid));
             if (includeWitness)
+            {
                 registry.Add(new NpcState(Witness, ContractId, NpcActualRole.Witness, NpcPersonality.Suspicious));
+                registry.Add(new NpcState(Bystander, ContractId, NpcActualRole.Bystander, NpcPersonality.Dependent));
+            }
             if (includeRelated)
             {
                 registry.Add(new NpcState(RelatedA, ContractId, NpcActualRole.CaseRelatedA, NpcPersonality.Secretive));
@@ -143,7 +147,11 @@ namespace CaseFileOmission.Tests
 
             Assert.GreaterOrEqual(timelines.Select(t => t.SceneRoomId).Distinct().Count(), 3, "현장 방이 다양해야 한다.");
             Assert.GreaterOrEqual(timelines.Select(t => t.CoreIncident.StartMinute).Distinct().Count(), 3, "사건 시각이 다양해야 한다.");
-            Assert.GreaterOrEqual(timelines.Select(t => t.Discovery.ParticipantIds[0]).Distinct().Count(), 2, "발견자가 다양해야 한다.");
+            // 최초 발견자는 Witness 역할 한 명으로 고정이므로, 발견 시각이 다양한지만 본다.
+            Assert.IsTrue(timelines.All(t => t.Discovery.ParticipantIds[0] == Witness), "최초 발견자는 Witness 역할이다.");
+            Assert.GreaterOrEqual(timelines.Select(t => t.Discovery.StartMinute).Distinct().Count(), 3, "발견 시각이 다양해야 한다.");
+            Assert.IsTrue(timelines.All(t => t.GetRoomAt(Bystander, t.CoreIncident.StartMinute) == t.SceneRoomId),
+                "우연한 목격자는 범행 시각에 현장 쪽에 있다.");
 
             string Signature(ContractTimeline t) => string.Join("|", t.Schedules.OrderBy(p => p.Key)
                 .SelectMany(p => p.Value.Entries.Select(e => $"{p.Key}:{e.StartMinute}-{e.EndMinute}@{e.RoomId}")));
