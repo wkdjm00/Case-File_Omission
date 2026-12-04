@@ -526,31 +526,26 @@ namespace CaseFileOmission.Playtest
         /// <summary>오른쪽 위 탭: 단서 종류(사용자 지정 2026-12-01). 고른 탭은 「단서목록_선택」, 나머지는 「단서목록_선택X」 이미지.</summary>
         private void BuildTabs(RectTransform root)
         {
-            // 기록·증언·물증은 항상 단서 목록 종이의 위쪽에 둔다.
+            // 기록·증언·물증 탭은 시안 위치대로 단서 목록 종이 윗변(y 112)에 붙여 둔다(사용자 시안 2026-12-04).
             var kinds = new[] { ClueFormat.Document, ClueFormat.Testimony, ClueFormat.PhysicalObject };
-            const float x0 = 727f;
-            const float width = 138f;
-            const float gap = 5f;
-            const float top = 64f;
+            const float x0 = 728f, width = 112f, gap = 6f;
             for (int i = 0; i < kinds.Length; i++)
-                TabButton(root, FormatName(kinds[i]), kinds[i],
-                    x0 + i * (width + gap), x0 + i * (width + gap) + width, top, top + 44f);
+                TabButton(root, FormatName(kinds[i]), kinds[i], x0 + i * (width + gap), x0 + i * (width + gap) + width);
         }
 
-        private void TabButton(RectTransform root, string label, ClueFormat tab, float x0, float x1, float y0, float y1)
+        private void TabButton(RectTransform root, string label, ClueFormat tab, float x0, float x1)
         {
             bool active = _tab == tab;
-            var rt = Mock(root, "Tab:" + label, x0, y0, x1, y1);
-            var shadow = rt.gameObject.AddComponent<Shadow>();
-            shadow.effectDistance = new Vector2(1.5f, -1.5f);
-            shadow.effectColor = new Color(0, 0, 0, 0.18f);
-            // 선택 상태도 붉은 테두리 대신 종이색과 짙은 잉크 명도로만 구분한다.
+            // 고른 탭은 종이 쪽으로 조금 내려와 종이에 겹쳐 붙어 보이게 하고, 나머지도 종이 윗변에 닿게 둔다.
+            var rt = Mock(root, "Tab:" + label, x0, active ? 80 : 84, x1, active ? 116 : 113);
+            var tex = active && Art.ReportItemSelected != null ? Art.ReportItemSelected : Art.ReportItem;
             Graphic g;
-            if (Art.ReportItem != null)
+            if (tex != null)
             {
                 var raw = rt.gameObject.AddComponent<RawImage>();
-                raw.texture = Art.ReportItem;
+                raw.texture = tex;
                 raw.uvRect = StripUv;
+                if (!active) raw.color = new Color(0.86f, 0.84f, 0.80f, 1f); // 고르지 않은 탭은 조금 어둡게
                 g = raw;
             }
             else
@@ -746,12 +741,15 @@ namespace CaseFileOmission.Playtest
                 return;
             }
 
-            // 일반 보고서 화면의 기존 배치는 유지한다.
-            var normalNotebook = Sheet(Mock(root, "ClueDetail", 880, 437, 1340, 742), Art.ReportDetail, DetailUv, TabPaper);
+            // 일반 보고서 화면: 시안 위치(사용자 시안 2026-12-04). 펼친 노트는 단서 목록 아래(730~1192),
+            // 오른쪽 장 = 단서 상세 설명, 왼쪽 장 아래(사진 밑) = 출처·상태·행동 버튼.
+            var normalNotebook = Sheet(Mock(root, "ClueDetail", 730, 437, 1192, 742), Art.ReportDetail, DetailUv, TabPaper);
+            float nx(float x) => (x - 730) / (1192 - 730);
+            float ny(float y) => 1 - (y - 437) / (742 - 437);
             var normalHeading = Ui.Label(normalNotebook, "단서 상세 설명", 20, InkDim, TextAnchor.MiddleLeft);
-            Ui.Anchor(normalHeading.rectTransform, 0.17f, 0.86f, 0.96f, 0.97f);
-            var normalDetail = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Detail"),
-                0.17f, 0.05f, 0.96f, 0.83f), new Color(0, 0, 0, 0));
+            Ui.Anchor(normalHeading.rectTransform, nx(968), ny(478), nx(1150), ny(452));
+            var normalDetail = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Detail"), nx(962), ny(728), nx(1178), ny(480)), new Color(0, 0, 0, 0));
+            var normalSide = Ui.Scroll(Ui.Anchor(Ui.Rect(normalNotebook, "Source"), nx(742), ny(730), nx(946), ny(592)), new Color(0, 0, 0, 0));
 
             var normalPhoto = Sheet(Mock(root, "CluePhoto", 712, 345, 916, 582), Art.ReportPhoto, PhotoUv, TabPaper);
             normalPhoto.localRotation = Quaternion.Euler(0, 0, 2f);
@@ -788,10 +786,10 @@ namespace CaseFileOmission.Playtest
             Ui.Line(normalDetail, PlaytestTexts.MaterialTitle(s, _selectedClue), 19, Ink);
             Ui.Line(normalDetail, BuildMaterialDetails(s, _selectedClue), 16, Ink);
             if (normalRecord.WorldState != ClueWorldState.HeldByPlayer)
-                Ui.Line(normalDetail, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
+                Ui.Line(normalSide, "현장에 내려놓음(보고서 기록은 유지)", 15, InkDim);
             if (normalRecord.ConfirmedByPoliceIds.Count > 0)
-                Ui.Line(normalDetail, "담당 경찰이 내용을 확인한 자료", 15, InkDim);
-            BuildClueActions(normalDetail, s, _selectedClue);
+                Ui.Line(normalSide, "담당 경찰이 내용을 확인한 자료", 15, InkDim);
+            BuildClueActions(normalSide, s, _selectedClue);
         }
 
         /// <summary>단서 화면에 표시되는 원문과 획득 정보를 모은다. 내부 추론용 진실 메모는 노출하지 않는다.</summary>

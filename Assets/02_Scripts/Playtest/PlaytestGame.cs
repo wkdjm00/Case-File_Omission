@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -238,7 +238,8 @@ namespace CaseFileOmission.Playtest
             _videoCaptionGroup = captionLayer.gameObject.AddComponent<CanvasGroup>();
             _videoCaptionGroup.blocksRaycasts = false;
             _videoCaptionGroup.interactable = false;
-            var captionBand = Ui.Anchor(Ui.Panel(captionLayer, "Band", new Color(0f, 0f, 0f, 0.62f)), 0.16f, 0.055f, 0.84f, 0.145f);
+            // 화면 아래는 대화창·손패가 쓰므로, 자막은 위쪽 HUD 바로 아래(녹화 중에는 뜨지 않는 알림 자리)에 둔다.
+            var captionBand = Ui.Anchor(Ui.Panel(captionLayer, "Band", new Color(0f, 0f, 0f, 0.62f)), 0.16f, 0.68f, 0.84f, 0.765f);
             var bandImage = captionBand.GetComponent<Image>();
             if (bandImage != null) bandImage.raycastTarget = false;
             _videoCaptionText = Ui.Label(captionBand, "", 30, new Color(0.96f, 0.94f, 0.88f), TextAnchor.MiddleCenter);
@@ -2553,6 +2554,13 @@ namespace CaseFileOmission.Playtest
         /// <summary>F8 영상의 암전 중 증거 수집을 빠르게 돌리는 게임 시간 배율.</summary>
         private const float TrailerHiddenTimeScale = 20f;
 
+        /// <summary>
+        /// F8 영상의 연출용 대기. 화면이 보일 때는 실제 시간만큼 기다리고, 암전 중 증거 수집 동안에는 한 프레임만 쉰다
+        /// (아무도 보지 않는 대화 넘기기·걷기 뒤 대기가 검은 화면을 길게 늘리지 않게).
+        /// </summary>
+        private object TrailerHold(float seconds) =>
+            _trailerCollectingEvidence ? null : new WaitForSecondsRealtime(seconds);
+
         private void ResetTrailerState()
         {
             VideoRecordingHooks.RequestStop();
@@ -2711,23 +2719,18 @@ namespace CaseFileOmission.Playtest
             {
                 // 도입부: 검은 화면에 짧은 배경 문구가 나오고, 사무실이 서서히 드러난다.
                 yield return ShowTrailerBlackText(
-                    @"형의 가족이 죽었다.
-사건은 사고로 처리됐다.
+                    @"나는 경찰의 비밀 정보원이다.
+형의 가족이 죽었고, 사건은 사고로 처리됐다.
 
-하지만 기록은 내 기억과 달랐다.
-진실을 알고 싶었지만, 아무도 내 말을 듣지 않았다.
+하지만 내게 들어온 단서들은
+그 기록이 거짓이라고 말하고 있었다.
 
-그러던 날, 한 조직이 나를 찾아왔다.
-범죄를 감추고 경찰이 진실에서 멀어지게 하는 일이었다.
+그때 한 조직이 찾아왔다.
+범죄를 감추고, 경찰을 진실에서 멀어지게 하는 일.
 
-대가는 하나였다.
-그들의 일을 해 주면, 형의 가족 사건에 대한 단서를 넘겨주겠다고.
+대가는 형의 가족 사건에 대한 단서였다.
 
-나는 형의 가족에게 무슨 일이 있었는지 알아내기 위해
-그들의 제안을 받아들였다.
-
-그날부터 나는 사건을 해결하는 사람이 아니라,
-사건이 어떻게 기록될지 결정하는 사람이 되었다.",
+그날부터 나는 사건이 어떻게 기록될지 결정하는 사람이 되었다.",
                     2.8f, 0f, 2.5f, false, revealBackgroundAfterText: true);
 
                 // 조직 전화 장면: 실제 전화 UI와 수화기 연출을 보여 주고, 트레일러에서는 첫 번째 선택으로 의뢰를 수락한다.
@@ -2786,7 +2789,7 @@ namespace CaseFileOmission.Playtest
                             Session.Clues.GetAllClueIds(Session.CurrentContract.ContractId), StringComparer.Ordinal);
                         ObjectInteraction(clueObjectId);
                         if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
-                            yield return AdvanceTrailerDialogue(0.85f, 0);
+                            yield return AdvanceTrailerDialogue(1.6f, 0);
                         else
                             yield return new WaitForSecondsRealtime(0.55f);
 
@@ -3063,7 +3066,7 @@ namespace CaseFileOmission.Playtest
             if (away.sqrMagnitude < 0.001f) away = Vector3.right;
             Board.WalkPlayerTo(session, npcPosition.Value + away.normalized * 1.05f, roomId);
             yield return WaitForTrailerPlayerMovement();
-            yield return new WaitForSecondsRealtime(0.55f);
+            yield return TrailerHold(0.55f);
 
             // 다가간 그대로 실제 NPC 대화로 이어진다(암전으로 끊지 않는다).
             // NPC가 다른 사람과 대화 중일 때는 실제 선택지 중 「말을 건다」를 선택한다.
@@ -3072,11 +3075,11 @@ namespace CaseFileOmission.Playtest
             if (exchangeCount > 0 && _field.DialogueOpen && _field.ActiveChoiceCount > 0)
             {
                 int talkChoice = session.State.RemainingTimeSlots >= GameSession.OverhearCost ? 1 : 0;
-                yield return AdvanceTrailerDialogue(0.85f, talkChoice);
+                yield return AdvanceTrailerDialogue(1.6f, talkChoice);
             }
 
             if (_field.DialogueOpen)
-                yield return AdvanceTrailerDialogue(1.15f);
+                yield return AdvanceTrailerDialogue(2.4f);
         }
 
         /// <summary>아직 조사하지 않은 실제 현장 오브젝트의 ID와 방을 찾는다.</summary>
@@ -3188,7 +3191,7 @@ namespace CaseFileOmission.Playtest
 
                     // 짧은 문장은 짧게, 긴 문장은 조금 더 오래 보여 준다.
                     float paragraphHold = Mathf.Clamp(paragraphs[i].Length * 0.04f, 0.8f, 2.0f);
-                    yield return new WaitForSecondsRealtime(paragraphHold);
+                    yield return TrailerHold(paragraphHold);
 
                     if (i < paragraphs.Length - 1)
                     {
@@ -3203,7 +3206,7 @@ namespace CaseFileOmission.Playtest
                 }
 
                 // 마지막 단락도 완전히 읽을 수 있도록 기존 도입부 유지 시간을 추가한다.
-                yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
+                yield return TrailerHold(Mathf.Max(0f, holdAfter));
 
                 // 마지막 글자도 사라진 뒤 검은 덮개만 서서히 투명해져 사무실을 드러낸다.
                 const float textFadeDuration = 0.75f;
@@ -3238,7 +3241,7 @@ namespace CaseFileOmission.Playtest
                 while (typewriter != null && typewriter.IsTyping
                     && Time.realtimeSinceStartup < typingDeadline)
                     yield return null;
-                yield return new WaitForSecondsRealtime(Mathf.Max(0f, holdAfter));
+                yield return TrailerHold(Mathf.Max(0f, holdAfter));
 
                 if (fadeOut > 0f)
                 {
@@ -3361,7 +3364,7 @@ namespace CaseFileOmission.Playtest
                     $"플레이어 걷기 경로 대기 시간이 지났습니다. position={piece.transform.position}; {AutoPlaySnapshot()}", true);
             }
 
-            float settleUntil = Time.realtimeSinceStartup + 0.22f;
+            float settleUntil = Time.realtimeSinceStartup + (_trailerCollectingEvidence ? 0f : 0.22f);
             while (Time.realtimeSinceStartup < settleUntil)
             {
                 yield return null;
@@ -3380,7 +3383,7 @@ namespace CaseFileOmission.Playtest
             if (Board != null && Board.IsAnyPieceMoving)
                 AutoPlayTrace("TRAILER_WORLD_MOVEMENT_TIMEOUT", "NPC·경찰 이동 애니메이션 대기 시간 초과. " + AutoPlaySnapshot(), true);
 
-            yield return new WaitForSecondsRealtime(0.2f);
+            yield return TrailerHold(0.2f);
         }
 
         /// <summary>월드 상호작용 지점에 화면 클릭 표시를 짧게 띄워 실제 클릭 타이밍이 보이게 한다.</summary>
@@ -3434,7 +3437,7 @@ namespace CaseFileOmission.Playtest
             int guard = 0;
             while (_field != null && _field.DialogueOpen && guard++ < 24)
             {
-                yield return new WaitForSecondsRealtime(pageHoldSeconds);
+                yield return TrailerHold(pageHoldSeconds);
                 if (!_field.DialogueOpen) yield break;
 
                 if (_field.ActiveChoiceCount > 0)
@@ -3448,15 +3451,15 @@ namespace CaseFileOmission.Playtest
                         for (int line = 0; line < selected && _field.DialogueOpen; line++)
                         {
                             _field.HighlightChoiceAt(line);
-                            yield return new WaitForSecondsRealtime(0.22f);
+                            yield return TrailerHold(0.22f);
                         }
                         if (!_field.DialogueOpen) yield break;
                         _field.HighlightChoiceAt(selected);
-                        yield return new WaitForSecondsRealtime(0.5f);
+                        yield return TrailerHold(0.5f);
                         if (!_field.DialogueOpen) yield break;
                     }
                     _field.SelectChoiceAt(selected);
-                    yield return new WaitForSecondsRealtime(0.25f);
+                    yield return TrailerHold(0.25f);
                     yield break;
                 }
 
@@ -3476,9 +3479,9 @@ namespace CaseFileOmission.Playtest
 
             OpenWindow(() => _report.OpenForTrailer(clueId));
             _trailerContractReportShown = true;
-            yield return new WaitForSecondsRealtime(2.6f);
+            yield return TrailerHold(4.5f);
             CloseWindow();
-            yield return new WaitForSecondsRealtime(0.25f);
+            yield return TrailerHold(0.25f);
         }
 
         /// <summary>한 방의 조사 오브젝트로 걸어가 실제 InvestigateObject 상호작용을 하고 새 단서를 보고서에서 확인한다.</summary>
@@ -3575,13 +3578,13 @@ namespace CaseFileOmission.Playtest
                 // 실제 조사 선택지 창을 화면에 먼저 보여 준 다음, 플레이어가 클릭한 것처럼 첫 선택지를 누른다.
                 if (_field.DialogueOpen && _field.ActiveChoiceCount > 0)
                 {
-                    yield return new WaitForSecondsRealtime(0.62f);
+                    yield return TrailerHold(0.62f);
                     _field.SelectChoiceAt(0);
-                    yield return new WaitForSecondsRealtime(0.28f);
+                    yield return TrailerHold(0.28f);
                 }
                 else
                 {
-                    yield return new WaitForSecondsRealtime(0.35f);
+                    yield return TrailerHold(0.35f);
                 }
                 var newClues = session.Clues.GetAllClueIds(session.CurrentContract.ContractId)
                     .Where(id => !before.Contains(id)).ToList();
@@ -3952,9 +3955,9 @@ namespace CaseFileOmission.Playtest
                     {
                         _trailerContractReportShown = true;
                         OpenWindow(() => _report.OpenForTrailer());
-                        yield return new WaitForSecondsRealtime(7.5f);
+                        yield return TrailerHold(7.5f);
                         CloseWindow();
-                        yield return new WaitForSecondsRealtime(0.8f);
+                        yield return TrailerHold(0.8f);
                     }
 
                     if (_trailerRecordingMode && !_trailerCollectingEvidence
