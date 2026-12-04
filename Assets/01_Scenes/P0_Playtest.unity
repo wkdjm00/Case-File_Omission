@@ -199,35 +199,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: CaseFileOmission.Playtest::CaseFileOmission.Playtest.DeskMood
   Volume: {fileID: 46320886}
   Lights: {fileID: 1897221033}
-  SunIntensity: 1.96
-  SunColor: {r: 0.92, g: 0.95, b: 1, a: 1}
-  SunEuler: {x: 50, y: 330, z: 0}
-  AmbientIntensity: 1.2
-  ReflectionIntensity: 0.9
-  PostExposure: 0.6
-  Contrast: 6
-  Saturation: -8
-  ColorFilter: {r: 0.93, g: 0.95, b: 1, a: 1}
-  ShadowTint: {r: 0.82, g: 0.88, b: 1.15, a: 1}
-  VignetteIntensity: 0.1
-  VignetteSmoothness: 0.5
-  BloomIntensity: 0.65
-  BloomThreshold: 0.85
-  FilmGrainIntensity: 0.1
-  TopSoftColor: {r: 1, g: 0.94, b: 0.85, a: 1}
-  TopSoftIntensity: 3.2
-  TopSoftRange: 7.2
-  WindowLightColor: {r: 0.86, g: 0.92, b: 1, a: 1}
-  WindowLightIntensity: 14
-  WindowLightRange: 14
-  WindowLightAngle: 88
-  LampLightColor: {r: 1, g: 0.82, b: 0.6, a: 1}
-  LampLightIntensity: 4.5
-  LampLightRange: 4
-  LampLightAngle: 120
-  FrontFillColor: {r: 1, g: 0.92, b: 0.82, a: 1}
-  FrontFillIntensity: 1.55
-  FrontFillRange: 5.8
 --- !u!4 &367194967
 Transform:
   m_ObjectHideFlags: 0
@@ -1621,7 +1592,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 1, g: 0.92, b: 0.82, a: 1}
-  m_Intensity: 0.85
+  m_Intensity: 0.34
   m_Range: 5.8
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
