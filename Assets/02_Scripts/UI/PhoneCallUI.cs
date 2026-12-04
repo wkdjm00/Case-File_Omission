@@ -219,6 +219,8 @@ namespace CaseFileOmission.UI
 
         private void Update()
         {
+            // 플레이 중 스크립트가 다시 컴파일되면 직렬화되지 않은 UI 참조가 비어 버린다. 그때는 오류를 반복하지 않고 멈춘다.
+            if (_wave == null) return;
             float dt = Time.unscaledDeltaTime;
             // 선택지를 기다리는 동안 화면의 다른 곳을 클릭해도 통화 단계는 진행하지 않는다.
             if (_choosing)
