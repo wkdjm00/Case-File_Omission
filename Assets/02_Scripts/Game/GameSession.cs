@@ -78,7 +78,6 @@ namespace CaseFileOmission.Game
         private readonly MainCaseClueRuleConfig _mainCaseRules;
         private readonly IAiContentProvider _aiProvider;
         private readonly ContractPipeline _pipeline;
-        private readonly FirearmResolver _firearmResolver;
         private readonly NpcPersuasionService _persuasion;
         private readonly ClueConfirmationRequestService _confirmation;
         private readonly MainCaseClueAcquisitionService _mainCaseClues;
@@ -113,6 +112,7 @@ namespace CaseFileOmission.Game
         /// <summary>물리적 증거·기록 조작 판정(기본 70%). 조작 가능 시점은 <see cref="IsPhysicalManipulationUnlocked"/>.</summary>
         public EvidenceManipulationOutcomeResolver PhysicalManipulation { get; }
         public EvidenceCapacityManager Capacity { get; } = new EvidenceCapacityManager();
+        // 구버전 저장 파일의 탄약 필드를 읽기 위한 호환 상태. 현재 게임플레이에서는 사용하지 않는다.
         public FirearmState Firearm { get; } = new FirearmState();
         public CampaignProgress Campaign { get; } = new CampaignProgress();
         public List<ContractReportState> Reports { get; } = new List<ContractReportState>();
@@ -183,7 +183,6 @@ namespace CaseFileOmission.Game
 
             var contractConfig = config.ContractConfig ?? ContractGenerationConfig.CreateDefault();
             _pipeline = new ContractPipeline(contractConfig, _random, Logger);
-            _firearmResolver = new FirearmResolver(_random);
             _persuasion = new NpcPersuasionService(_random);
             _confirmation = new ClueConfirmationRequestService(_random);
             _mainCaseRules = config.MainCaseRules ?? new MainCaseClueRuleConfig();
@@ -1068,30 +1067,13 @@ namespace CaseFileOmission.Game
             PlayerRoom == null ? new List<string>()
             : Occupancy.GetOccupants(PlayerRoom).Where(id => Clues.Exists(id) && Clues.GetRecord(id).WorldState == ClueWorldState.DroppedInWorld).ToList();
 
-        /// <summary>재장전(06 확정: 1시간 = 4칸).</summary>
-        public GameActionResult Reload()
+        private const double StealthKillSuccessChance = 0.70;
+
+        /// <summary>대상 뒤에서 접근해 시도하는 살해 행동. 총기·탄약·발사 효과는 사용하지 않는다.</summary>
+        public GameActionResult AttemptAssassination(string targetId)
         {
             var guard = GuardInvestigation(DefaultActionCost);
             if (!guard.Success) return guard;
-            if (!Firearm.CanReload) return GameActionResult.Fail(GameActionFailure.NothingToReload);
-
-            var result = SpendTime(DefaultActionCost);
-            Firearm.Reload();
-            return AfterAction(result);
-        }
-
-        public ShotEvent LastShot { get; private set; }
-
-        /// <summary>
-        /// 같은 방의 NPC나 경찰을 쏜다(06 확정: 1시간 = 4칸). 사격·목격·사망은 별도 이벤트로 기록하며 사격만으로 의심도를 올리지 않는다(06 확정).
-        /// 같은 방의 살아 있는 NPC는 사격을 목격한다. 명중 시 표적이 사망한다 — 표적 상태 변화 규칙이 원문에 없어 임시 해석이다.
-        /// 담당 경찰이 사망하면 의뢰는 미제로 끝난다. 사망은 추적 사건 발동 검사(3명 이상 70 이상 + 추가 사망)로 이어진다.
-        /// </summary>
-        public GameActionResult FireAt(string targetId, bool isCloseRange, bool hasUnstableAim, bool targetMovingFast, bool pathPartiallyBlocked)
-        {
-            var guard = GuardInvestigation(DefaultActionCost);
-            if (!guard.Success) return guard;
-            if (!Firearm.CanFire) return GameActionResult.Fail(GameActionFailure.NoAmmo);
 
             bool isPolice = PoliceRoster.AllPoliceIds.Contains(targetId);
             bool isNpc = Npcs.Exists(targetId);
@@ -1103,42 +1085,30 @@ namespace CaseFileOmission.Game
 
             var result = SpendTime(DefaultActionCost);
             string room = PlayerRoom;
-            var shot = _firearmResolver.Fire(Firearm, PlayerId, targetId, isCloseRange, hasUnstableAim, targetMovingFast,
-                pathPartiallyBlocked, room, State.EventLog, CurrentContract.ContractId, NextEventId("shot"));
-            LastShot = shot;
+            string attemptEventId = NextEventId("assassination");
+            bool succeeded = _random.NextDouble() < StealthKillSuccessChance;
+            State.EventLog.TryRecord(new GameEvent(
+                attemptEventId,
+                GameEventType.Custom,
+                CurrentContract.ContractId,
+                $"player={PlayerId};target={targetId};succeeded={succeeded};room={room}"));
 
-            foreach (var witness in Npcs.GetByContract(CurrentContract.ContractId)
-                         .Where(n => n.IsAlive && n.NpcId != targetId && Occupancy.HasPosition(n.NpcId) && Occupancy.GetRoom(n.NpcId) == room))
+            if (succeeded)
             {
-                shot.WitnessNpcIds.Add(witness.NpcId);
-                shot.InfoAcquiredByNpcIds.Add(witness.NpcId);
-                witness.LearnInfo(shot.EventId, NpcJudgement.Believe, new NpcInfoRecord
-                {
-                    State = NpcInformationState.KnowsFact, Method = NpcInfoAcquisitionMethod.DirectObservation,
-                    Minute = Campaign.NpcMinute, SourceEventId = shot.EventId
-                });
-                witness.MarkWitnessed(shot.EventId);
-            }
-            // 같은 방에 있던 살아 있는 경찰도 목격자로 기록한다(06 사격 이벤트 "목격자" 기록). 사격만으로 의심도는 바꾸지 않는다.
-            foreach (var police in PoliceRoster.AllPoliceIds.Where(p => p != targetId && PoliceLife.IsAlive(p) && Occupancy.HasPosition(p) && Occupancy.GetRoom(p) == room))
-                shot.WitnessNpcIds.Add(police);
-
-            if (shot.Hit)
-            {
-                shot.TargetStateChangeNote = "사망(임시 해석)";
-                string deathEventId = shot.EventId + ":death";
-
+                string deathEventId = attemptEventId + ":death";
                 if (isPolice)
                 {
                     PoliceLife.MarkDeceased(targetId);
-                    State.EventLog.TryRecord(new GameEvent(deathEventId, GameEventType.PoliceDeath, CurrentContract.ContractId, targetId));
+                    State.EventLog.TryRecord(new GameEvent(
+                        deathEventId, GameEventType.PoliceDeath, CurrentContract.ContractId, targetId));
                 }
                 else
                 {
                     Npcs.Get(targetId).MarkDeceased();
                     if (!Campaign.LaterVictimIds.Contains(targetId))
                         Campaign.LaterVictimIds.Add(targetId);
-                    State.EventLog.TryRecord(new GameEvent(deathEventId, GameEventType.Custom, CurrentContract.ContractId, "npc-death:" + targetId));
+                    State.EventLog.TryRecord(new GameEvent(
+                        deathEventId, GameEventType.Custom, CurrentContract.ContractId, "npc-death:" + targetId));
                     RegisterNewDeathBody(targetId, room, deathEventId);
                 }
 
