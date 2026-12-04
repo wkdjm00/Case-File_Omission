@@ -282,11 +282,20 @@ namespace CaseFileOmission.Playtest.Editor
             AudioClip Clip(string fileName) => AssetDatabase.LoadAssetAtPath<AudioClip>(SoundDirectory + fileName);
             game.NpcDialogueStartSound = Clip("npc_start_1.wav");
             game.ComputerSearchCompleteSound = Clip("computer_beep_1.wav");
+            game.ComputerKeyboardInputSound = Clip("Keyboard_typing_1.wav");
+            game.ComputerAmbienceSound = Clip("Machine_hum_3.wav");
             game.GunshotSound = Clip("handgun_shot_1.wav");
-            game.ReportPageTurnSound = Clip("page_turn_1.wav");
+            game.ReportPageTurnSound = Clip("Page_flip_2.wav");
+            game.BoardClueMoveSound = Clip("사건보드_단서이동.wav");
             game.PoliceSuspicionAlertSound = Clip("police_alert_1.wav");
             game.TypewriterLineBreakSound = Clip("typewriter_ding_1.wav");
             game.CardHandlingSound = Clip("card_thump_1.wav");
+            game.PhoneChoiceSelectSound = Clip("전화_선택지선택.wav");
+            game.PhoneLineBaseSound = Clip("전화_상대방소리_베이스.wav");
+            game.PhoneCallerVoiceSound = Clip("전화_상대방소리_음파에맞춰사ㅓ.wav");
+            game.InvestigationEndSound = Clip("조사 종료 소리.wav");
+            game.MeetingResultTransitionSound = Clip("회의결과.wav");
+            game.InvestigationMusicSound = Clip("Mystery in elegance_1.mp3");
         }
 
         public static FieldArt LoadFieldArt()
@@ -439,6 +448,18 @@ namespace CaseFileOmission.Playtest.Editor
             EditorSceneManager.SaveScene(game.gameObject.scene);
             Selection.activeGameObject = mood.gameObject;
             Debug.Log("[P0] 메인화면 분위기를 씬에 놓았습니다: DeskMood(해·환경광 값), " + desk.name + "/DeskMoodLights(조명), DeskMoodVolume(후처리 " + profilePath + ")");
+        }
+
+        [MenuItem("Case File/효과음 연결 (열린 씬)")]
+        public static void RelinkGameSounds()
+        {
+            var game = UnityEngine.Object.FindAnyObjectByType<PlaytestGame>();
+            if (game == null) { Debug.LogWarning("[P0] 열린 씬에 PlaytestGame이 없습니다."); return; }
+            Undo.RecordObject(game, "효과음 연결");
+            LoadGameSounds(game);
+            EditorUtility.SetDirty(game);
+            EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
+            Debug.Log("[P0] 효과음 참조를 연결했습니다. 씬을 저장하세요.");
         }
 
         [MenuItem("Case File/현장 UI 이미지 연결 (열린 P0 씬)")]

@@ -639,7 +639,10 @@ namespace CaseFileOmission.Playtest
             var item = _state?.Get(card.ItemId);
             var rt = card != null ? card.transform as RectTransform : null;
             if (item != null && rt != null)
+            {
                 rt.anchoredPosition = NormalizedToCanvas(item.X, item.Y);
+                _g.PlaySound(_g.BoardClueMoveSound);
+            }
             UpdatePinsAndThreads();
             _g.SaveCheckpoint();
         }
