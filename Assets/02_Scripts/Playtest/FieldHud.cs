@@ -531,7 +531,7 @@ namespace CaseFileOmission.Playtest
                 text.margin = new Vector4(2, 4, 4, 4);
 
                 // 선택지가 예정되어 있다면 마지막 대사까지 넘길 수는 있지만, 선택지 화면에서는 반드시 선택해야 한다.
-                var hint = Ui.Label(box, "클릭 또는 E로 계속 ▼", 20, Ui.DimTextColor, TextAnchor.LowerRight);
+                var hint = Ui.Label(box, $"클릭 또는 {GameKeyBindings.GetDisplayName(GameKeyAction.Interact)}로 계속 ▼", 20, Ui.DimTextColor, TextAnchor.LowerRight);
                 Ui.Anchor(hint.rectTransform, 0.69f, 0.015f, 0.94f, 0.10f);
                 _advance = () =>
                 {

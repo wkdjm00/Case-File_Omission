@@ -118,7 +118,7 @@ namespace CaseFileOmission.Playtest
 
             if (_handset != null && _handset.IsLifted)
             {
-                _game?.PlaySound(_game.HandsetHangUpSound);
+                _game?.PlayHandsetHangUpSound();
                 _handset.HangUp();
                 while (_handset.IsBusy) yield return null;
             }
@@ -198,7 +198,7 @@ namespace CaseFileOmission.Playtest
             {
                 _ui.HideAll();
                 _game?.StopPhoneCallerVoice();
-                _game?.PlaySound(_game.HandsetHangUpSound);
+                _game?.PlayHandsetHangUpSound();
                 if (_handset != null) _handset.HangUp();
                 else OnHungUp();
                 return;

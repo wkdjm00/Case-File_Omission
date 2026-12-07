@@ -517,7 +517,7 @@ namespace CaseFileOmission.Playtest
 
                 if (slot.Status == ReportSlotStatus.Completed)
                 {
-                    Ui.Line(section, "✓ " + slot.LastAnswer, 18, InkGreen);
+                    Ui.Line(section, Ui.CheckMark + " " + slot.LastAnswer, 18, InkGreen);
                     Ui.Line(section, NarrativeReportJudge.FeedbackCorrectSupported, 15, InkDim);
                     Ui.Line(section, "다음 조사 방향: " + target.FollowUpHint, 16, InkBlue);
                     continue;
@@ -673,7 +673,7 @@ namespace CaseFileOmission.Playtest
             var held = s.Clues.GetHeldByPlayerClueIds(s.CurrentContract.ContractId);
             if (!held.Contains(clueId)) return;
             bool canAct = !s.State.IsTimeBlockEnded;
-            InkLink(side, "▸ 버린다 (15분 · 경찰 앞이면 발각)", canAct, () =>
+            InkLink(side, Ui.ArrowMark + " 버린다 (15분 · 경찰 앞이면 발각)", canAct, () =>
             {
                 var r = s.DropClue(clueId);
                 _g.Toast(r.Success ? "단서를 내려놓았다(보고서 기록은 남는다)." : "버릴 수 없다: " + r.Failure);
@@ -682,8 +682,8 @@ namespace CaseFileOmission.Playtest
             });
             if (s.Clues.GetDefinition(clueId).Format != ClueFormat.PhysicalObject) return;
             if (!s.IsPhysicalManipulationUnlocked) { Ui.Line(side, "조작 잠김: 최종 보고서 완성 + 첫 회의 이후", 14, InkDim); return; }
-            InkLink(side, "▸ 왜곡한다 (1시간 · 성공 70%)", true, () => Attempt(clueId, ManipulationType.Distort));
-            InkLink(side, "▸ 은폐한다 (1시간 · 성공 70%)", held.Count >= 2, () => Attempt(clueId, ManipulationType.Conceal));
+            InkLink(side, Ui.ArrowMark + " 왜곡한다 (1시간 · 성공 70%)", true, () => Attempt(clueId, ManipulationType.Distort));
+            InkLink(side, Ui.ArrowMark + " 은폐한다 (1시간 · 성공 70%)", held.Count >= 2, () => Attempt(clueId, ManipulationType.Conceal));
         }
 
         /// <summary>종이 위 글자 버튼. 글자색은 상태와 관계없이 잉크색으로 고정하고, 비활성 상태만 옅게 표시한다.</summary>

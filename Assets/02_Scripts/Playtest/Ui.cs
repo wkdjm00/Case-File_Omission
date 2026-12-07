@@ -59,6 +59,32 @@ namespace CaseFileOmission.Playtest
 
         private static readonly Dictionary<Font, TMP_FontAsset> TmpFonts = new Dictionary<Font, TMP_FontAsset>();
 
+        private static TMP_SpriteAsset _symbolSprites;
+        private static bool _symbolSpritesLoaded;
+
+        /// <summary>
+        /// 게임 글꼴(DXTypeB)에 없는 기호 ✓·✕·▸를 같은 유니코드의 흰색 투명 배경 이미지로 담은 스프라이트 묶음
+        /// (Resources/UI/SymbolSprites, 원본 Assets/00_Art/02_Textures/UI/Symbols/SymbolSheet.png).
+        /// TextMeshPro는 글꼴에서 못 찾은 글자를 이 묶음에서 유니코드로 찾아 그리므로 문장은 그대로 둔다.
+        /// </summary>
+        /// <summary>문장에 넣는 기호 이미지(글자 색으로 칠함). OS 기호 글꼴 유무와 상관없이 항상 같은 모양으로 나온다.</summary>
+        public const string CheckMark = "<sprite name=\"check\" tint=1>";
+        public const string CrossMark = "<sprite name=\"cross\" tint=1>";
+        public const string ArrowMark = "<sprite name=\"arrow\" tint=1>";
+
+        public static TMP_SpriteAsset SymbolSprites
+        {
+            get
+            {
+                if (!_symbolSpritesLoaded)
+                {
+                    _symbolSprites = Resources.Load<TMP_SpriteAsset>("UI/SymbolSprites");
+                    _symbolSpritesLoaded = true;
+                }
+                return _symbolSprites;
+            }
+        }
+
         /// <summary>
         /// 글꼴(Font)로 만든 동적 SDF 글꼴. 기본 Text는 게임 창이 작으면 작게 그린 뒤 늘려 글자가 깨지므로
         /// 모든 화면 글자를 TextMeshPro로 그린다(사용자 지정 2026-12-01). 같은 글꼴은 한 번만 만든다.
@@ -126,6 +152,12 @@ namespace CaseFileOmission.Playtest
             t.textWrappingMode = TextWrappingModes.Normal;
             t.overflowMode = TextOverflowModes.Overflow;
             t.richText = true;
+            // 글꼴에 없는 기호(✓ ✕ ▸)는 투명 배경 기호 이미지로 대신 그리고, 글자 색으로 칠한다(사용자 지정 2026-12-07).
+            if (SymbolSprites != null)
+            {
+                t.spriteAsset = SymbolSprites;
+                t.tintAllSprites = true;
+            }
 
             // 컴퓨터 화면의 도트 폰트에만 아주 약한 자간·행간을 적용해 글자끼리 뭉치는 느낌을 줄인다.
             // 기본 HUD와 다른 대화 UI의 글꼴 간격에는 영향을 주지 않는다.

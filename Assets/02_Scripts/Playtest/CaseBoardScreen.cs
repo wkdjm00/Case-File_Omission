@@ -155,7 +155,9 @@ namespace CaseFileOmission.Playtest
             BuildWorldCanvas();
             RebuildItems();
             if (itemsAdded) _g.SaveCheckpoint();
-            _g.Toast("Shift를 누른 채 단서에 꽂힌 압정 두 개를 차례로 클릭해 붉은 실을 연결하세요. Alt를 누른 채 실을 클릭하면 풉니다. · Tab: 보고서 · Esc: 책상");
+            _g.Toast($"{GameKeyBindings.GetDisplayName(GameKeyAction.BoardConnectModifier)}를 누른 채 단서에 꽂힌 압정 두 개를 차례로 클릭해 붉은 실을 연결하세요. "
+                     + $"{GameKeyBindings.GetDisplayName(GameKeyAction.BoardUnlinkModifier)}를 누른 채 실을 클릭하면 풉니다. "
+                     + $"· {GameKeyBindings.GetDisplayName(GameKeyAction.ToggleContractReport)}: 보고서 · {GameKeyBindings.GetDisplayName(GameKeyAction.Back)}: 책상");
         }
 
         /// <summary>보드 확대 화면을 벗어날 때 배치한 종이·압정·실을 지운다. 저장된 위치·연결은 유지된다.</summary>
@@ -707,10 +709,8 @@ namespace CaseFileOmission.Playtest
 
             Vector2 pointer = mouse.position.ReadValue();
             var keyboard = Keyboard.current;
-            bool altHeld = keyboard != null
-                && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
-            bool shiftHeld = keyboard != null
-                && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            bool altHeld = GameKeyBindings.IsPressed(keyboard, GameKeyAction.BoardUnlinkModifier);
+            bool shiftHeld = GameKeyBindings.IsPressed(keyboard, GameKeyAction.BoardConnectModifier);
 
             // Alt는 연결 해제 전용이다. 카드·압정을 눌러도 연결을 시작하지 않는다.
             if (altHeld)
@@ -761,7 +761,7 @@ namespace CaseFileOmission.Playtest
             {
                 _threadFromItemId = itemId;
                 SetThreadSelectionOutline();
-                _g.Toast($"'{BoardItemTitle(S, itemId)}' 압정을 선택했어요. Shift를 누른 채 연결할 압정을 클릭하세요.");
+                _g.Toast($"'{BoardItemTitle(S, itemId)}' 압정을 선택했어요. {GameKeyBindings.GetDisplayName(GameKeyAction.BoardConnectModifier)}를 누른 채 연결할 압정을 클릭하세요.");
                 return;
             }
 

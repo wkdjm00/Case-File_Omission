@@ -714,6 +714,21 @@ namespace CaseFileOmission.Playtest
         /// 최종 보고서용 보조 카메라는 기존처럼 위치·회전·화각만 구도 기준으로 저장한다.
         /// 두 카메라 모두 평상시에는 비활성화해 메인 화면을 덮어 그리지 않게 한다.
         /// </summary>
+        /// <summary>카메라 정면과 대상 방향 사이 각도(도). 대상이 없으면 180.</summary>
+        private static float AimAngle(Camera camera, Transform target)
+        {
+            if (camera == null || target == null) return 180f;
+            Vector3 center = target.position;
+            var renderers = target.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length > 0)
+            {
+                var bounds = renderers[0].bounds;
+                foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+                center = bounds.center;
+            }
+            return Vector3.Angle(camera.transform.forward, center - camera.transform.position);
+        }
+
         public void CaptureTypewriterFocusCamera(Camera mainCamera)
         {
             _typewriterCameraPose = null;
@@ -732,11 +747,15 @@ namespace CaseFileOmission.Playtest
             // 인스펙터에 지정한 카메라를 우선 사용한다.
             // 자동 탐색은 Blender/Unity에서 흔히 쓰는 '카메라', 'Camera', 'Camera.001'과
             // 사건보드 전용 이름을 인식한다. Main Camera와 MainMenuCamera는 후보에서 이미 제외했다.
+            // 같은 이름 순위의 카메라가 여럿이면(예: Camera, Camera (1)) 실제로 사건보드를 바라보는 카메라를 고른다.
+            // 그래야 최종 보고서용으로 맞춰 둔 카메라를 사건보드가 가져가지 않는다(사용자 지정 2026-12-07).
             _caseBoardFocusCamera = CaseBoardCameraOverride != null && CaseBoardCameraOverride != mainCamera
                 ? CaseBoardCameraOverride
                 : cameras
-                    .Where(c => c != null && c != mainCamera && GetCaseBoardCameraNamePriority(c) > 0)
+                    .Where(c => c != null && c != mainCamera && GetCaseBoardCameraNamePriority(c) > 0
+                        && !IsReportCameraName(c.name))
                     .OrderByDescending(GetCaseBoardCameraNamePriority)
+                    .ThenBy(c => AimAngle(c, CaseBoard))
                     .ThenByDescending(c => c.gameObject.activeInHierarchy && c.enabled)
                     .FirstOrDefault();
 
@@ -760,13 +779,12 @@ namespace CaseFileOmission.Playtest
 
             if (focusCamera == null)
             {
-                var activeExtras = reportCameras
-                    .Where(c => c.enabled && c.gameObject.activeInHierarchy)
-                    .ToArray();
-                if (activeExtras.Length == 1)
-                    focusCamera = activeExtras[0];
-                else if (reportCameras.Length == 1)
-                    focusCamera = reportCameras[0];
+                // 이름으로 못 찾으면, 남은 보조 카메라 중 타자기를 바라보는(60도 안) 카메라를 최종 보고서 구도로 쓴다.
+                // 아무것도 타자기를 보지 않으면 카메라 없이 타자기 모델 기준으로 구도를 계산한다.
+                focusCamera = reportCameras
+                    .Where(c => AimAngle(c, Typewriter) <= 60f)
+                    .OrderBy(c => AimAngle(c, Typewriter))
+                    .FirstOrDefault();
             }
 
             if (focusCamera != null)

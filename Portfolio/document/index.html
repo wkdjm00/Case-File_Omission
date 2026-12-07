@@ -1,0 +1,300 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>사건기록: 누락 포트폴리오 문서</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Gothic+Coding:wght@400;700&family=Nanum+Myeongjo:wght@700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 레이아웃: 게임 속 '의뢰 보고서'처럼 한 장짜리 종이 문서를 길게 이어 붙인 형태. 종이 바깥은 어두운 책상. */
+:root {
+  --desk: #141210;
+  --paper: #ece4d3;
+  --paper-2: #e2d8c3;
+  --ink: #241d17;
+  --ink-dim: #5f5447;
+  --red: #9b1218;
+  --rule: rgba(36, 29, 23, .18);
+  --display: "Nanum Myeongjo", "Batang", serif;
+  --body: "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --type: "Nanum Gothic Coding", "D2Coding", ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--desk) url("img/paper_dark.jpg") center / cover fixed; color: var(--ink);
+  font: 400 15.5px/1.8 var(--body); word-break: keep-all; overflow-wrap: anywhere;
+  padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.doc {
+  max-width: 900px; margin: 0 auto; background: var(--paper); position: relative;
+  background-image: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.35), transparent 60%), radial-gradient(ellipse at 50% 100%, rgba(120,90,50,.12), transparent 70%);
+  padding: clamp(28px, 6vw, 72px); box-shadow: 0 30px 70px rgba(0,0,0,.6);
+}
+.doc > .pin { position: absolute; top: -16px; left: 50%; width: 36px; transform: translateX(-50%); filter: drop-shadow(0 4px 3px rgba(0,0,0,.5)); }
+h1, h2, h3 { font-family: var(--display); line-height: 1.35; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4.6vw, 40px); font-weight: 800; }
+h2 { font-size: 24px; font-weight: 800; padding-top: 52px; margin-top: 8px; display: flex; gap: 12px; align-items: baseline; border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+h2 .n { font-family: var(--type); font-size: 14px; color: var(--red); letter-spacing: .08em; }
+h3 { font-size: 18px; font-weight: 800; margin-top: 28px; }
+p { margin: 10px 0 0; }
+ul, ol { margin: 10px 0 0; padding-left: 20px; }
+li + li { margin-top: 5px; }
+b { font-weight: 700; }
+.top { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; border-bottom: 2px solid var(--ink); padding-bottom: 18px; }
+.stamp { font-family: var(--type); font-weight: 700; color: var(--red); border: 2px solid var(--red); padding: 4px 10px; transform: rotate(-4deg); letter-spacing: .14em; font-size: 13px; }
+.eyebrow { font-family: var(--type); font-size: 13px; color: var(--ink-dim); letter-spacing: .1em; }
+.lead { color: var(--ink-dim); margin-top: 12px; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.tags span { font-family: var(--type); font-size: 12.5px; border: 1px solid var(--ink); padding: 2px 10px; }
+.tags span.on { background: var(--red); border-color: var(--red); color: var(--paper); }
+table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--type); font-weight: 700; font-size: 12.5px; color: var(--ink-dim); white-space: nowrap; width: 1%; }
+.roles th { width: 18%; white-space: normal; }
+.roles td:last-child { color: var(--ink-dim); }
+.num td:nth-child(n+2), .num th:nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+.num th { width: auto; }
+.tablewrap { overflow-x: auto; }
+figure { margin: 22px 0 0; }
+figure img { width: 100%; display: block; border: 6px solid #111; box-shadow: 0 10px 22px rgba(0,0,0,.25); background: #111; }
+figcaption { font-family: var(--type); font-size: 12px; color: var(--ink-dim); margin-top: 6px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 16px; border-top: 2px solid var(--ink); }
+.stats div { padding: 12px 10px 10px; border-bottom: 1px solid var(--rule); }
+.stats div + div { border-left: 1px solid var(--rule); }
+.stats dt { font-family: var(--type); font-size: 12px; color: var(--ink-dim); }
+.stats dd { margin: 2px 0 0; font-family: var(--display); font-size: 24px; font-weight: 800; }
+.case { border-left: 3px solid var(--red); padding: 4px 0 4px 16px; margin-top: 20px; }
+.case b { font-family: var(--type); color: var(--red); font-size: 12.5px; letter-spacing: .08em; display: block; }
+.case p { margin-top: 4px; }
+.ux-row td:first-child { width: 22%; font-weight: 700; }
+.ux-row td:nth-child(2) { color: var(--ink-dim); }
+.essay { background: var(--paper-2); border: 1px solid var(--rule); padding: 22px 24px; margin-top: 16px; position: relative; }
+.essay .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.essay .meta { font-family: var(--type); font-size: 12.5px; color: var(--ink-dim); }
+.essay .q { font-family: var(--display); font-weight: 800; font-size: 16px; margin-top: 4px; }
+.essay p { margin: 10px 0 0; }
+.copy {
+  font-family: var(--type); font-size: 13px; font-weight: 700; color: var(--red); background: transparent;
+  border: 2px solid var(--red); padding: 4px 12px; cursor: pointer; transform: rotate(-2deg);
+}
+.copy:hover, .copy:focus-visible { background: var(--red); color: var(--paper); outline: none; }
+.note { font-size: 13px; color: var(--ink-dim); margin-top: 8px; }
+hr { border: 0; border-top: 1px dashed var(--rule); margin: 44px 0 0; }
+.foot { margin-top: 48px; font-family: var(--type); font-size: 12.5px; color: var(--ink-dim); text-align: center; }
+@media (max-width: 600px) { .pair { grid-template-columns: minmax(0, 1fr); } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats div:nth-child(3) { border-left: 0; } .essay { padding: 18px; } }
+</style>
+
+<article class="doc">
+  <img class="pin" src="img/pin.png" alt="">
+  <div class="top">
+    <div>
+      <div class="eyebrow">CASE FILE: OMISSION · 포트폴리오 문서</div>
+      <h1>《사건기록: 누락》</h1>
+      <p class="lead">Unity 3D 미니어처 미스터리·블러핑 게임 · 개인 프로젝트 · 제작 기간: 2026.11.06 ~ 2026.12.07 (평일 22일, 약 172시간)</p>
+      <div class="tags"><span class="on">3D 모델링</span><span class="on">AI 활용</span><span>UI/UX</span><span>Blender</span><span>Unity 6</span></div>
+    </div>
+    <span class="stamp">CONFIDENTIAL</span>
+  </div>
+
+  <h2><span class="n">01</span>요약</h2>
+  <p>생성형 AI로 받은 50만 면짜리 원본 모델을 게임에 쓸 수 있는 로우폴리로 다시 만들고, 여러 소품을 텍스처 한 장에 굽는 과정을 직접 설계했습니다. 측정·UV·베이크·코드처럼 반복되는 일은 AI에게 나눠 맡기고, 기준을 정하고 결과를 승인하는 일은 제가 했습니다. UI는 시안을 직접 정해 AI와 구현하고, 플레이하며 불편한 곳을 고쳤습니다.</p>
+  <dl class="stats">
+    <div><dt>게임에 쓴 3D 모델</dt><dd>125개</dd></div>
+    <div><dt>전체 삼각형</dt><dd>260,862</dd></div>
+    <div><dt>모델당 평균</dt><dd>약 2,100</dd></div>
+    <div><dt>원본 대비</dt><dd>약 0.4%</dd></div>
+  </dl>
+  <div class="tablewrap"><table>
+    <tr><th>프로젝트</th><td>사건기록: 누락 (CASE FILE: OMISSION)</td></tr>
+    <tr><th>장르</th><td>3D 미니어처 미스터리 · 추리 · 블러핑</td></tr>
+    <tr><th>제작 기간</th><td>2026.11.06 ~ 2026.12.07 (평일 22일, 약 172시간 · 09:30–18:00, 점심 40분 제외)</td></tr>
+    <tr><th>폰트</th><td>게임: DXTypeB (본문·타자기), Galmuri11 (컴퓨터 화면·조직 대사) · 이 문서: 나눔명조, Noto Sans KR, 나눔고딕코딩</td></tr>
+    <tr><th>엔진·도구</th><td>Unity 6 (URP) · C# · Blender · Claude Code · ChatGPT · 바로크3D · GitHub Desktop</td></tr>
+    <tr><th>규모</th><td>3D 모델 125개 · 프리팹 145개 · UI·단서 이미지 110장 이상 · 효과음·배경음 41개 · 커밋 685회 이상 · C# 게임 코드 약 36,700줄 · 자동 테스트 약 600개 (2026.12.07 기준)</td></tr>
+  </table></div>
+  <figure><img src="img/shot_desk.jpg" alt="게임 시작 화면인 사무실 책상 전경"><figcaption>사무실 책상. 전화기·타자기·지구본·스탠드·의자 등 화면 속 소품이 모두 로우폴리로 다시 만든 모델이다.</figcaption></figure>
+
+  <h2><span class="n">02</span>게임 소개</h2>
+  <p>주인공은 경찰의 비밀 정보원이다. 형의 가족이 죽은 사건은 사고로 처리됐지만, 손에 들어온 단서는 그 기록이 거짓이라고 말한다. 정체불명의 조직이 형의 사건 단서를 대가로 의뢰를 맡기고, 주인공은 사건이 어떻게 기록될지 결정하는 사람이 된다.</p>
+  <p>전화로 의뢰를 받고, 미니어처 현장을 조사해 단서를 모으고, 의뢰 보고서에 진실을 정리한다. 이어지는 회의 카드게임에서는 단서 카드를 뒤집어 왜곡하며 의뢰인의 조건에 맞는 공식 결론을 이끌어 낸다. 핵심은 <b>실제로 일어난 일, 인물이 믿는 사실, 공식 기록에 남는 결론</b>이 서로 달라질 수 있다는 점이다.</p>
+  <div class="pair">
+    <figure><img src="img/shot_report_done.jpg" alt="완성된 의뢰 보고서"><figcaption>의뢰 보고서: 진실만 기록한다</figcaption></figure>
+    <figure><img src="img/shot_card_reaction.jpg" alt="회의 카드게임"><figcaption>회의 카드게임: 카드를 뒤집어 왜곡한다</figcaption></figure>
+  </div>
+
+  <h2><span class="n">03</span>역할 분담</h2>
+  <div class="tablewrap"><table class="roles">
+    <tr><th>나</th><td>3D 아트 디렉션 · 로우폴리 기준 설정과 검수 · 저택 방 배치 모델 대부분 직접 제작 · 방 프리팹 구성 · Unity 배치와 조명 · UI 시안과 UX 결정 · 게임 기획 · 사운드 선정 · 최종 승인</td></tr>
+    <tr><th>Claude Code</th><td>Blender MCP로 원본 측정(깊이 지도·단면·차이 표) · 메인 화면 소품 로우폴리를 내 기준대로 제작 · UV·베이크 스크립트 · 게임 로직·UI·카메라 구현 · Unity 실행·테스트 · 다른 AI 코드 교차 검토</td></tr>
+    <tr><th>ChatGPT</th><td>별도 GitHub 브랜치에서 기능 구현과 사운드 연결 · 문서 초안 작성</td></tr>
+    <tr><th>바로크3D</th><td>3D 모델의 하이폴리 원본 생성 · 단서·UI 이미지 생성</td></tr>
+  </table></div>
+  <p class="note">로우폴리: 사무실 메인 화면 소품은 하나씩 골라 AI에게 제 기준으로 만들게 하고 매번 원본과 겹쳐 검수·수정 지시했습니다. 조사가 벌어지는 저택 방(서재·응접실·주방·창고 등)의 모델 81개는 대부분 직접 만들었습니다.</p>
+
+  <h2><span class="n">04</span>3D 모델링</h2>
+  <h3>① 작업 흐름</h3>
+  <ol>
+    <li><b>하이폴리 생성 (바로크3D)</b> — 소품의 원본 형태. 한 개에 약 50만 면.</li>
+    <li><b>원본 측정 (Claude Code + Blender MCP)</b> — 6방향 깊이 지도, 단면, 점 측정으로 크기와 형태를 수치로 뽑는다.</li>
+    <li><b>로우폴리 (저택 방 모델: 나 / 메인 화면 소품: AI 제작 + 내 검수)</b> — 원본에 겹쳐 부품별로 만든다.</li>
+    <li><b>UV · 베이크 (AI 스크립트, 내 승인 후)</b> — 비슷한 크기의 소품을 묶어 같은 밀도로 UV를 펴고, 원본의 색·노멀·AO를 2048 텍스처 한 장에 굽는다.</li>
+    <li><b>Unity 배치 (나 + AI)</b> — 프리팹으로 만들어 사무실과 저택 방에 배치하고 조명을 맞춘다.</li>
+  </ol>
+  <h3>② 로우폴리 기준</h3>
+  <ul>
+    <li><b>원본과 오차 1cm 미만</b> — 어림 크기 대신 측정값으로 맞춘다.</li>
+    <li><b>6방향 실루엣 일치</b> — 앞뒤·좌우·위아래 어느 방향에서 봐도 원본과 같아야 한다.</li>
+    <li><b>부품끼리 겹치지 않기</b> — 한 껍질로 잇고, 어쩔 수 없이 겹치면 묻힌 면을 잘라 낸다.</li>
+    <li><b>사각 면 위주, 삼각형 최소</b> — 가는 삼각형과 잔조각을 없앤다.</li>
+    <li><b>생략하지 않기</b> — 뚫린 곳은 뚫린 대로, 손잡이·레버·볼트도 실제 모양대로.</li>
+    <li><b>2단계로</b> — 먼저 정확히 만들고, 그다음 자동 데시메이트 없이 평면 합치기·루프 제거·원기둥 분할 수 조정으로 줄인다.</li>
+  </ul>
+  <figure><img src="img/model_Telephone.jpg" alt="다이얼 전화기 게임 속 모습과 와이어프레임"><figcaption>다이얼 전화기 · 23,344 삼각형(꼬인 전화선 포함). 왼쪽은 베이크 텍스처, 오른쪽은 와이어프레임.</figcaption></figure>
+  <div class="pair">
+    <figure><img src="img/model_Chair.jpg" alt="가죽 의자 게임 속 모습과 와이어프레임"><figcaption>가죽 의자 · 5,658 삼각형. 단추 자국·조각은 노멀로.</figcaption></figure>
+    <figure><img src="img/model_Globe.jpg" alt="지구본 게임 속 모습과 와이어프레임"><figcaption>지구본 · 2,812 삼각형. GlobeCameraLamp 세트.</figcaption></figure>
+  </div>
+  <h3>③ 대표 모델 폴리곤 수</h3>
+  <div class="tablewrap"><table class="num">
+    <tr><th>모델</th><th>삼각형</th><th>텍스처</th></tr>
+    <tr><td>다이얼 전화기</td><td>23,344</td><td>단독 2048</td></tr>
+    <tr><td>타자기</td><td>13,349</td><td>단독 2048</td></tr>
+    <tr><td>가죽 의자</td><td>5,658</td><td>책상과 한 장 (DeskChair)</td></tr>
+    <tr><td>스탠드 조명</td><td>3,924</td><td>지구본·사진기와 한 장 (GlobeCameraLamp)</td></tr>
+    <tr><td>축음기</td><td>3,830</td><td>응접실 소품과 한 장 (GramophoneLampPapers)</td></tr>
+    <tr><td>지구본</td><td>2,812</td><td>GlobeCameraLamp</td></tr>
+    <tr><td>날짜 도장</td><td>1,376</td><td>책상 소품 7개와 한 장 (DeskProps)</td></tr>
+    <tr><td>잉크병</td><td>742</td><td>DeskProps</td></tr>
+  </table></div>
+  <h3>④ UV · 베이크</h3>
+  <ul>
+    <li>오브젝트마다 텍스처를 뽑지 않고 세트로 묶었다. 예: 책상 소품 7개 → DeskProps 2048 한 장, 지구본·사진기·스탠드 → GlobeCameraLamp 한 장.</li>
+    <li>장미 20송이와 잎 24장은 한 개씩만 굽고 UV를 복사해 배치했다.</li>
+    <li>꽃병 세트의 UV 사용률이 34%에 그친 원인(사슬·장미 UV 750조각)을 찾아 펼침 각도·여백·비중을 조정해 65.7%로 올렸다.</li>
+  </ul>
+  <div class="pair">
+    <figure><img src="img/tex_deskprops.jpg" alt="책상 소품 7개를 한 장에 구운 색 텍스처"><figcaption>DeskProps · 색 텍스처 (게임에서 사용)</figcaption></figure>
+    <figure><img src="img/tex_deskchair_normal.jpg" alt="책상과 의자 노멀 맵"><figcaption>DeskChair · 노멀 맵 (게임에서 사용)</figcaption></figure>
+  </div>
+  <h3>⑤ 문제 해결</h3>
+  <div class="case"><b>장미 꽃잎 깜빡임</b><p>줄인 장미가 Unity에서 지지직거렸다. 원본 꽃잎이 두께 2.5~9mm의 앞·뒤 두 껍질이라, 줄이면서 앞뒷면이 한 점으로 붙어 면이 엉킨 것이 원인이었다. 부분 손질을 반복하지 않고 꽃잎을 앞뒤가 붙지 않게 새로 모델링하기로 결정했고, 겹친 꽃잎의 틀어진 노멀은 기울기가 큰 곳만 골라 보정했다.</p></div>
+  <div class="case"><b>의자 장식을 형태로 만들 것인가</b><p>단추 자국과 나무 소용돌이를 형태로 만들면 폴리곤이 늘고, 원판·띠를 박으면 모양이 어색했다. 나무 영역의 윤곽만 정확히 잡은 판으로 만들고 조각은 노멀로 구웠다. 재질 경계는 깊이가 아니라 원본의 색으로 나눴다.</p></div>
+  <div class="case"><b>생성 원본의 대칭 함정</b><p>전화기 원본은 앞면의 부품이 뒷면에도 복사돼 있었다. 앞면만 재고 만들면 형태가 어긋나므로, 그 뒤로는 처음부터 뒷면 깊이와 옆 단면까지 함께 재고 부품이 어디로 이어지는지 먼저 정한 뒤 만들었다.</p></div>
+  <div class="case"><b>사슬 고리 연결</b><p>저울 사슬 고리를 원본에서 하나하나 재어(철사 굵기 1.38cm 등) 맞춘 뒤, 고리 65개가 실제로 서로 닿는지 계산으로 확인했다.</p></div>
+
+  <h2><span class="n">05</span>UI/UX</h2>
+  <p>UI 그림은 바로크3D로 생성하고, 배치는 제가 이미지 시안으로 정해 AI에게 구현을 맡겼습니다. 낡은 종이·도장·클립·밀랍 봉인처럼 게임 세계 안의 물건으로 UI를 표현하는 것이 방향이었습니다. 직접 플레이하며 막히는 곳을 찾아 고쳤습니다.</p>
+  <div class="pair">
+    <figure><img src="img/ui_hud.png" alt="게임보드 HUD 판 이미지"><figcaption>게임보드 HUD 판 (게임에서 사용하는 이미지)</figcaption></figure>
+    <figure><img src="img/shot_field_talk.jpg" alt="현장 대화 화면"><figcaption>실제 화면: 왼쪽 위 HUD 판과 대화 선택지</figcaption></figure>
+  </div>
+  <div class="tablewrap"><table>
+    <tr class="ux-row"><th>바꾼 것</th><th>이전</th><th>이후 · 이유</th></tr>
+    <tr class="ux-row"><td>조사 메뉴 제거</td><td>메뉴를 열어 행동을 골랐다</td><td>모래시계 클릭=시간, Tab=보고서, E=줍기, 회유=대화 선택지. 행동이 일어나는 자리에 조작을 붙였다.</td></tr>
+    <tr class="ux-row"><td>HUD 통합</td><td>신뢰도·의심도·날짜·시간이 흩어져 있었다</td><td>시안을 직접 만들어 게임보드 판 하나로. 한눈에 읽히고 세계관과 맞게.</td></tr>
+    <tr class="ux-row"><td>반응을 대사로</td><td>카드 반응이 별도 패널의 표로 떴다</td><td>참가자가 직접 말하고 의심을 제기한다. 블러핑의 긴장을 살렸다.</td></tr>
+    <tr class="ux-row"><td>소리로 신호</td><td>전화가 오면 화살표가 떴다</td><td>전화벨이 생기자 화살표 제거. 같은 정보를 두 번 알리지 않는다.</td></tr>
+    <tr class="ux-row"><td>첫 의뢰 안내</td><td>처음 하는 사람이 조작을 몰랐다</td><td>첫 의뢰에서만 단축키·목표를 3초 넘게 하나씩 안내.</td></tr>
+    <tr class="ux-row"><td>창 겹침 방지</td><td>'조사 메모'가 떠도 보고서가 열렸다</td><td>메모가 떠 있는 동안 보고서를 막고, 조사 종료 소리로 상태 변화를 알린다.</td></tr>
+    <tr class="ux-row"><td>설정 화면</td><td>일반 버튼, 단축키 고정</td><td>도장처럼 찍히는 버튼, 모든 단축키 변경 가능.</td></tr>
+    <tr class="ux-row"><td>기호 깨짐</td><td>✓ ✗ → 가 폰트에 없어 깨졌다</td><td>투명 배경 이미지로 바꿔 어떤 폰트에서도 같은 모양.</td></tr>
+  </table></div>
+
+  <h2><span class="n">06</span>게임 시스템 · 사운드</h2>
+  <ul>
+    <li>전화 의뢰 → 현장 조사 → 의뢰 보고서 → 회의 카드게임 → 공식 결론 → 사건보드·최종 보고서로 이어지는 흐름을 기획했다.</li>
+    <li>"의뢰 보고서에는 진실만, 의뢰인의 조건은 카드게임에서 왜곡으로"라는 핵심 규칙을 모든 구현의 기준으로 삼았다.</li>
+    <li>효과음·배경음 41개를 상호작용에 연결하고, 화면이 바뀔 때 배경음이 1.5초 동안 겹쳐 자연스럽게 바뀌게 했다.</li>
+    <li>게임 규칙을 순수 C# 모듈로 나누고 약 600개의 자동 테스트로 확인했다.</li>
+  </ul>
+
+  <h2><span class="n">07</span>AI 활용 방식과 검증</h2>
+  <div class="tablewrap"><table>
+    <tr><th>기준 정의</th><td>맡기기 전에 기준을 문장으로 정했다. 예: "오차 1cm·6방향 실루엣", "보고서는 진실만, 왜곡은 카드게임에서만".</td></tr>
+    <tr><th>나누어 맡기기</th><td>생성은 바로크3D, 측정·UV·베이크·코드는 Claude Code, 별도 기능은 ChatGPT 브랜치.</td></tr>
+    <tr><th>단계별 승인</th><td>굽기는 모델링 승인 후에만, 컬렉션은 하나씩 끝내고 다음 계획을 들은 뒤 진행.</td></tr>
+    <tr><th>검증</th><td>"고쳤다"는 답 대신 실제 화면, 로그, 측정값으로 확인했다.</td></tr>
+  </table></div>
+  <div class="case"><b>바뀐 최종 보고서 화면</b><p>AI는 화면이 그대로라고 답했지만 실행해 보니 달라져 있었다. 비슷한 이름의 카메라 둘 중 하나를 코드가 무작위로 고르고 있었고, 바라보는 대상으로 역할을 정하게 바꿨다.</p></div>
+  <div class="case"><b>지진처럼 흔들리는 화면</b><p>프레임마다 카메라 위치를 기록하게 해, 벽에 24cm 안으로 붙으면 벽을 무시하던 계산 때문에 카메라가 벽 뒤에 박혀 있던 것을 찾았다. 간격을 35cm로 넓혔다.</p></div>
+  <div class="case"><b>공중에 뜬 촛대</b><p>촛대·액자 30개를 자동 검사해 세 가지 원인을 찾고, 고친 뒤 다시 검사해 확인했다.</p></div>
+  <div class="case"><b>다른 AI의 코드 교차 검토</b><p>ChatGPT 브랜치를 규칙 기준으로 검토해 고친 뒤 자동 테스트 624개가 모두 통과했다.</p></div>
+
+  <h2><span class="n">08</span>보여 줄 수 있는 역량</h2>
+  <ul>
+    <li><b>3D 모델링:</b> 생성형 하이폴리를 실측해 게임용 로우폴리로 다시 만들고, 노멀·AO를 굽는 능력</li>
+    <li><b>최적화 판단:</b> 형태로 만들 것과 텍스처로 넘길 것을 구분하고, 소품을 세트로 묶어 텍스처를 아끼는 판단</li>
+    <li><b>AI 활용:</b> 생성·측정·스크립트를 AI에 나눠 맡기고, 기준을 세워 검수하고, 단계별로 승인하는 능력</li>
+    <li><b>UI/UX:</b> 시안으로 방향을 정하고, 플레이 기록을 보며 불편을 찾아 고치는 능력</li>
+    <li><b>문제 해결:</b> 증상을 측정해 원인을 좁히고, 부분 땜질과 재제작 중 무엇이 나은지 결정하는 능력</li>
+  </ul>
+
+  <hr>
+  <h2><span class="n">09</span>자기소개서</h2>
+  <div class="essay" id="essay-long">
+    <div class="bar"><span class="meta">AI 활용 경험 · 긴 버전 · <span data-count></span></span><button class="copy" type="button" data-copy="essay-long">복사</button></div>
+    <p class="q">생성형 AI로 속도를 내고, 품질은 제 기준으로 책임진 3D 작업</p>
+    <div data-text>
+      <p>저는 생성형 AI로 3D 작업의 속도를 높이고, 게임에 쓸 수 있는 품질인지는 제 기준으로 판단하는 3D 모델러가 되고자 합니다. 한 달 동안 개인 프로젝트로 Unity 3D 미스터리 게임 《사건기록: 누락》을 만들며, 소품의 원본 하이폴리는 3D 생성 서비스 바로크3D로 만들고, 이를 게임용 로우폴리로 다시 만들어 UV와 베이크까지 마치는 과정을 직접 설계했습니다. 그 결과 3D 모델 125개를 평균 약 2,100개의 삼각형으로 게임에 넣었습니다.</p>
+      <p>생성된 원본은 한 개에 약 50만 면이라 그대로 쓸 수 없었고, 자동으로 줄이면 형태가 뭉개졌습니다. 그래서 '원본과 오차 1cm 미만, 여섯 방향 어디서 봐도 같은 실루엣, 부품끼리 겹치지 않음, 사각 면 위주'라는 기준을 먼저 정했습니다. 사무실 메인 화면의 소품은 이 기준을 Blender와 연결한 AI에게 주고 만들게 한 뒤, 매번 원본과 겹쳐 검수하고 고칠 점을 지시했습니다. 조사가 벌어지는 저택 방의 가구와 소품 81개는 대부분 직접 만들고, 방 프리팹에 배치해 조명까지 맞췄습니다. 원본을 깊이 지도와 단면으로 재는 측정, 여러 소품을 2048 텍스처 한 장에 굽는 스크립트처럼 반복되는 일은 AI에게 맡기되, 제가 모델링을 승인한 뒤에만 굽도록 순서를 정했습니다.</p>
+      <p>문제가 생기면 감으로 다시 만들지 않고 원인을 먼저 쟀습니다. 장미 꽃잎이 Unity에서 깜빡였을 때, 원본 꽃잎이 앞뒤 두 껍질이라 줄이는 과정에서 면이 엉킨다는 원인을 확인하고 꽃잎을 새로 모델링하기로 결정했습니다. 의자의 단추 자국과 나무 조각은 형태 대신 노멀 맵으로 구워, 5,658개의 삼각형으로도 가까이서 장식이 보이게 했습니다.</p>
+      <p>이 경험으로 AI를 잘 쓴다는 것은 결과를 판단할 기준을 세우고, 어디까지 맡길지 정하고, 끝까지 확인하는 일이라는 것을 배웠습니다. 입사 후에도 AI로 반복 작업의 속도를 높이고, 형태와 품질에 대한 판단은 제가 책임지는 모델러가 되겠습니다.</p>
+    </div>
+  </div>
+  <div class="essay" id="essay-short">
+    <div class="bar"><span class="meta">AI 활용 경험 · 짧은 버전 · <span data-count></span></span><button class="copy" type="button" data-copy="essay-short">복사</button></div>
+    <div data-text>
+      <p>개인 프로젝트 《사건기록: 누락》에서 3D 생성 서비스로 만든 50만 면짜리 원본 모델을 게임용 로우폴리로 다시 만들었습니다. '오차 1cm 미만, 여섯 방향 실루엣 일치, 사각 면 위주'라는 기준을 먼저 세우고, 메인 화면 소품은 AI에게 이 기준으로 만들게 해 매번 검수했고, 저택 방 모델 81개는 대부분 직접 만들었습니다. 측정과 UV·베이크 스크립트는 AI에게 맡기되 제가 승인한 뒤에만 굽게 해, 모델 125개를 평균 약 2,100개의 삼각형으로 완성했습니다. 이 경험으로 AI 활용의 핵심은 기준을 세우고, 맡길 범위를 정하고, 끝까지 확인하는 데 있다는 것을 배웠습니다.</p>
+    </div>
+  </div>
+  <div class="essay" id="essay-ui">
+    <div class="bar"><span class="meta">UI/UX 관심 · 지원 동기용 · <span data-count></span></span><button class="copy" type="button" data-copy="essay-ui">복사</button></div>
+    <p class="q">AI로 빠르게 만들고, 직접 플레이하며 고친 UI</p>
+    <div data-text>
+      <p>같은 프로젝트에서 UI 그림은 생성형 AI로 만들고, 어디에 무엇을 둘지는 제가 이미지 시안으로 정해 AI에게 구현을 맡겼습니다. 그리고 직접 플레이하며 막히는 곳을 고쳤습니다. 화면 위쪽에 흩어져 있던 신뢰도·의심도·시간 정보를 시안대로 한 판에 모았고, 현장에서 메뉴를 열어야 했던 행동은 모래시계·단축키·대화 선택지처럼 그 행동이 일어나는 자리로 옮겼습니다. 카드게임의 반응 표는 인물의 대사로 바꿔 긴장감을 살렸고, 전화벨 소리가 생긴 뒤에는 겹치는 화살표 표시를 지웠습니다. 이 과정에서 AI는 시안을 빠르게 구현하고 고치는 데 큰 힘이 되었지만, 무엇이 불편한지는 사람이 직접 써 봐야 알 수 있다는 것을 배웠습니다. 앞으로 AI로 여러 시안을 빠르게 만들고 실제 사용 기록으로 검증하는 UI/UX 작업을 더 깊게 해 보고 싶습니다.</p>
+    </div>
+  </div>
+  <p class="note">글자 수는 공백을 포함해 셉니다. 지원하는 곳의 문항과 글자 수에 맞게 문장을 줄이거나 바꿔 쓰세요.</p>
+
+  <h2><span class="n">10</span>이력서용 프로젝트 설명</h2>
+  <div class="essay" id="resume">
+    <div class="bar"><span class="meta">이력서 · 프로젝트 항목</span><button class="copy" type="button" data-copy="resume">복사</button></div>
+    <div data-text>
+      <p><b>《사건기록: 누락》 — Unity 3D 미스터리·블러핑 게임 (개인, 2026.11–12)</b></p>
+      <ul>
+        <li>생성형 하이폴리(약 50만 면)를 실측 로우폴리로 재제작, 3D 모델 125개 평균 약 2,100 삼각형</li>
+        <li>저택 방 6종(서재·응접실·주방·식당·침실·창고)의 모델 81개 대부분을 직접 로우폴리로 제작·배치</li>
+        <li>오차 1cm·6방향 실루엣·사각 면 위주의 로우폴리 기준을 세우고 메인 화면 소품은 AI 제작물을 검수</li>
+        <li>기획서와 실제 플레이를 비교해 카드 5장 직접 선택, 문장으로 쓰는 보고서 등으로 시스템을 구체화하고 불필요한 요소 제거</li>
+        <li>소품을 세트로 묶어 2048 텍스처 한 장에 베이크(DeskProps 7개 등), UV 사용률 34%→65.7% 개선</li>
+        <li>Claude Code·Blender MCP·바로크3D로 측정·UV·베이크·에셋 생성을 나누어 맡기고 단계별 승인</li>
+        <li>UI 시안 제작과 UX 개선(HUD 통합, 메뉴→상황 속 조작, 첫 의뢰 안내 등)</li>
+        <li>C# 약 36,700줄·자동 테스트 약 600개 규모의 게임을 AI 협업으로 완성(커밋 685회 이상)</li>
+      </ul>
+    </div>
+  </div>
+
+  <p class="foot">[이름] · [이메일] · [포트폴리오 웹사이트 링크] · [GitHub 링크]</p>
+</article>
+
+<script>
+  // 글자 수(공백 포함) 표시와 복사 버튼. 복사는 클릭 안에서만 동작하고, 막히면 글을 선택해 둔다.
+  document.querySelectorAll('.essay').forEach(function (box) {
+    var text = box.querySelector('[data-text]');
+    var count = box.querySelector('[data-count]');
+    if (count) count.textContent = '공백 포함 ' + text.innerText.replace(/\n+/g, '\n').trim().length + '자';
+  });
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = document.getElementById(btn.dataset.copy).querySelector('[data-text]');
+      var value = text.innerText.replace(/\n{2,}/g, '\n\n').trim();
+      var done = function () { var o = btn.textContent; btn.textContent = '복사됨'; setTimeout(function () { btn.textContent = o; }, 1600); };
+      var select = function () { var r = document.createRange(); r.selectNodeContents(text); var s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = '선택됨 · Ctrl+C'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).then(done, select);
+      else select();
+    });
+  });
+</script>

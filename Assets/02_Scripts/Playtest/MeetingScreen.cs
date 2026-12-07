@@ -215,7 +215,7 @@ namespace CaseFileOmission.Playtest
                     : $"보고서에 기록한 자료 중 {required}장을 고른다. 고르지 않은 자료는 대체 묶음이 된다(은폐할 때만 보충).",
                 24, ReportScreen.InkDim, TextAnchor.MiddleCenter);
             Ui.Anchor(guide.rectTransform, 0.08f, 0.81f, 0.92f, 0.88f);
-            var close = Ui.Label(paper, "✕", 34, ReportScreen.InkDim, TextAnchor.MiddleCenter);
+            var close = Ui.Label(paper, Ui.CrossMark, 34, ReportScreen.InkDim, TextAnchor.MiddleCenter);
             Ui.Anchor(close.rectTransform, 0.9f, 0.9f, 0.97f, 0.97f);
             close.gameObject.AddComponent<Button>().onClick.AddListener(() => { Ui.Clear(_g.WindowLayer); _g.GoBoard(); });
 

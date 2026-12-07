@@ -27,6 +27,8 @@ namespace CaseFileOmission.Playtest
         public AudioClip[] LineBreakSounds;
         [Tooltip("문단을 크게 바꿀 때(빈 줄) 소리")]
         public AudioClip ParagraphBreakSound;
+        [Tooltip("참이면 줄을 내릴 때 소리를 내지 않는다(문단바꿈 소리는 그대로)")]
+        public bool MuteLineBreaks;
         [Tooltip("지정하면 글자마다 내는 합성 타건음 대신, 타이핑하는 동안 이 소리를 반복 재생한다")]
         public AudioClip TypingLoopSound;
 
@@ -53,7 +55,7 @@ namespace CaseFileOmission.Playtest
 
             _audio = gameObject.AddComponent<AudioSource>();
             _audio.playOnAwake = false;
-            _audio.volume = 0.35f;
+            _audio.volume = 0.65f * SettingsScreen.EffectsVolume;
             _click ??= MakeClick();
             _return ??= MakeReturn();
 
@@ -79,7 +81,7 @@ namespace CaseFileOmission.Playtest
                 _loopAudio = gameObject.AddComponent<AudioSource>();
                 _loopAudio.playOnAwake = false;
                 _loopAudio.loop = true;
-                _loopAudio.volume = 0.5f;
+                _loopAudio.volume = 0.8f * SettingsScreen.EffectsVolume;
                 _loopAudio.clip = TypingLoopSound;
                 _loopAudio.Play();
             }
@@ -101,7 +103,7 @@ namespace CaseFileOmission.Playtest
                     bool paragraphStart = i + 1 < FullText.Length && FullText[i + 1] == '\n';
                     bool paragraphSecond = i > 0 && FullText[i - 1] == '\n';
                     if (paragraphStart && ParagraphBreakSound != null) Play(ParagraphBreakSound);
-                    else if (!(paragraphSecond && ParagraphBreakSound != null)) Play(PickLineBreakSound());
+                    else if (!MuteLineBreaks && !(paragraphSecond && ParagraphBreakSound != null)) Play(PickLineBreakSound());
                     OnProgress?.Invoke(visible);
                     if (!_skip) yield return Wait(ReturnDelay);
                     continue;

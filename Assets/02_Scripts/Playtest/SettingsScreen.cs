@@ -29,6 +29,10 @@ namespace CaseFileOmission.Playtest
 
         private static float Read(string key) => Mathf.Clamp01(PlayerPrefs.GetFloat(key, 1f));
 
+        /// <summary>설정의 배경음·효과음 크기(0~1). 소리를 낼 때마다 곱한다.</summary>
+        public static float MusicVolume => Read(MusicKey);
+        public static float EffectsVolume => Read(EffectsKey);
+
         /// <summary>저장된 전체 볼륨을 적용한다(게임 시작 시 한 번).</summary>
         public void ApplySaved() => AudioListener.volume = Read(MasterKey);
 
@@ -72,10 +76,6 @@ namespace CaseFileOmission.Playtest
             VolumeRow(volumeContent, "전체", MasterKey, v => AudioListener.volume = v);
             VolumeRow(volumeContent, "배경음", MusicKey, null);
             VolumeRow(volumeContent, "효과음", EffectsKey, null);
-            var note = Ui.Line(volumeContent, "배경음·효과음은 실제 소리가 연결되면 적용됩니다.", 16, ReportScreen.InkDim);
-            note.enableAutoSizing = true;
-            note.fontSizeMax = 16;
-            note.color = ReportScreen.InkDim;
 
             var keyTitle = Ui.Label(keyPaper, "조작 키", 30, ReportScreen.Ink, TextAnchor.MiddleCenter);
             Ui.Anchor(keyTitle.rectTransform, 0.08f, 0.86f, 0.92f, 0.94f);
@@ -86,15 +86,15 @@ namespace CaseFileOmission.Playtest
                 ReportScreen.InkDim, TextAnchor.MiddleCenter);
             Ui.Anchor(_captureHint.rectTransform, 0.04f, 0.775f, 0.68f, 0.825f);
 
-            var resetKeys = Ui.Button(keyPaper, "기본값 복원", () =>
+            // 버튼은 보고서의 「제출」 도장과 같은 잉크 도장 모양(사용자 지정 2026-12-04).
+            StampButton(Ui.Anchor(Ui.Rect(keyPaper, "ResetStampRow"), 0.70f, 0.77f, 0.97f, 0.83f), "기본값 복원", () =>
             {
                 _waitingForKey = null;
                 GameKeyBindings.ResetToDefaults();
                 foreach (var action in GameKeyBindings.AllActions)
                     RefreshKeyLabel(action);
                 if (_captureHint != null) _captureHint.text = "모든 조작 키를 기본값으로 복원했습니다.";
-            }, true, 30, Accent, 13);
-            Ui.Anchor((RectTransform)resetKeys.transform, 0.72f, 0.775f, 0.96f, 0.825f);
+            }, 118f);
 
             var keyContent = Ui.Scroll(
                 Ui.Anchor(Ui.Rect(keyPaper, "KeyContent"), 0.08f, 0.09f, 0.92f, 0.76f),
@@ -118,29 +118,50 @@ namespace CaseFileOmission.Playtest
             });
             KeyBindingGroup(keyContent, "현장 행동", new[]
             {
-                ("조사·대화·대사 넘기기", GameKeyAction.Interact)
+                ("조사·대화·대사 넘기기", GameKeyAction.Interact),
+                ("살해 시도(누른 채 조사 키, 대상 뒤 2m)", GameKeyAction.AssassinateModifier),
+                ("커서 보이기(누르는 동안)", GameKeyAction.ShowCursor)
+            });
+            KeyBindingGroup(keyContent, "사건보드", new[]
+            {
+                ("붉은 실 연결(누른 채 압정 클릭)", GameKeyAction.BoardConnectModifier),
+                ("붉은 실 해제(누른 채 실 클릭)", GameKeyAction.BoardUnlinkModifier)
             });
             KeyBindingGroup(keyContent, "화면·저장", new[]
             {
                 ("의뢰 보고서 열기·닫기", GameKeyAction.ToggleContractReport),
                 ("책상 뒤로·결과지 닫기", GameKeyAction.Back),
+                ("결과지 닫기(보조)", GameKeyAction.DismissResult),
                 ("저장", GameKeyAction.SaveGame),
                 ("최근 저장 불러오기", GameKeyAction.LoadGame)
             });
 
             var fixedTitle = Ui.Line(keyContent,
-                "현장: 대상 뒤 2m 이내에서 Shift+E로 살해 시도 / 마우스: 클릭·시점 / 휠: 카메라 거리 / Alt: 커서 표시 / 사건보드 Shift+압정: 연결, Alt+실: 해제",
+                "마우스: 클릭·시점 / 휠: 카메라 거리 (마우스 조작은 바꿀 수 없습니다)",
                 14, ReportScreen.InkDim);
             fixedTitle.enableAutoSizing = true;
             fixedTitle.fontSizeMax = 14;
 
-            var close = Ui.Button(dim, "닫기", () =>
+            StampButton(Ui.Anchor(Ui.Rect(dim, "CloseStampRow"), 0.86f, 0.88f, 0.965f, 0.95f), "닫기", () =>
             {
                 _waitingForKey = null;
                 PlayerPrefs.Save();
                 Ui.Clear(layer);
-            }, true, 42, Accent, 22);
-            Ui.Anchor((RectTransform)close.transform, 0.89f, 0.89f, 0.965f, 0.95f);
+            }, 104f);
+        }
+
+        /// <summary>보고서 「제출」과 같은 잉크 도장 버튼을 영역 오른쪽에 찍고, 그 글자를 돌려준다.</summary>
+        private static TMP_Text StampButton(RectTransform area, string label, UnityEngine.Events.UnityAction onClick, float width)
+        {
+            ReportScreen.Stamp(area, label, onClick, width);
+            var text = area.GetComponentInChildren<TMP_Text>();
+            if (text != null)
+            {
+                text.enableAutoSizing = true;
+                text.fontSizeMin = 11;
+                text.fontSizeMax = 20;
+            }
+            return text;
         }
 
         /// <summary>키 변경 버튼을 누른 뒤 새 키 입력을 기다린다. 입력 대기 중 게임 조작으로 전달하지 않는다.</summary>
@@ -215,15 +236,13 @@ namespace CaseFileOmission.Playtest
                 row.gameObject.AddComponent<LayoutElement>().preferredHeight = 37;
 
                 var name = Ui.Label(row, label, 15, ReportScreen.Ink, TextAnchor.MiddleLeft);
-                Ui.Anchor(name.rectTransform, 0.02f, 0.02f, 0.58f, 0.98f);
+                Ui.Anchor(name.rectTransform, 0.02f, 0.02f, 0.62f, 0.98f);
                 name.enableAutoSizing = true;
-                name.fontSizeMin = 11;
+                name.fontSizeMin = 10;
                 name.fontSizeMax = 15;
 
-                var button = Ui.Button(row, GameKeyBindings.GetDisplayName(action),
-                    () => BeginKeyCapture(action), true, 31, Accent, 14);
-                Ui.Anchor((RectTransform)button.transform, 0.62f, 0.08f, 0.98f, 0.92f);
-                var buttonText = button.GetComponentInChildren<TMP_Text>();
+                var buttonText = StampButton(Ui.Anchor(Ui.Rect(row, "KeyStampRow"), 0.62f, 0f, 1f, 1f),
+                    GameKeyBindings.GetDisplayName(action), () => BeginKeyCapture(action), 108f);
                 if (buttonText != null) _keyLabels[action] = buttonText;
             }
         }

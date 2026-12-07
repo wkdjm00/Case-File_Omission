@@ -698,8 +698,12 @@ namespace CaseFileOmission.Playtest
             if (CandleOnStandPrefab == null) return;
 
             var all = roomPrefab.GetComponentsInChildren<Transform>(true);
+            // 'CandlestickLight_*' 같은 촛대 불빛(조명만 단 빈 오브젝트)은 촛대가 아니다. 거기에 촛불을 올리면
+            // 받침 없이 공중에 촛불이 떠 보였다(사용자 지정 2026-12-07). 실제 촛대 모델(메시가 있는 것)만 고른다.
             var stands = all.Where(t => t != null
-                && t.name.StartsWith("Candlestick", StringComparison.OrdinalIgnoreCase)).ToList();
+                && t.name.StartsWith("Candlestick", StringComparison.OrdinalIgnoreCase)
+                && t.GetComponent<Light>() == null
+                && t.GetComponentInChildren<MeshFilter>(true) != null).ToList();
             var existingCandles = all.Where(t => t != null
                 && (t.name.StartsWith("SM_candle", StringComparison.OrdinalIgnoreCase)
                     || t.name.StartsWith("Candle_", StringComparison.OrdinalIgnoreCase))).ToList();
@@ -773,14 +777,23 @@ namespace CaseFileOmission.Playtest
         private void SnapWallDecorToWalls(Transform roomPrefab, RoomRect room)
         {
             if (roomPrefab == null || room == null) return;
+            foreach (var item in WallDecorRoots(roomPrefab))
+                SnapWallDecorItem(item, room);
+        }
+
+        /// <summary>
+        /// 장식 하나(액자·벽 촛대)를 방 사각형의 가장 가까운 벽 안쪽 면에 붙이고 정해진 높이로 올린다.
+        /// 방 프리팹 장식뿐 아니라 복도처럼 코드로 놓는 소품에도 쓴다. 놓을 자리가 없으면 숨긴다.
+        /// </summary>
+        private void SnapWallDecorItem(Transform item, RoomRect room)
+        {
             float t = TempLayoutV1.WallThickness;
             const float flushGap = 0.005f;
             const float edgeMargin = 0.15f;
             const float doorMargin = 0.25f;
 
-            foreach (var item in WallDecorRoots(roomPrefab))
             {
-                if (!TryGetVisualBounds(item, out var b)) continue;
+                if (!TryGetVisualBounds(item, out var b)) return;
 
                 // 어느 벽에 걸린 장식인지: 방 크기에 대한 상대 위치가 더 바깥쪽인 축의 벽.
                 float lx = b.center.x - room.CenterX, lz = b.center.z - room.CenterZ;
@@ -803,7 +816,7 @@ namespace CaseFileOmission.Playtest
                 float along = onXWall ? b.center.z : b.center.x;
                 float wallMin = (onXWall ? room.MinZ : room.MinX) + halfAlong + edgeMargin;
                 float wallMax = (onXWall ? room.MaxZ : room.MaxX) - halfAlong - edgeMargin;
-                if (wallMin > wallMax) { item.gameObject.SetActive(false); continue; }
+                if (wallMin > wallMax) { item.gameObject.SetActive(false); return; }
                 along = Mathf.Clamp(along, wallMin, wallMax);
 
                 float wallLine = onXWall
@@ -832,7 +845,7 @@ namespace CaseFileOmission.Playtest
                 if (!placed || blocked.Any(s => along > s.from + 0.001f && along < s.to - 0.001f))
                 {
                     item.gameObject.SetActive(false);
-                    continue;
+                    return;
                 }
 
                 if (onXWall) delta.z = along - b.center.z;
@@ -1080,6 +1093,11 @@ namespace CaseFileOmission.Playtest
             go.transform.rotation = Quaternion.Euler(0, p.RotationY, 0);
             go.transform.localScale = Vector3.one * p.Scale;
             // 배치한 프리팹의 콜라이더 설정값은 수정하지 않는다.
+
+            // 복도 소품 중 액자·벽 촛대는 저장된 좌표가 예전 방 크기 기준이라 바닥이나 방 한가운데 서 있었다.
+            // 방 프리팹 장식과 같은 규칙으로 가장 가까운 벽에 걸어 둔다(사용자 지정 2026-12-07: 공중·바닥에 뜬 장식).
+            if (IsWallDecor(p.Prefab.name))
+                SnapWallDecorItem(go.transform, TempLayoutV1.GetRoom(p.RoomId));
         }
 
         /// <summary>문 개구부 중앙과 안쪽 통행 구역에 겹치는 코드 배치 소품은 생성하지 않는다.</summary>
@@ -2333,7 +2351,13 @@ namespace CaseFileOmission.Playtest
 
         /// <summary>플레이어 방·이동 가능한 방·사건 현장을 바닥 색으로 표시한다.</summary>
         /// <summary>코드로 생성한 벽은 충돌체를 추가하지 않으며, 이동·경로 판정은 렌더러 경계로 계산한다.</summary>
-        public Vector3 ResolveCameraPosition(Vector3 focus, Vector3 desiredPosition, float padding = 0.12f)
+        /// <summary>
+        /// 카메라가 벽 면 앞에서 멈출 여유(m). 메인 카메라의 근평면(0.3 m)보다 길게 두어,
+        /// 벽에 붙은 카메라가 벽면을 잘라 화면이 깜빡이거나 벽 너머가 비치지 않게 한다(사용자 지정 2026-12-07: 카메라 끼임).
+        /// </summary>
+        public const float CameraWallPadding = 0.35f;
+
+        public Vector3 ResolveCameraPosition(Vector3 focus, Vector3 desiredPosition, float padding = CameraWallPadding)
         {
             var walls = _house != null ? _house.Find("Walls") : null;
             if (walls == null) return desiredPosition;
@@ -2347,11 +2371,12 @@ namespace CaseFileOmission.Playtest
             foreach (var renderer in walls.GetComponentsInChildren<Renderer>(true))
             {
                 if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                // 벽 자체의 경계로 판정한다. 예전에는 여유만큼 키운 경계 안에 초점이 들어오면(벽에 바짝 붙어 걸으면)
+                // 그 벽을 통째로 무시해, 카메라가 벽을 넘나들며 흔들리거나 벽 뒤에 박혔다.
+                // 초점이 정말 벽 두께 안에 있을 때만 건너뛰고, 여유는 아래 safeT에서 벽 앞쪽으로 뺀다.
                 Bounds bounds = renderer.bounds;
-                bounds.Expand(padding * 2f);
-                // 초점이 이미 벽 경계 안에 있는 경우 카메라를 플레이어 중심까지 당기지 않는다.
                 if (bounds.Contains(focus)) continue;
-                if (SegmentIntersectsBounds(focus, delta, bounds, out float hit) && hit > 0.01f && hit < nearest)
+                if (SegmentIntersectsBounds(focus, delta, bounds, out float hit) && hit > 0.001f && hit < nearest)
                     nearest = hit;
             }
 

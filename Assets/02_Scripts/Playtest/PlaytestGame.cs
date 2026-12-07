@@ -94,7 +94,6 @@ namespace CaseFileOmission.Playtest
         private AudioSource _computerAmbienceSource;
         private AudioSource _phoneLineSource;
         private AudioSource _phoneVoiceSource;
-        private AudioSource _backgroundMusicSource;
         private AudioClip _activeBackgroundMusic;
         private GameSession _policeAlertTrackedSession;
         private GameSession _investigationEndTrackedSession;
@@ -396,8 +395,9 @@ namespace CaseFileOmission.Playtest
                 if (_soundEffects == null) _soundEffects = gameObject.AddComponent<AudioSource>();
                 _soundEffects.playOnAwake = false;
                 _soundEffects.spatialBlend = 0f;
-                _soundEffects.volume = 0.75f;
             }
+            // 사용자 지정 2026-12-04: 최대 크기에서도 작게 들려 효과음 기본 크기를 1로 올리고, 설정의 효과음 크기를 곱한다.
+            _soundEffects.volume = SettingsScreen.EffectsVolume;
             _soundEffects.PlayOneShot(clip, Mathf.Clamp01(volumeScale));
         }
 
@@ -417,9 +417,9 @@ namespace CaseFileOmission.Playtest
                 _computerTypingSource.playOnAwake = false;
                 _computerTypingSource.loop = false;
                 _computerTypingSource.spatialBlend = 0f;
-                _computerTypingSource.volume = 0.45f;
             }
             if (_computerTypingSource.isPlaying) return;
+            _computerTypingSource.volume = 0.7f * SettingsScreen.EffectsVolume;
             _computerTypingSource.clip = ComputerKeyboardInputSound;
             _computerTypingSource.Play();
         }
@@ -434,8 +434,8 @@ namespace CaseFileOmission.Playtest
                 _computerAmbienceSource.playOnAwake = false;
                 _computerAmbienceSource.loop = true;
                 _computerAmbienceSource.spatialBlend = 0f;
-                _computerAmbienceSource.volume = 0.22f;
             }
+            _computerAmbienceSource.volume = 0.4f * SettingsScreen.EffectsVolume;
             if (_computerAmbienceSource.clip != ComputerAmbienceSound)
             {
                 _computerAmbienceSource.Stop();
@@ -460,8 +460,8 @@ namespace CaseFileOmission.Playtest
                 _phoneLineSource.playOnAwake = false;
                 _phoneLineSource.loop = true;
                 _phoneLineSource.spatialBlend = 0f;
-                _phoneLineSource.volume = 0.08f;
             }
+            _phoneLineSource.volume = 0.15f * SettingsScreen.EffectsVolume;
             if (_phoneLineSource.clip != PhoneLineBaseSound)
             {
                 _phoneLineSource.Stop();
@@ -477,7 +477,7 @@ namespace CaseFileOmission.Playtest
         }
 
         /// <summary>상대방 음성 효과의 최대 크기. 실제 크기는 음파 세기(SetPhoneCallerVoiceLevel)에 따라 오르내린다.</summary>
-        private const float PhoneCallerVoiceMaxVolume = 0.85f;
+        private const float PhoneCallerVoiceMaxVolume = 1f;
 
         /// <summary>
         /// 전화 상대방 대사가 표시될 때 음성 효과를 반복 재생한다(사용자 지정 2026-12-04: 음파에 맞춰).
@@ -507,7 +507,7 @@ namespace CaseFileOmission.Playtest
         public void SetPhoneCallerVoiceLevel(float level)
         {
             if (_phoneVoiceSource == null || !_phoneVoiceSource.isPlaying) return;
-            float target = PhoneCallerVoiceMaxVolume * Mathf.Clamp01(level);
+            float target = PhoneCallerVoiceMaxVolume * SettingsScreen.EffectsVolume * Mathf.Clamp01(level);
             _phoneVoiceSource.volume = Mathf.MoveTowards(_phoneVoiceSource.volume, target, Time.unscaledDeltaTime * 6f);
         }
 
@@ -519,12 +519,20 @@ namespace CaseFileOmission.Playtest
 
         /// <summary>F8 영상 마지막 장면에서 배경음을 끈다(화면이 꺼지는 순간부터 녹화가 끝날 때까지).</summary>
         private bool _trailerEndingSilence;
+        /// <summary>F8 영상: 카드게임 → 사무실 전환 중(검은 화면) 사무실 배경음·전화벨을 잠시 멈춘다.</summary>
+        private bool _trailerOfficeAudioHeld;
         /// <summary>F8 도입 나레이션의 검은 화면이 사무실을 가리고 있다(전화벨을 미룬다).</summary>
         private bool _trailerNarrationCovering;
         private AudioSource _phoneRingSource;
         private AudioSource _typewriterKeySource;
 
-        /// <summary>책상의 전화가 울리는 동안 벨소리를 반복하고, 울림이 멈추면 끊는다.</summary>
+        /// <summary>이번 울림에서 벨소리를 이미 한 번 다 틀었다(F8 영상에서 반복하지 않을 때).</summary>
+        private bool _phoneRingEpisodePlayed;
+
+        /// <summary>
+        /// 책상의 전화가 울리는 동안 벨소리를 반복하고, 울림이 멈추면 끊는다.
+        /// F8 영상에서는 벨소리 파일을 한 번만 튼다(파일 하나에 벨이 두 번 울린다, 사용자 지정 2026-12-07).
+        /// </summary>
         private void UpdatePhoneRingAudio(bool ringing)
         {
             if (PhoneRingSound == null) return;
@@ -533,13 +541,45 @@ namespace CaseFileOmission.Playtest
                 if (!ringing) return;
                 _phoneRingSource = gameObject.AddComponent<AudioSource>();
                 _phoneRingSource.playOnAwake = false;
-                _phoneRingSource.loop = true;
                 _phoneRingSource.spatialBlend = 0f;
-                _phoneRingSource.volume = 0.4f;
                 _phoneRingSource.clip = PhoneRingSound;
             }
-            if (ringing && !_phoneRingSource.isPlaying) _phoneRingSource.Play();
-            else if (!ringing && _phoneRingSource.isPlaying) _phoneRingSource.Stop();
+            _phoneRingSource.volume = 0.7f * SettingsScreen.EffectsVolume;
+            if (!ringing)
+            {
+                if (_phoneRingSource.isPlaying) _phoneRingSource.Stop();
+                _phoneRingEpisodePlayed = false;
+                return;
+            }
+            _phoneRingSource.loop = !_trailerRecordingMode;
+            if (_phoneRingSource.isPlaying) return;
+            if (_trailerRecordingMode && _phoneRingEpisodePlayed) return;
+            _phoneRingSource.Play();
+            _phoneRingEpisodePlayed = true;
+        }
+
+        /// <summary>
+        /// 수화기 내리는 소리 파일은 앞쪽이 거의 비어 있고 '탁' 소리가 1.65초쯤에 난다.
+        /// 수화기 내려놓는 동작(0.8초)이 끝나는 순간에 맞도록 앞부분을 건너뛰고 튼다(사용자 지정 2026-12-07: 한 박자 느림).
+        /// </summary>
+        private const float HandsetHangUpSkipSeconds = 0.85f;
+        private AudioSource _handsetSource;
+
+        public void PlayHandsetHangUpSound()
+        {
+            if (HandsetHangUpSound == null) return;
+            if (_handsetSource == null)
+            {
+                _handsetSource = gameObject.AddComponent<AudioSource>();
+                _handsetSource.playOnAwake = false;
+                _handsetSource.loop = false;
+                _handsetSource.spatialBlend = 0f;
+            }
+            _handsetSource.Stop();
+            _handsetSource.clip = HandsetHangUpSound;
+            _handsetSource.volume = SettingsScreen.EffectsVolume;
+            _handsetSource.time = Mathf.Min(HandsetHangUpSkipSeconds, Mathf.Max(0f, HandsetHangUpSound.length - 0.05f));
+            _handsetSource.Play();
         }
 
         /// <summary>최종 보고서에 단서 이름을 칠 때 타자기 타건음(겹쳐 재생하지 않는다).</summary>
@@ -552,9 +592,9 @@ namespace CaseFileOmission.Playtest
                 _typewriterKeySource.playOnAwake = false;
                 _typewriterKeySource.loop = false;
                 _typewriterKeySource.spatialBlend = 0f;
-                _typewriterKeySource.volume = 0.6f;
             }
             if (_typewriterKeySource.isPlaying) return;
+            _typewriterKeySource.volume = 0.9f * SettingsScreen.EffectsVolume;
             _typewriterKeySource.clip = TypewriterKeySound;
             _typewriterKeySource.Play();
         }
@@ -580,45 +620,169 @@ namespace CaseFileOmission.Playtest
             PlaySound(clip != null ? clip : CardHandlingSound);
         }
 
+        /// <summary>배경음 기본 크기(설정의 배경음 크기를 곱한다).</summary>
+        private const float BackgroundMusicVolume = 0.6f;
+
+        private AudioSource NewMusicSource()
+        {
+            var source = gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = true;
+            source.spatialBlend = 0f;
+            // 효과음이 많이 겹쳐도 배경음이 먼저 끊기지 않게 가장 높은 우선순위를 준다.
+            source.priority = 0;
+            source.volume = 0f;
+            return source;
+        }
+
         private void SyncBackgroundMusic()
         {
             // 화면마다 배경음: 타이틀·메인화면(책상)·현장 조사(Mystery in elegance)·회의 카드게임. 엔딩에서는 끈다.
-            // F8 영상 마지막 장면(화면이 꺼진 뒤)은 배경음 없이 둔다.
-            AudioClip desired = _trailerEndingSilence ? null : Current switch
+            // 다른 효과음이 나도 배경음은 그 화면에 있는 동안 계속 이어진다.
+            // F8 영상: 도입 나레이션 동안과 마지막 장면(화면이 꺼진 뒤)은 화면 배경음 대신 타이틀 음악만 들린다.
+            AudioClip desired = _trailerEndingSilence || _trailerNarrationCovering || _trailerOfficeAudioHeld ? null : Current switch
             {
                 View.Title => TitleMusicSound,
                 View.Desk => MainScreenMusicSound,
                 View.Board => InvestigationMusicSound,
-                View.Meeting => CardGameMusicSound,
+                // 회의 전 카드 고르기(아직 조사 단계)는 현장 배경음을 이어 틀고, 회의(카드게임)가 시작되면 카드게임 배경음으로 바꾼다.
+                View.Meeting => Session != null && Session.State.CurrentPhase == GamePhase.Meeting ? CardGameMusicSound : InvestigationMusicSound,
                 _ => null
             };
-            if (desired == _activeBackgroundMusic
-                && (desired == null || (_backgroundMusicSource != null && _backgroundMusicSource.isPlaying)))
-                return;
+            // F8 영상의 타이틀 음악이 따로 계속 흐르므로, 영상 중 타이틀 화면에서는 화면 배경음을 겹쳐 틀지 않는다.
+            if (_trailerRecordingMode && desired == TitleMusicSound) desired = null;
 
-            if (_backgroundMusicSource == null)
+            // 사용자 지정 2026-12-07: 화면이 바뀌면 곡을 뚝 끊지 않고 겹쳐서 바꾼다(이전 곡은 서서히 줄고 새 곡은 서서히 커진다).
+            // 곡마다 소리원을 따로 두고, 줄어든 곡은 멈춤이 아니라 일시정지해 두었다가 그 화면에 돌아오면 듣던 곳부터 이어 튼다.
+            if (desired != null && !_musicSources.ContainsKey(desired))
             {
-                if (desired == null) return;
-                _backgroundMusicSource = gameObject.AddComponent<AudioSource>();
-                _backgroundMusicSource.playOnAwake = false;
-                _backgroundMusicSource.loop = true;
-                _backgroundMusicSource.spatialBlend = 0f;
-                _backgroundMusicSource.volume = 0.28f;
+                var source = NewMusicSource();
+                source.clip = desired;
+                _musicSources[desired] = source;
             }
 
-            if (desired == null)
+            float full = BackgroundMusicVolume * SettingsScreen.MusicVolume;
+            float step = MusicFadeStep(full);
+            foreach (var pair in _musicSources)
             {
-                _backgroundMusicSource.Stop();
-                _backgroundMusicSource.clip = null;
-                _activeBackgroundMusic = null;
-                return;
+                var source = pair.Value;
+                if (source == null) continue;
+                if (pair.Key == desired)
+                {
+                    if (!source.isPlaying && desired.loadState != AudioDataLoadState.Loading)
+                    {
+                        if (source.time > 0f) source.UnPause();
+                        else source.Play();
+                    }
+                    source.volume = Mathf.MoveTowards(source.volume, full, step);
+                }
+                else if (source.isPlaying)
+                {
+                    source.volume = Mathf.MoveTowards(source.volume, 0f, step);
+                    if (source.volume <= 0.0001f) source.Pause();
+                }
             }
-
-            _backgroundMusicSource.Stop();
-            _backgroundMusicSource.clip = desired;
-            _backgroundMusicSource.loop = true;
-            _backgroundMusicSource.Play();
             _activeBackgroundMusic = desired;
+        }
+
+        /// <summary>배경음을 겹쳐 바꾸는 시간(초). 이 시간 동안 이전 곡은 0까지 줄고 새 곡은 최대 크기까지 커진다.</summary>
+        private const float MusicCrossfadeSeconds = 1.5f;
+        private readonly Dictionary<AudioClip, AudioSource> _musicSources = new Dictionary<AudioClip, AudioSource>();
+
+        private static float MusicFadeStep(float fullVolume) =>
+            Time.unscaledDeltaTime / MusicCrossfadeSeconds * Mathf.Max(fullVolume, 0.01f);
+
+        // ── 첫 의뢰 안내 자막(사용자 지정 2026-12-04) ──
+        // 첫 의뢰를 마칠 때까지만, 화면에 처음 들어갈 때 단축키·할 일 안내를 위쪽 자막 칸에 한 줄씩 3초 넘게 보인다.
+        // 키 이름은 설정에서 바꾼 키를 그대로 쓴다. F8 영상에는 나오지 않는다.
+        private const float FirstContractTipSeconds = 3.5f;
+        private readonly HashSet<string> _firstContractTipsQueued = new HashSet<string>();
+        private readonly Queue<string> _firstContractTips = new Queue<string>();
+        private GameSession _firstContractTipSession;
+        private float _nextFirstContractTipAt;
+
+        private static string KeyName(GameKeyAction action) => GameKeyBindings.GetDisplayName(action);
+
+        private void QueueFirstContractTips(string id, params string[] tips)
+        {
+            if (!_firstContractTipsQueued.Add(id)) return;
+            foreach (var tip in tips) _firstContractTips.Enqueue(tip);
+        }
+
+        private void UpdateFirstContractTips()
+        {
+            var s = Session;
+            if (s == null || _trailerRecordingMode || _autoPlaySession) return;
+            if (_firstContractTipSession != s)
+            {
+                _firstContractTipSession = s;
+                _firstContractTipsQueued.Clear();
+                _firstContractTips.Clear();
+            }
+            // 첫 의뢰를 마치면(지난 의뢰가 생기면) 더 이상 안내하지 않는다.
+            if (s.LastContract != null || s.IsGameOver)
+            {
+                _firstContractTips.Clear();
+                return;
+            }
+            if (_phone.InCall || _cameraMoving || _unfoldTransition) return;
+
+            if (Current == View.Desk)
+            {
+                if (s.State.CurrentPhase == GamePhase.Idle)
+                    QueueFirstContractTips("desk-idle",
+                        "전화가 울리면 전화기를 눌러 조직의 의뢰를 받으세요.",
+                        $"{KeyName(GameKeyAction.ToggleContractReport)}: 의뢰 보고서 · {KeyName(GameKeyAction.Back)}: 뒤로 · "
+                        + $"{KeyName(GameKeyAction.SaveGame)}: 저장 · {KeyName(GameKeyAction.LoadGame)}: 불러오기");
+                else if (s.State.CurrentPhase == GamePhase.Investigation && !s.State.IsTimeBlockEnded)
+                    QueueFirstContractTips("desk-investigation", "책상 위 게임보드를 눌러 사건 현장으로 가세요.");
+            }
+            else if (Current == View.Board)
+            {
+                QueueFirstContractTips("board",
+                    "단서를 모으세요. 방의 물건을 조사하고, 인물에게 말을 걸어 증언을 들으세요.",
+                    $"{KeyName(GameKeyAction.MoveForward)}{KeyName(GameKeyAction.MoveLeft)}{KeyName(GameKeyAction.MoveBackward)}{KeyName(GameKeyAction.MoveRight)}: 이동 · "
+                    + $"{KeyName(GameKeyAction.Interact)}: 조사·대화 · 마우스: 시점 · {KeyName(GameKeyAction.ShowCursor)}: 커서 보이기",
+                    $"{KeyName(GameKeyAction.ToggleContractReport)}: 의뢰 보고서 — 모은 단서로 사건의 진실을 문단마다 적으세요.",
+                    "조사를 마치면 담당 경찰에게 말을 걸어 회의를 열 수 있습니다.");
+            }
+            else if (Current == View.Meeting && s.State.CurrentPhase == GamePhase.Meeting)
+            {
+                QueueFirstContractTips("meeting",
+                    "카드를 위로 끌면 제시합니다. 옆으로 밀어 뒤집으면 왜곡해서 낼 수 있습니다.",
+                    "의뢰인의 조건은 보고서가 아니라 이 카드게임에서 맞춥니다. 거짓이 들키면 의심도가 오릅니다.",
+                    "카드를 아래로 끌면 은폐합니다. 다 냈으면 「차례 넘기기」 도장을 누르세요.");
+            }
+
+            if (_firstContractTips.Count == 0 || Time.unscaledTime < _nextFirstContractTipAt) return;
+            ShowVideoCaption(_firstContractTips.Dequeue(), FirstContractTipSeconds);
+            _nextFirstContractTipAt = Time.unscaledTime + FirstContractTipSeconds + 0.4f;
+        }
+
+        // ── F8 영상 타이틀 음악(사용자 지정 2026-12-04) ──
+        // 도입 나레이션부터 끝까지 한 곡을 계속 틀어 두고, 다른 배경음이 들리는 동안만 크기를 0으로 줄인다.
+        // 마지막 장면(최종 보고서 뒤 대사)에서 다시 들리고 타이틀 화면까지 이어진 뒤, 타이틀 화면 3초부터 5초까지 서서히 0이 된다.
+        private AudioSource _trailerTitleMusicSource;
+        /// <summary>0 이상이면 F8 타이틀 음악 크기를 이 비율(0~1)로 고정한다(타이틀 화면의 페이드아웃).</summary>
+        private float _trailerTitleMusicOverride = -1f;
+
+        private void UpdateTrailerTitleMusic()
+        {
+            if (!_trailerRecordingMode || TitleMusicSound == null)
+            {
+                if (_trailerTitleMusicSource != null && _trailerTitleMusicSource.isPlaying) _trailerTitleMusicSource.Stop();
+                return;
+            }
+            if (_trailerTitleMusicSource == null) _trailerTitleMusicSource = NewMusicSource();
+            if (_trailerTitleMusicSource.clip != TitleMusicSound) _trailerTitleMusicSource.clip = TitleMusicSound;
+            if (!_trailerTitleMusicSource.isPlaying && TitleMusicSound.loadState != AudioDataLoadState.Loading)
+                _trailerTitleMusicSource.Play();
+
+            // 다른 배경음이 들리는 화면이면 0, 아니면 최대 크기. 화면 배경음과 같은 속도로 겹쳐 바꾼다.
+            bool otherMusicAudible = _activeBackgroundMusic != null || _trailerOfficeAudioHeld;
+            float level = _trailerTitleMusicOverride >= 0f ? _trailerTitleMusicOverride : otherMusicAudible ? 0f : 1f;
+            float full = BackgroundMusicVolume * SettingsScreen.MusicVolume;
+            _trailerTitleMusicSource.volume = Mathf.MoveTowards(_trailerTitleMusicSource.volume, full * level, MusicFadeStep(full));
         }
 
         private void UpdateInvestigationEndAudio()
@@ -908,6 +1072,9 @@ namespace CaseFileOmission.Playtest
             {
                 _resultShownFor = Session.LastContract.ContractId;
                 Current = View.Desk;
+                // F8 영상: 카드게임에서 사무실로 넘어가는 순간 카드게임 음악·사무실 음악·전화벨이 한꺼번에 겹치지 않게,
+                // 영상이 검은 화면을 걷을 때까지 사무실 쪽 소리를 잠시 멈춰 둔다(사용자 지정 2026-12-07).
+                if (_trailerRecordingMode) _trailerOfficeAudioHeld = true;
                 // 현장 플레이 동안 키운 책상 프리팹을 결과 화면을 보여 주기 전에 반드시 원래 크기·위치로 복구한다.
                 // 복구하지 않으면 Desk.CameraPose와 전화기 포커스가 확대된 책상 좌표에 남는다.
                 LeaveGiantBoard();
@@ -1031,6 +1198,8 @@ namespace CaseFileOmission.Playtest
 
         private void BuildBlockEndedModal()
         {
+            // 조사 시간을 다 써서 '회의를 열까' 조사 메모가 뜨는 순간에 조사 종료 소리를 낸다(시간대마다 한 번, 사용자 지정 2026-12-07).
+            UpdateInvestigationEndAudio();
             var overlay = Ui.Stretch(Ui.Rect(_modalLayer, "BlockEndedMemoOverlay"));
             var shade = overlay.gameObject.AddComponent<Image>();
             shade.color = new Color(0, 0, 0, 0.24f);
@@ -2206,10 +2375,12 @@ namespace CaseFileOmission.Playtest
             if (Current == View.Title && _modalLayer.childCount == 0) _title.HandleKeys(kb);
             _mood.Set(Current == View.Desk); // 메인화면(책상 화면)에서만 분위기 조명·후처리
             SyncBackgroundMusic();
-            // 아래 Desk.SetRinging과 같은 조건(아래 줄까지 가지 않고 돌아가는 프레임에도 벨소리를 맞춘다).
+            UpdateTrailerTitleMusic();
+            UpdateFirstContractTips();
+            // 전화가 울리는 조건: 책상 화면에서 의뢰를 기다리거나 보고 후 전화 답을 기다릴 때. 평소에는 계속 울린다.
             // F8 도입 나레이션이 사무실을 가리는 동안은 울리지 않고, 사무실이 보이기 시작할 때부터 울린다.
             UpdatePhoneRingAudio(Session != null && Current == View.Desk && _phone != null && !_phone.InCall && !_trailerEndingSilence
-                && !_trailerNarrationCovering
+                && !_trailerNarrationCovering && !_trailerOfficeAudioHeld
                 && (Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver
                     || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer));
 
@@ -2236,7 +2407,6 @@ namespace CaseFileOmission.Playtest
             }
 #endif
             if (Session == null) return;
-            UpdateInvestigationEndAudio();
 
             // 보고서 형태의 결과지는 버튼 없이 Enter/Esc/Space 또는 종이 클릭으로 닫는다.
             if (_contractResultOpen)
@@ -2246,7 +2416,8 @@ namespace CaseFileOmission.Playtest
 
                 bool dismissContract = GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm)
                     || GameKeyBindings.WasPressed(kb, GameKeyAction.Back)
-                    || (kb != null && (kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame));
+                    || GameKeyBindings.WasPressed(kb, GameKeyAction.DismissResult)
+                    || (kb != null && kb.numpadEnterKey.wasPressedThisFrame);
                 var contractMouse = Mouse.current;
                 if (!dismissContract && contractMouse != null && contractMouse.leftButton.wasPressedThisFrame)
                     dismissContract = true;
@@ -2263,7 +2434,8 @@ namespace CaseFileOmission.Playtest
 
                 bool dismiss = GameKeyBindings.WasPressed(kb, GameKeyAction.MenuConfirm)
                     || GameKeyBindings.WasPressed(kb, GameKeyAction.Back)
-                    || (kb != null && (kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame));
+                    || GameKeyBindings.WasPressed(kb, GameKeyAction.DismissResult)
+                    || (kb != null && kb.numpadEnterKey.wasPressedThisFrame);
                 var resultMouse = Mouse.current;
                 if (!dismiss && resultMouse != null && resultMouse.leftButton.wasPressedThisFrame)
                     dismiss = true;
@@ -2346,8 +2518,8 @@ namespace CaseFileOmission.Playtest
                 }
             }
 
-            Desk.SetRinging(Current == View.Desk && !_phone.InCall && (Session.State.CurrentPhase == GamePhase.Idle && !Session.IsGameOver
-                                                     || Session.PostReport.PhoneStage == PhoneCallStage.AwaitingAnswer));
+            // 전화 울림은 벨소리로 알리므로 전화기 위 화살표는 띄우지 않는다(사용자 지정 2026-12-07). 벨소리는 UpdatePhoneRingAudio.
+            Desk.SetRinging(false);
             Desk.SetLabelsVisible(!_phone.InCall && !_deskFocused);
             UpdateDeskFocusReturn();
 
@@ -2367,7 +2539,7 @@ namespace CaseFileOmission.Playtest
             bool mouseLook = Current == View.Board
                 && !_trailerRecordingMode
                 && !blocked
-                && !(kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed));
+                && !GameKeyBindings.IsPressed(kb, GameKeyAction.ShowCursor);
             SetMouseLook(mouseLook);
 
             // 사건보드에서는 카드가 아닌 3D 압정과 붉은 실을 직접 클릭해 조작한다.
@@ -2400,7 +2572,7 @@ namespace CaseFileOmission.Playtest
             {
                 if (GameKeyBindings.WasPressed(kb, GameKeyAction.Interact))
                 {
-                    bool shiftHeld = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+                    bool shiftHeld = GameKeyBindings.IsPressed(kb, GameKeyAction.AssassinateModifier);
                     if (!shiftHeld || !TryOpenAssassinationPrompt())
                         InteractNearest();
                 }
@@ -2996,6 +3168,8 @@ namespace CaseFileOmission.Playtest
         {
             _trailerEndingSilence = false;
             _trailerNarrationCovering = false;
+            _trailerOfficeAudioHeld = false;
+            _trailerTitleMusicOverride = -1f;
             if (!_trailerAudioMuted) return;
             AudioListener.volume = _trailerPreviousAudioListenerVolume;
             _trailerAudioMuted = false;
@@ -3073,6 +3247,8 @@ namespace CaseFileOmission.Playtest
             _trailerLieShown = false;
             _trailerEndingSilence = false;
             _trailerNarrationCovering = false;
+            _trailerOfficeAudioHeld = false;
+            _trailerTitleMusicOverride = -1f;
             // 고정 시드가 아닌 일반 새 게임처럼 매번 새 의뢰를 생성한다.
             _seed = Mathf.Max(1, Environment.TickCount & int.MaxValue);
             _resultShownFor = null;
@@ -3141,7 +3317,6 @@ namespace CaseFileOmission.Playtest
 
                 // 조직 전화 장면: 실제 전화 UI와 수화기 연출을 보여 주고, 트레일러에서는 첫 번째 선택으로 의뢰를 수락한다.
                 ShowVideoCaption("조직의 전화. 의뢰와 함께, 반드시 지켜야 할 조건이 내려진다.", 4.5f);
-                Desk?.SetRinging(true);
                 yield return new WaitForSecondsRealtime(0.75f);
                 StartPhoneCall(autoAdvance: true);
                 float phoneDeadline = Time.realtimeSinceStartup + 120f;
@@ -3356,6 +3531,9 @@ namespace CaseFileOmission.Playtest
                     _contractResultOpen = false;
                     CloseWindow();
                     ShowResult();
+                    // 검은 화면에서 1.5초 쉬며 카드게임 음악이 잦아들게 한 뒤, 사무실 소리와 함께 화면을 밝힌다.
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    _trailerOfficeAudioHeld = false;
                     yield return FadeTransitionCover(false, 0.45f);
                     ShowVideoCaption("경찰의 공식 결론이 기록된다. 실제 진실과는 별개로.", 5f);
                     yield return new WaitForSecondsRealtime(6.5f);
@@ -3385,6 +3563,7 @@ namespace CaseFileOmission.Playtest
                 Time.timeScale = 1f;
                 _autoPlayRoutine = null;
                 _trailerCollectingEvidence = false;
+                _trailerOfficeAudioHeld = false;
                 // 정상 완료 뒤에는 F8을 다시 누를 때까지 마지막 화면(제목)을 유지한다.
                 // 실패·예외로 끝난 경우에는 녹화 모드와 오디오를 원래 상태로 복구한다.
                 if (completionStatus != "F8 소개 영상 완료")
@@ -3726,7 +3905,16 @@ namespace CaseFileOmission.Playtest
                 }
                 bg.color = Color.white;
             }
-            yield return new WaitForSecondsRealtime(4f);
+            // 타이틀 화면이 다 보인 뒤 3초까지는 타이틀 음악을 그대로 두고, 3~4초에 줄여 0으로 만든 뒤 곧바로 녹화를 끝낸다
+            // (사용자 지정 2026-12-07: 소리 없는 구간이 길지 않게. 타이틀 화면은 떠오르는 시간까지 6초 남짓 보인다).
+            yield return new WaitForSecondsRealtime(3f);
+            for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime)
+            {
+                _trailerTitleMusicOverride = 1f - Mathf.Clamp01(t);
+                yield return null;
+            }
+            _trailerTitleMusicOverride = 0f;
+            yield return new WaitForSecondsRealtime(0.3f);
         }
 
         /// <summary>검은 화면에 타자기 글자 연출을 띄운다. 도입부에서는 글자와 배경을 분리해 순차적으로 페이드한다.</summary>
@@ -3796,8 +3984,6 @@ namespace CaseFileOmission.Playtest
                     if (typewriter != null)
                     {
                         Destroy(typewriter);
-                        // 나레이션 문단(빈 줄로 나뉜 덩어리)이 바뀔 때 문단바꿈 소리.
-                        PlaySound(TypewriterParagraphBreakSound);
                         yield return null;
                     }
 
@@ -3813,6 +3999,9 @@ namespace CaseFileOmission.Playtest
                     // 나레이션 단락이 찍히는 동안 타자기 소리를 반복하고, 단락 사이 쉬는 동안은 멈춘다.
                     typewriter.TypingLoopSound = TypewriterPrintingSound;
                     ApplyTypewriterBreakSounds(typewriter);
+                    // 나레이션은 줄을 내릴 때도, 문단이 바뀔 때도 소리를 내지 않는다(사용자 지정 2026-12-07). 타이핑 소리만 난다.
+                    typewriter.MuteLineBreaks = true;
+                    typewriter.ParagraphBreakSound = null;
 
                     // 새 TypewriterText의 Start가 실행된 뒤, 실제 타자 출력이 끝날 때까지 기다린다.
                     yield return null;
